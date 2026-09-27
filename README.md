@@ -22,7 +22,7 @@ This repository is a personal fork of the original [Orca Core](https://github.co
 ### Video Demo
 
 - YouTube: https://www.youtube.com/todo
-- Bilibili: https://www.bilibili.com/todo
+- Bilibili: [https://www.bilibili.com/todo](https://www.bilibili.com/video/BV128at6MEQk/?share_source=copy_web&vd_source=1cfa98805e173fadcb45b4f55d7a4d81)
 
 Replace the placeholder links above when the final demo videos are published.
 
