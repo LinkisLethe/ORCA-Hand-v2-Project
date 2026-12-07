@@ -14,13 +14,15 @@ from orca_core import BaseHand, load_hand
 
 
 def add_hand_arguments(
-    parser: ArgumentParser, *, mock_default: bool = False, feedback_flag: bool = True
+    parser: ArgumentParser, *, mock_default: bool = False, feedback_flag: bool = True,
+    mock_flag: bool = True,
 ) -> None:
     """Add the shared hand-selection arguments.
 
     ``feedback_flag=False`` omits ``--no-engage-feedback`` for front-ends that
     always drive the motors open-loop, so the flag is never advertised where it
     could not be honoured.
+    ``mock_flag=False`` restricts hardware-only front-ends to physical clients.
     """
     parser.add_argument(
         "config_path",
@@ -28,12 +30,15 @@ def add_hand_arguments(
         default=None,
         help="Path to config.yaml; omit to autodetect the connected hand.",
     )
-    parser.add_argument(
-        "--mock",
-        action="store_true",
-        default=mock_default,
-        help="Use the in-memory mock hand instead of a physical one.",
-    )
+    if mock_flag:
+        parser.add_argument(
+            "--mock",
+            action="store_true",
+            default=mock_default,
+            help="Use the in-memory mock hand instead of a physical one.",
+        )
+    else:
+        parser.set_defaults(mock=False)
     parser.add_argument(
         "--model-name",
         default=None,

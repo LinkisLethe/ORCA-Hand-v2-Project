@@ -93,6 +93,11 @@ celerybeat-schedule
 # Environments
 .env
 .venv
+.venv-sts/
+.conda/
+orca_environment.local.json
+servo_limit_marks*.jsonl
+servo_limit_reference_overrides*.json
 env/
 venv/
 ENV/

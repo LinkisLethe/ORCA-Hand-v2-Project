@@ -773,8 +773,12 @@ class OrcaHand(BaseHand):
                 of initialization (default ``True``). Set to ``False`` when
                 the caller will immediately command a different pose.
         """
-        self.enable_torque()
+        if ((not self.calibrated or force_calibrate)
+                and CURRENT_BASED_POSITION not in self._motor_client.supported_modes):
+            raise ValueError('This motor driver cannot run automatic current-based calibration; '
+                             'provide a validated manual calibration first.')
         self.set_control_mode(self.config.control_mode)
+        self.enable_torque()
         self.set_max_current(self.config.max_current)
 
         if not self.calibrated or force_calibrate:

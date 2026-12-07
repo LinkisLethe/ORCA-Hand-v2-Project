@@ -735,6 +735,25 @@ def _manual_prompt(
     return answer if answer in MANUAL_ACTIONS else MANUAL_SKIP
 
 
+def _require_manual_torque_off(
+    hand: "OrcaHand", progress_callback: Optional[ProgressCallback]
+) -> None:
+    """Do not ask the operator to move a joint without confirmed torque release."""
+    failed_ids = hand.disable_torque()
+    if failed_ids:
+        for motor_id in failed_ids:
+            _emit(
+                progress_callback,
+                "torque_release_failed",
+                motor=motor_id,
+                joint=hand.config.motor_to_joint_dict.get(motor_id),
+            )
+        raise RuntimeError(
+            "Manual calibration requires confirmed torque-off; "
+            f"torque disable was not acknowledged by motor IDs: {failed_ids}"
+        )
+
+
 def _capture_step_manually(
     hand: "OrcaHand",
     *,
@@ -756,7 +775,7 @@ def _capture_step_manually(
     Returns the per-motor direction signs, or ``None`` if the operator aborted
     or ``should_stop`` fired.
     """
-    hand.disable_torque()
+    _require_manual_torque_off(hand, progress_callback)
 
     if should_stop():
         return None
@@ -995,7 +1014,7 @@ def _drive_calibration(
     if manual:
         # Nothing is driven, and the hand has to stay limp enough to move by
         # hand for the whole run.
-        hand.disable_torque()
+        _require_manual_torque_off(hand, progress_callback)
     else:
         hand.set_control_mode(CURRENT_BASED_POSITION)
         hand.set_max_current(_calibration_currents(hand))

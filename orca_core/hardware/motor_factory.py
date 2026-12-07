@@ -19,12 +19,15 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from ..constants import DYNAMIXEL, FEETECH, SUPPORTED_MOTOR_TYPES
+from ..constants import DYNAMIXEL, FEETECH, STS3215, SUPPORTED_MOTOR_TYPES
 from .motor_client import MotorClient
 
 
 def motor_client_class(motor_type: str) -> type[MotorClient]:
     """Return the :class:`MotorClient` subclass driving ``motor_type``."""
+    if motor_type == STS3215:
+        from .sts3215_client import STS3215Client
+        return STS3215Client
     if motor_type == DYNAMIXEL:
         from .dynamixel_client import DynamixelClient
 
@@ -57,6 +60,10 @@ def mock_motor_client_class(motor_type: str) -> type[MotorClient]:
     Mocks carry their family's capability attributes, so a mock hand behaves
     like the family it stands in for.
     """
+    if motor_type == STS3215:
+        from .mock_sts3215_client import MockSTS3215Client
+        return MockSTS3215Client
+
     if motor_type == DYNAMIXEL:
         from .mock_dynamixel_client import MockDynamixelClient
 

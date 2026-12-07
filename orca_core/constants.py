@@ -17,7 +17,8 @@ MOTOR_TO_JOINT_RATIOS_DICT = "motor_to_joint_ratios"
 
 DYNAMIXEL = "dynamixel"
 FEETECH = "feetech"
-SUPPORTED_MOTOR_TYPES = [DYNAMIXEL, FEETECH]
+STS3215 = "sts3215"
+SUPPORTED_MOTOR_TYPES = [DYNAMIXEL, FEETECH, STS3215]
 
 JOINT_TO_MOTOR_RATIOS = "joint_to_motor_ratios"
 JOINT_ENCODER_CALIBRATION = "joint_encoder_calibration"
@@ -58,6 +59,7 @@ KNOWN_VIDS: dict[str, list[int]] = {
         0x1A86,  # QinHeng Electronics CH340 (most Feetech USB adapters)
         0x10C4,  # Silicon Labs CP210x (some Feetech boards)
     ],
+    STS3215: [0x1A86, 0x10C4],
     "tactile_sensor": [
         0x28E9,  # Paxini tactile sensor USB adapter
     ],
@@ -125,6 +127,7 @@ JOINTS = "joints"
 STEP = "step"
 
 MOTOR_MODELS: dict[str, dict[str, str]] = {
+    STS3215: {WRIST: "STS3215", FINGER: "STS3215"},
     DYNAMIXEL: {WRIST: "XC430", FINGER: "XC330"},
     FEETECH: {WRIST: "HLS3930", FINGER: "HLS3915"},
 }
@@ -142,6 +145,7 @@ STEP_SIZE = 0.01
 # Baudrates the connect-time probe tries per motor family, in priority order,
 # when ``baudrate`` is not pinned in config.yaml.
 MOTOR_BAUD_RATES: dict[str, list[int]] = {
+    STS3215: [1_000_000],
     DYNAMIXEL: [1_000_000, 3_000_000],
     FEETECH: [1_000_000],
 }

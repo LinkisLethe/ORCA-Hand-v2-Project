@@ -23,6 +23,7 @@ from .constants import (
     JOINT_TO_MOTOR_MAP,
     MOTOR_IDS,
     SUPPORTED_MOTOR_TYPES,
+    STS3215,
 )
 from .control.constants import (
     DEFAULT_CORRECTION_MAX_DEG,
@@ -687,6 +688,10 @@ class OrcaHandConfig(BaseHandConfig):
         for name in ("max_current", "calibration_current", "wrist_calibration_current"):
             value = getattr(self, name)
             if value == _FAMILY_DEFAULT:
+                continue
+            # STS3215 has feedback current, but no goal-current control.
+            # Zero is the explicit unused default for this position-only driver.
+            if self.motor_type == STS3215 and value == 0:
                 continue
             if not (isinstance(value, (int, float)) and math.isfinite(value) and value > 0):
                 raise HandConfigValidationError(

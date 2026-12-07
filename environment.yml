@@ -1,0 +1,14 @@
+name: robot_project
+channels:
+  - defaults
+variables:
+  PYTHONUTF8: '1'
+dependencies:
+  - python=3.10
+  - pip
+  - tk
+  - pip:
+      - -e .[vision]
+      - pytest>=8.3.5,<9.0.0
+      - pytest-xdist>=3.8.0
+      - httpx>=0.27,<1.0
