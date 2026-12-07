@@ -1,0 +1,282 @@
+"""Vision-to-legacy integration with register-level serial, never real hardware."""
+import json
+import time
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from tests.test_commissioning import hand, recorded_settings
+from tests.legacy_serial_fixture import attach_serial
+from orca_core.commissioning import recorded_endpoints, limit_store_path
+from orca_core.hardware.sts3215_client import RAD_PER_COUNT
+from orca_core.manual_limits import confirm_direction, direction_path
+from orca_core.utils.timing import monotonic
+from orca_core.vision.legacy_follow import EndpointMapping, build_mappings, LegacyFollowBridge, LegacyFollowWorker, mapping_path
+from orca_core.vision.tracking import Frame, load_settings
+from orca_core.vision.upstream import FINGER_JOINTS, PacketDecoder
+
+
+def settings_for(path):
+    settings = load_settings(path)
+    settings['source'] = 'upstream'
+    settings['joint_mapping'] = {joint: dict(gain=1, offset_deg=0, min_deg=-180, max_deg=180)
+                                 for joint in sorted(FINGER_JOINTS)}
+    return settings
+
+
+def frame(settings, values=None, sequence=1, stamp=None):
+    targets = dict.fromkeys(settings['joint_mapping'], 0.0)
+    targets.update(values or {})
+    return Frame(sequence, monotonic() if stamp is None else stamp, None, targets, 'Right', .99, 'test')
+
+
+def select_only(hand, path, joints):
+    direction_path(hand).write_text('{}')
+    for joint in joints:
+        points = recorded_endpoints(hand, joint, path)
+        confirm_direction(hand, hand.config.joint_to_motor_map[joint], points, points['upper']['direction'])
+
+
+def make_bridge(hand, path, joints=('index_pip',)):
+    serial = attach_serial(hand)
+    select_only(hand, path, joints)
+    settings = settings_for(path)
+    bridge = LegacyFollowBridge(settings, path)
+    return bridge, settings, serial
+
+
+@pytest.mark.parametrize('positive', [True, False])
+def test_normalized_mapping_clamps_both_ends_and_wraps_without_shortcut(positive):
+    mapping = EndpointMapping(2, 3500, 2500, -15, 107, positive)
+    assert mapping.offset(-1000) == (35 if positive else 2465)
+    assert mapping.offset(1000) == (2465 if positive else 35)
+    assert mapping.offset(46) == 1250
+    assert mapping.angle((3500 + 1250) % 4096) == pytest.approx(46)
+
+
+def test_build_mapping_uses_confirmed_labels_and_excludes_unknown_joints(hand, recorded_settings):
+    select_only(hand, recorded_settings, ('index_pip', 'index_abd'))
+    settings = settings_for(recorded_settings)
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert set(mappings) == {'index_pip'}
+    assert not mappings['index_pip'].high_is_positive
+    assert mappings['index_pip'].offset(107) == 35
+    assert 'direction_at_max' in skipped['index_abd']
+    assert 'Mark both' in skipped['middle_pip']
+    mapping_path(recorded_settings).write_text(json.dumps({'index_abd': {'direction_at_max': 'Right'}}))
+    _, mappings, _ = build_mappings(hand, settings, recorded_settings)
+    assert mappings['index_abd'].high_is_positive
+    limit_store_path(hand).write_text(json.dumps({'motors': {'2': {'pending_endpoints': {'upper': {}}}}}))
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert 'index_pip' not in mappings
+    assert 'Mark both' in skipped['index_pip']
+
+
+def test_arm_never_writes_or_requires_old_angle_calibration(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    hand.set_joint_positions = Mock(side_effect=AssertionError('Position backend must not be used'))
+    hand.motor_client.prepare_manual_velocity = Mock(side_effect=AssertionError('New setup must not run'))
+    assert not hand.is_calibrated()
+    try:
+        bridge.arm(hand, frame(settings))
+        assert serial.writes == []
+        assert bridge.motor_ids == [2]
+        assert len(bridge.skipped) == 15
+        bridge.targets['index_pip'] = 107
+        bridge.step(frame(settings))
+        assert serial.registers[2][46] & 32768  # Inward is the saved negative direction.
+        assert not any(address in (42, 48) for _, address, _ in serial.writes)
+        assert set(mid for mid, _, _ in serial.writes) == {2}
+    finally:
+        bridge.stop()
+    assert serial.registers[2][40] == 0
+
+
+def test_collision_configuration_blocks_arming_before_any_motor_write(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    recorded_settings.with_name('vision_collision.json').write_text(json.dumps({
+        'enabled': True, 'hardware_match_verified': False}))
+    with pytest.raises(ValueError, match='V1000'):
+        bridge.arm(hand, frame(settings))
+    assert not serial.writes
+    assert bridge.hand is None
+
+
+def test_collision_hold_stops_running_motors_before_feedback_check(hand, recorded_settings, monkeypatch):
+    from orca_core.vision.collision_guard import CollisionGuard
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    _, maps, _ = build_mappings(hand, settings, recorded_settings)
+    guard = Mock()
+    guard.maps = maps
+    guard.model.check.return_value = SimpleNamespace(safe=True)
+    guard.message = 'Collision hold'
+    def read_pose(bus):
+        # The check must not run while a previous speed command is still active.
+        assert serial.registers[2].get(46, 0) == 0
+        positions = {j: bus.read_position(m.motor) for j, m in maps.items()}
+        return positions, {j: m.angle(positions[j]) for j, m in maps.items()}
+    guard.read_pose.side_effect = read_pose
+    guard.decide.return_value = 30
+    monkeypatch.setattr(CollisionGuard, 'create', Mock(return_value=guard))
+    try:
+        bridge.arm(hand, frame(settings))
+        bridge.targets['index_pip'] = 107
+        bridge.step(frame(settings))
+        assert serial.registers[2][46] != 0
+        guard.decide.return_value = 0
+        bridge.step(frame(settings))
+        assert serial.registers[2][46] == 0
+        assert not bridge.feedback['index_pip']['moving']
+        assert 'Collision hold' in bridge.status
+    finally:
+        bridge.stop()
+
+
+def test_no_ready_joints_or_outside_arc_send_no_motor_writes(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ())
+    with pytest.raises(ValueError, match='No visual joints'):
+        bridge.arm(hand, frame(settings))
+    assert not serial.writes
+    select_only(hand, recorded_settings, ('index_pip',))
+    hand.motor_client._pos[2] = 4000 * RAD_PER_COUNT
+    with pytest.raises(ValueError, match='outside confirmed travel'):
+        bridge.arm(hand, frame(settings))
+    assert not serial.writes
+    assert bridge.hand is None
+
+
+def test_limit_blocks_outward_command_while_other_motor_moves_and_allows_retreat(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ('index_pip', 'index_mcp'))
+    hand.motor_client._pos[2] = 1594 * RAD_PER_COUNT
+    try:
+        bridge.arm(hand, frame(settings))
+        bridge.targets.update(index_pip=107, index_mcp=100)
+        for _ in range(4):
+            bridge.step(frame(settings, {'index_pip': 107, 'index_mcp': 100}))
+        assert bridge.feedback['index_pip']['limit_direction'] == -1
+        assert not any(mid == 2 and address == 46 and value for mid, address, value in serial.writes)
+        assert serial.registers[3][46] > 0
+        assert 'Limit reached: 2' in bridge.status
+        bridge.targets['index_pip'] = -15
+        bridge.step(frame(settings, {'index_pip': -15, 'index_mcp': 100}))
+        assert 0 < serial.registers[2][46] < 32768
+        assert bridge.feedback['index_pip']['limit_direction'] is None
+    finally:
+        bridge.stop()
+
+
+def test_continuous_visual_command_stops_at_existing_margin(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    hand.motor_client._pos[2] = 1615 * RAD_PER_COUNT
+    try:
+        bridge.arm(hand, frame(settings))
+        bridge.targets['index_pip'] = 107
+        for _ in range(90):
+            bridge.step(frame(settings, {'index_pip': 107}))
+        position = hand.motor_client._pos[2] / RAD_PER_COUNT
+        assert 1594 <= position and round(position) <= 1605
+        assert serial.registers[2][46] == 0
+        stationary = position
+        for _ in range(5):
+            bridge.step(frame(settings, {'index_pip': 107}))
+        assert hand.motor_client._pos[2] / RAD_PER_COUNT == stationary
+    finally:
+        bridge.stop()
+
+
+def test_cross_zero_tracking_uses_confirmed_arc_not_shortest_encoder_delta(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ('middle_pip',))
+    points = recorded_endpoints(hand, 'middle_pip', recorded_settings)
+    confirm_direction(hand, 9, points, 'Outward')
+    hand.motor_client._pos[9] = 4094 * RAD_PER_COUNT
+    try:
+        bridge.arm(hand, frame(settings))
+        bridge.targets['middle_pip'] = -15
+        for _ in range(65):
+            bridge.step(frame(settings, {'middle_pip': -15}))
+        assert 0 <= hand.motor_client._pos[9] / RAD_PER_COUNT <= 16
+        assert serial.registers[9][46] == 0
+        bridge.targets['middle_pip'] = 107
+        bridge.step(frame(settings, {'middle_pip': 107}))
+        assert serial.registers[9][46] & 32768
+    finally:
+        bridge.stop()
+
+
+def test_upstream_packet_is_smoothed_into_saved_encoder_interval(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    decoder = PacketDecoder('test', 'Right', settings)
+    packet = dict(protocol=1, session='test', kind='frame', sequence=1, captured_s=monotonic(),
+                  side='Right', unit='deg', confidence=.99, targets=dict.fromkeys(FINGER_JOINTS, 0.0))
+    packet['targets']['index_pip'] = 107
+    result, _ = decoder.decode(packet)
+    try:
+        bridge.arm(hand, result)
+        previous = bridge.targets['index_pip']
+        bridge.last_time -= .05
+        bridge.step(frame(settings, {'index_pip': 107}, 2))
+        assert previous < bridge.targets['index_pip'] <= previous + 1.5
+        assert 1594 <= bridge.feedback['index_pip']['target_counts'] <= 3061
+    finally:
+        bridge.stop()
+
+
+@pytest.mark.parametrize('failure', ['cancel', 'stale'])
+def test_delayed_initialization_cannot_send_nonzero_speed_after_visual_lease_expires(hand, recorded_settings, failure):
+    from dataclasses import replace
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    cancelled = False
+    try:
+        bridge.arm(hand, frame(settings), cancelled=lambda: cancelled)
+        bridge.targets['index_pip'] = 107
+        original = bridge.bus.write_byte
+        def interrupted_write(mid, address, value):
+            nonlocal cancelled
+            original(mid, address, value)
+            if address == 40 and value == 1:
+                if failure == 'cancel':
+                    cancelled = True
+                else:
+                    bridge._frame = replace(bridge._frame, timestamp=monotonic() - 1)
+        bridge.bus.write_byte = interrupted_write
+        with pytest.raises(ValueError, match='stopped|stale'):
+            bridge.step(frame(settings, {'index_pip': 107}))
+        assert not any(address == 46 and value for _, address, value in serial.writes)
+    finally:
+        bridge.stop()
+    assert serial.registers[2][40] == 0
+
+
+def wait(predicate):
+    deadline = monotonic() + 3
+    while monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(.005)
+    assert predicate()
+
+
+@pytest.mark.parametrize('failure', ['stale', 'ui', 'settings', 'stop'])
+def test_worker_releases_torque_on_loss_or_cancel_and_never_auto_restarts(hand, recorded_settings, failure):
+    _, settings, serial = make_bridge(hand, recorded_settings)
+    snapshot = Mock(side_effect=lambda: (frame(settings, {'index_pip': 107}, int(monotonic() * 1000)), 'live'))
+    tracker = SimpleNamespace(snapshot=snapshot)
+    worker = LegacyFollowWorker(tracker, settings, recorded_settings, ui_timeout_s=.35 if failure == 'ui' else None)
+    try:
+        worker.arm(hand)
+        wait(lambda: bool(serial.registers[2][46]))
+        if failure == 'stale':
+            snapshot.side_effect = lambda: (frame(settings, stamp=monotonic() - 1), 'stale')
+        elif failure == 'settings':
+            direction_path(hand).write_text('{}')
+        elif failure == 'stop':
+            worker.stop()
+        wait(lambda: not worker.engaged)
+        assert serial.registers[2][46] == serial.registers[2][40] == 0
+        count = len(serial.writes)
+        worker.heartbeat()
+        time.sleep(.08)
+        assert len(serial.writes) == count
+    finally:
+        worker.close()

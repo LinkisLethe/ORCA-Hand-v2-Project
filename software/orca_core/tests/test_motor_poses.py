@@ -1,0 +1,476 @@
+import json
+import threading
+import time
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from orca_core.motor_poses import (MIDPOINT, capture_positions, midpoint_motors,
+    pose_path, read_poses, resolve_pose, save_pose, set_startup_pose, validate_motors, delete_pose)
+from orca_core.connect_recovery import recover_on_connect
+from orca_core.legacy_control import LegacyLimits
+from orca_core.hardware.sts3215_client import RAD_PER_COUNT
+from orca_core.launcher import ConnectionController
+from tests.test_commissioning import hand, recorded_settings
+from tests.legacy_serial_fixture import attach_serial
+
+
+@pytest.fixture
+def pose_editor(hand, recorded_settings):
+    import tkinter as tk
+    from orca_core.motor_poses_ui import MotorPosesPage
+    root = tk.Tk()
+    root.withdraw()
+    controller = Mock()
+    controller.snapshot.return_value = ('connected', '', hand)
+    visible = [True]
+    page = MotorPosesPage(root, recorded_settings, controller, Mock(), lambda value: value,
+                         is_visible=lambda: visible[0])
+    page.table.selection_set('2')
+    root.update()
+    yield page, visible
+    page.close()
+    root.destroy()
+
+
+def wait_for_jog(page):
+    deadline = time.monotonic() + 3
+    while page.worker and time.monotonic() < deadline:
+        page.top.update()
+        time.sleep(.01)
+    assert page.worker is None
+
+
+def test_pose_arrows_use_legacy_steps_and_copy_feedback_without_saving(pose_editor, hand):
+    page, _ = pose_editor
+    serial = attach_serial(hand)
+    page.key_press(SimpleNamespace(widget=page.table), 1)
+    assert page.plus.instate(['pressed']) and not page.minus.instate(['pressed'])
+    page.key_release(1)
+    wait_for_jog(page)
+    assert 2007 <= int(page.position.get()) <= 2014
+    assert page.draft['2']['position_counts'] == int(page.position.get())
+    assert page.dirty and not pose_path(hand).exists()
+    assert {mid for mid, _, _ in serial.writes} == {2}
+    assert serial.registers[2][40] == 0
+
+
+def test_pose_arrow_at_limit_stops_and_turns_red(pose_editor, hand):
+    page, _ = pose_editor
+    serial = attach_serial(hand)
+    hand.motor_client._pos[2] = 3061 * RAD_PER_COUNT  # Existing 35-count margin.
+    page.press(1)
+    page.release_arrow()
+    wait_for_jog(page)
+    assert page.plus['style'] == 'Limit.Jog.TButton'
+    assert page.minus['style'] == 'Jog.TButton'
+    assert int(page.position.get()) == 3061
+    assert not any(addr == 46 and value for _, addr, value in serial.writes)
+    assert serial.registers[2][40] == 0
+
+
+def test_hold_repeat_and_release_use_selected_motor_speed(pose_editor, monkeypatch):
+    page, _ = pose_editor
+    worker = Mock(ids=[2], joints=['index_pip'])
+    worker.snapshot.return_value = ('Stopped', True, {'index_pip': {'position_counts': 2100}})
+    factory = Mock(return_value=worker)
+    monkeypatch.setattr('orca_core.motor_poses_ui.LegacyJogWorker', factory)
+    page.speed.set('240')
+    event = SimpleNamespace(widget=page.table)
+    page.key_press(event, -1)
+    page.key_release(-1)
+    page.key_press(event, -1)  # OS auto-repeat must not create another worker/step.
+    assert factory.call_count == 1
+    assert page.minus.instate(['pressed']) and not page.plus.instate(['pressed'])
+    page.after_cancel(page._hold_timer)
+    page.begin_hold()
+    worker.hold.assert_called_once_with(-1, 240)
+    page.release_arrow()
+    worker.halt.assert_called_once()
+    page.release_hand()
+    worker.close.assert_called_once()
+    assert page.position.get() == '2100'
+
+
+@pytest.mark.parametrize('action', ['switch_motor', 'hide', 'escape', 'capture'])
+def test_pose_jog_stops_before_selection_navigation_or_other_bus_use(pose_editor, monkeypatch, action):
+    page, visible = pose_editor
+    worker = Mock(ids=[2], joints=['index_pip'])
+    worker.snapshot.return_value = ('Moving', False, {'index_pip': {'position_counts': 2100}})
+    monkeypatch.setattr('orca_core.motor_poses_ui.LegacyJogWorker', Mock(return_value=worker))
+    page.press(1)
+    if action == 'switch_motor':
+        page.table.selection_set('3')
+        page.select_motor()
+        assert page.current_motor == 3
+        assert page.draft['2']['position_counts'] == 2100
+    elif action == 'hide':
+        visible[0] = False
+        page.refresh()
+    elif action == 'escape':
+        page.escape()
+    else:
+        page.controller.read_pose.side_effect = lambda: worker.close.assert_called_once()
+        page.capture()
+        page.controller.read_pose.assert_called_once()
+    worker.close.assert_called_once()
+    assert page.worker is None and page._held is None
+
+
+def test_keyboard_ignores_text_inputs_hidden_page_and_unconfirmed_motors(pose_editor, monkeypatch):
+    from tkinter import ttk
+    page, visible = pose_editor
+    factory = Mock()
+    monkeypatch.setattr('orca_core.motor_poses_ui.LegacyJogWorker', factory)
+    entry = ttk.Entry(page)
+    page.key_press(SimpleNamespace(widget=entry), 1)
+    visible[0] = False
+    page.key_press(SimpleNamespace(widget=page.table), 1)
+    visible[0] = True
+    page.table.selection_set('1')  # Fixture wrist has no limits yet.
+    page.select_motor()
+    page.press(1)
+    factory.assert_not_called()
+
+
+def test_named_pose_and_default_persist_without_changing_calibration(hand, recorded_settings):
+    originals = {p: p.read_bytes() for p in recorded_settings.parent.glob('*.json')}
+    motors = midpoint_motors(hand, recorded_settings)
+    key = save_pose(hand, recorded_settings, None, 'My center', motors)
+    special = save_pose(hand, recorded_settings, None, 'Index only', {'2': motors['2']})
+    assert read_poses(hand)['startup'] is None
+    set_startup_pose(hand, recorded_settings, key)
+    name, result = resolve_pose(hand, LegacyLimits(hand, recorded_settings))
+    assert name == 'My center' and result['2']['position_counts'] == motors['2']['position_counts']
+    assert resolve_pose(hand, LegacyLimits(hand, recorded_settings), special)[0] == 'Index only'
+    set_startup_pose(hand, recorded_settings, None)
+    assert resolve_pose(hand, LegacyLimits(hand, recorded_settings)) == ('No startup pose selected', {})
+    assert all(p.read_bytes() == content for p, content in originals.items())
+
+
+@pytest.mark.parametrize('field,value', [('position_counts', -1), ('position_counts', 4096),
+    ('position_counts', 1559), ('position_counts', True), ('speed_counts_s', 29),
+    ('speed_counts_s', 301), ('speed_counts_s', 60.5)])
+def test_invalid_parameters_never_save(hand, recorded_settings, field, value):
+    motors = {'2': midpoint_motors(hand, recorded_settings)['2']}
+    motors['2'][field] = value
+    with pytest.raises(ValueError):
+        save_pose(hand, recorded_settings, None, 'Bad', motors)
+    assert not pose_path(hand).exists()
+
+
+def test_changed_calibration_requires_review_and_resave(hand, recorded_settings):
+    motors = {'2': midpoint_motors(hand, recorded_settings)['2']}
+    key = save_pose(hand, recorded_settings, None, 'Center', motors)
+    limits = LegacyLimits(hand, recorded_settings)
+    limits.endpoints[2] = {**limits.endpoints[2], 'outward': 3000}
+    with pytest.raises(ValueError, match='calibration changed'):
+        resolve_pose(hand, limits, key)
+
+
+def test_cross_zero_targets_follow_marked_arc(hand, recorded_settings):
+    limits = Mock()
+    limits.MARGIN = 35
+    limits.ENDPOINT_TOLERANCE = 3
+    limits.directions = {1: 'Inward'}
+    limits.endpoints = {1: {'Outward': 3643, 'Inward': 1191}}
+    limits.arc_for.return_value = (3643, 1644)
+    assert validate_motors(hand, limits, {'1': dict(position_counts=0, speed_counts_s=180)})
+    with pytest.raises(ValueError, match='clearance'):
+        validate_motors(hand, limits, {'1': dict(position_counts=2000, speed_counts_s=180)})
+
+
+def test_capture_reads_positions_without_any_register_write(hand, recorded_settings):
+    serial = attach_serial(hand)
+    hand.motor_client._pos[2] = 2234 * RAD_PER_COUNT
+    result = capture_positions(hand, recorded_settings)
+    assert result['2']['position_counts'] == 2234
+    assert not serial.writes
+
+
+def test_custom_pose_moves_only_included_motors_at_individual_speeds(hand, recorded_settings):
+    serial = attach_serial(hand)
+    motors = midpoint_motors(hand, recorded_settings)
+    motors = {key: motors[key] for key in ('2', '3')}
+    motors['2']['speed_counts_s'] = 90
+    motors['3']['speed_counts_s'] = 240
+    for key, entry in motors.items():
+        entry['position_counts'] += 100
+        hand.motor_client._pos[int(key)] = (entry['position_counts'] - 180) * RAD_PER_COUNT
+    key = save_pose(hand, recorded_settings, None, 'Custom', motors)
+    set_startup_pose(hand, recorded_settings, key)
+    cancel = threading.Event()
+    cancel.wait = lambda seconds: False
+    assert 'Moved to Custom:' in recover_on_connect(hand, recorded_settings, cancel, Mock())
+    assert {mid for mid, _, _ in serial.writes} == {2, 3}
+    for key, entry in motors.items():
+        mid = int(key)
+        assert abs(hand.motor_client._pos[mid] / RAD_PER_COUNT - entry['position_counts']) <= 4
+        assert any(m == mid and addr == 46 and (value & 32767) == entry['speed_counts_s']
+                   for m, addr, value in serial.writes)
+        assert serial.registers[mid][40] == 0
+
+
+def test_invalid_saved_pose_cannot_send_motion(hand, recorded_settings):
+    serial = attach_serial(hand)
+    key = save_pose(hand, recorded_settings, None, 'Center', {'2': midpoint_motors(hand, recorded_settings)['2']})
+    data = read_poses(hand)
+    data['poses'][key]['motors']['2']['position_counts'] = 4095
+    pose_path(hand).write_text(json.dumps(data))
+    with pytest.raises(ValueError, match='clearance'):
+        recover_on_connect(hand, recorded_settings, threading.Event(), Mock(), pose_id=key)
+    assert not serial.writes
+
+
+def test_pose_task_exclusive_and_disconnect_waits_for_stop(hand, recorded_settings, monkeypatch):
+    entered, stopped = threading.Event(), threading.Event()
+    def recovery(device, settings, cancel, report, **kwargs):
+        assert kwargs['pose_id'] == 'chosen'
+        entered.set()
+        assert cancel.wait(2)
+        stopped.set()
+        return 'Stopped'
+    monkeypatch.setattr('orca_core.connect_recovery.recover_on_connect', recovery)
+    hand.disconnect = Mock()
+    controller = ConnectionController(Mock(), recorded_settings)
+    controller.hand, controller.state = hand, 'connected'
+    controller.move_pose('chosen')
+    assert entered.wait(2)
+    assert controller.snapshot()[2] is None
+    with pytest.raises(ValueError):
+        controller.read_pose()
+    controller.disconnect()
+    controller._connect_thread.join(2)
+    assert stopped.is_set() and controller.snapshot()[0] == 'disconnected'
+    hand.disconnect.assert_called_once()
+
+
+def test_controller_capture_returns_readonly_result(hand, recorded_settings):
+    serial = attach_serial(hand)
+    controller = ConnectionController(Mock(), recorded_settings)
+    controller.hand, controller.state = hand, 'connected'
+    controller.read_pose()
+    controller._connect_thread.join(2)
+    assert controller.snapshot()[0] == 'connected'
+    assert controller.take_captured_pose()['2']['position_counts'] == 2000
+    assert controller.take_captured_pose() is None
+    assert not serial.writes
+
+
+def test_editor_saves_motor_parameters_and_sets_default_without_motion(hand, recorded_settings):
+    import tkinter as tk
+    from orca_core.motor_poses_ui import MotorPosesPage
+    root = tk.Tk()
+    root.withdraw()
+    controller = Mock()
+    controller.snapshot.return_value = ('connected', '', hand)
+    page = MotorPosesPage(root, recorded_settings, controller, Mock(), lambda value: value)
+    try:
+        root.update()
+        assert len(page.table.get_children()) == 17
+        page.new_pose()
+        root.update()
+        assert page.name.get() == 'Pose 1'
+        page.table.selection_set('2')
+        root.update()
+        page.position.set('2200')
+        page.speed.set('240')
+        page.apply_motor()
+        assert page.save()
+        key = page.pose_id
+        assert read_poses(hand)['poses'][key]['motors']['2']['position_counts'] == 2200
+        assert read_poses(hand)['poses'][key]['motors']['2']['speed_counts_s'] == 240
+        page.make_default()
+        assert read_poses(hand)['startup'] == key
+        controller.move_pose.assert_not_called()
+        page.move()
+        controller.move_pose.assert_called_once_with(key)
+        page.table.selection_set('2')
+        root.update()
+        page.speed.set('200')  # Paste/programmatic edits also count without KeyRelease.
+        page.move()
+        assert controller.move_pose.call_count == 1
+        assert 'Save your changes' in page.status.get()
+    finally:
+        page.close()
+        root.destroy()
+
+
+def test_name_edit_saves_same_pose_and_preserves_connection_default(pose_editor, hand):
+    page, _ = pose_editor
+    page.name.set('Open palm')
+    assert page.save()
+    key = page.pose_id
+    page.make_default()
+    before = read_poses(hand)['poses'][key]['motors']
+    page.name.set('My open palm')
+    assert page.save()
+    data = read_poses(hand)
+    assert list(data['poses']) == [key]
+    assert data['poses'][key]['name'] == 'My open palm'
+    assert data['poses'][key]['motors'] == before
+    assert data['startup'] == key
+    assert page.pose_choice.get() == 'My open palm'
+    assert 'My open palm' in page.startup.get()
+    page.controller.move_pose.assert_not_called()
+
+
+def test_rename_does_not_reconfirm_stale_calibration(hand, recorded_settings):
+    key = save_pose(hand, recorded_settings, None, 'Old name', midpoint_motors(hand, recorded_settings))
+    data = read_poses(hand)
+    data['poses'][key]['motors']['2']['calibration']['positive_direction'] = 'Stale'
+    pose_path(hand).write_text(json.dumps(data))
+    before = read_poses(hand)['poses'][key]['motors']
+    assert save_pose(hand, recorded_settings, key, 'New name', before) == key
+    assert read_poses(hand)['poses'][key]['motors'] == before
+    with pytest.raises(ValueError, match='calibration changed'):
+        resolve_pose(hand, LegacyLimits(hand, recorded_settings), key)
+
+
+def test_delete_default_then_last_pose_keeps_ui_usable(pose_editor, hand):
+    page, _ = pose_editor
+    assert page.save()
+    first = page.pose_id
+    page.make_default()
+    page.new_pose()
+    assert page.save()
+    second = page.pose_id
+    page.reload(first)
+    page.delete()
+    data = read_poses(hand)
+    assert list(data['poses']) == [second] and data['startup'] is None
+    assert page.pose_id == second
+    assert 'No automatic movement' in page.startup.get()
+    page.delete()
+    page.refresh()
+    assert read_poses(hand)['poses'] == {}
+    assert page.pose_id is None and page.delete_button.instate(['disabled'])
+    assert len(page.table.get_children()) == 17
+    assert not page.pose_box['values']
+    assert page.save()  # Creating a new point still works after deleting the last.
+    page.controller.move_pose.assert_not_called()
+
+
+@pytest.mark.parametrize('old_builtin', [False, True])
+def test_no_default_or_removed_builtin_never_moves_on_connection(hand, recorded_settings, old_builtin):
+    serial = attach_serial(hand)
+    if old_builtin:
+        pose_path(hand).write_text(json.dumps({'schema_version': 1, 'startup': 'midpoint', 'poses': {}}))
+    assert read_poses(hand)['startup'] is None
+    result = recover_on_connect(hand, recorded_settings, threading.Event(), Mock())
+    assert 'No automatic movement' in result
+    assert not serial.writes
+
+
+def test_duplicate_rename_is_reported_without_overwriting(hand, recorded_settings):
+    motors = midpoint_motors(hand, recorded_settings)
+    first = save_pose(hand, recorded_settings, None, 'A', motors)
+    save_pose(hand, recorded_settings, None, 'B', motors)
+    before = pose_path(hand).read_bytes()
+    with pytest.raises(ValueError, match='already exists'):
+        save_pose(hand, recorded_settings, first, 'B', motors)
+    assert pose_path(hand).read_bytes() == before
+
+
+@pytest.mark.parametrize('startup', [None, '', 'deleted-pose', 'midpoint'])
+def test_stale_default_does_not_block_updating_existing_paper(hand, recorded_settings, startup):
+    motors = midpoint_motors(hand, recorded_settings)
+    key = save_pose(hand, recorded_settings, None, 'paper', motors)
+    other = save_pose(hand, recorded_settings, None, 'scissors', motors)
+    data = read_poses(hand)
+    data['startup'] = startup
+    pose_path(hand).write_text(json.dumps(data))
+    motors['2']['position_counts'] += 20
+    assert save_pose(hand, recorded_settings, key, 'paper', motors) == key
+    saved = read_poses(hand)
+    assert saved['startup'] is None
+    assert saved['poses'][key]['motors']['2']['position_counts'] == motors['2']['position_counts']
+    assert saved['poses'][other] == data['poses'][other]
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_recorded_feedback_tolerance_never_expands_command_limits(hand, recorded_settings, side):
+    limits = LegacyLimits(hand, recorded_settings)
+    start, span = limits.arc_for(2, limits.directions)
+    edge = start + (35 if side < 0 else span - 35)
+    recorded = (edge + side * 3) % 4096
+    motors = {'2': dict(position_counts=recorded, speed_counts_s=180)}
+    key = save_pose(hand, recorded_settings, None, 'paper', motors)
+    assert read_poses(hand)['poses'][key]['motors']['2']['position_counts'] == edge % 4096
+    assert resolve_pose(hand, limits, key)[1]['2']['position_counts'] == edge % 4096
+    motors['2']['position_counts'] = (edge + side * 4) % 4096
+    with pytest.raises(ValueError, match='clearance'):
+        save_pose(hand, recorded_settings, key, 'paper', motors)
+
+
+def test_captured_feedback_updates_selected_paper_then_saves(pose_editor, hand):
+    page, _ = pose_editor
+    page.name.set('paper')
+    assert page.save()
+    key = page.pose_id
+    captured = midpoint_motors(hand, page.settings_path)
+    captured['2']['position_counts'] = 2400
+    page.controller.take_captured_pose.return_value = captured
+    page.capture()
+    page.refresh()
+    assert page.pose_id == key and page.name.get() == 'paper'
+    assert page.draft['2']['position_counts'] == 2400
+    assert page.save()
+    assert read_poses(hand)['poses'][key]['motors']['2']['position_counts'] == 2400
+    page.controller.move_pose.assert_not_called()
+
+
+@pytest.mark.parametrize('sign,position,boundary', [(-1,1591,1594),(1,3064,3061)])
+def test_jog_blocks_small_overrun_and_fills_existing_boundary(pose_editor, hand, sign, position, boundary):
+    page, _ = pose_editor
+    serial = attach_serial(hand)
+    hand.motor_client._pos[2] = position * RAD_PER_COUNT
+    page.press(sign)
+    page.release_arrow()
+    wait_for_jog(page)
+    assert not any(addr == 46 and value for _, addr, value in serial.writes)
+    assert int(page.position.get()) == boundary
+    assert page.draft['2']['position_counts'] == boundary
+    assert f'Position {position}' in page.feedback.get()  # Raw feedback is not disguised.
+    assert 'limited to saved boundary' in page.feedback.get()
+    assert (page.plus if sign > 0 else page.minus)['style'] == 'Limit.Jog.TButton'
+    page.press(-sign)  # Retreat remains available.
+    page.release_arrow()
+    wait_for_jog(page)
+    assert (int(page.position.get()) - boundary) * sign < 0
+
+
+def test_capture_clamps_minor_overrun_and_rejects_larger_without_replacing_draft(pose_editor, hand):
+    page, _ = pose_editor
+    captured = midpoint_motors(hand, page.settings_path)
+    captured['2']['position_counts'] = 3064
+    page.controller.take_captured_pose.return_value = captured
+    page.capture()
+    page.refresh()
+    assert page.draft['2']['position_counts'] == 3061
+    assert '3064 -> 3061' in page.status.get()
+    captured['2']['position_counts'] = 3065
+    page.capture()
+    page.refresh()
+    assert page.draft['2']['position_counts'] == 3061
+    assert 'Capture not applied' in page.status.get()
+
+
+def test_apply_motor_clamps_minor_overrun(pose_editor):
+    page, _ = pose_editor
+    page.position.set('3064')
+    page.apply_motor()
+    assert page.position.get() == '3061'
+    assert page.draft['2']['position_counts'] == 3061
+    assert 'limited to saved boundary' in page.status.get()
+
+
+@pytest.mark.parametrize('position,expected', [(4032,4035),(172,169),(0,0)])
+def test_boundary_replacement_follows_cross_zero_arc(hand, position, expected):
+    limits = Mock(MARGIN=35,ENDPOINT_TOLERANCE=3)
+    limits.directions = {1:'Inward'}
+    limits.endpoints = {1:{'Outward':4000,'Inward':204}}
+    limits.arc_for.return_value = (4000,300)
+    result = validate_motors(hand,limits,{'1':dict(position_counts=position,speed_counts_s=180)})
+    assert result['1']['position_counts'] == expected

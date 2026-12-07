@@ -13,9 +13,11 @@
       "kind": "software",
       "path": "software/orca_core",
       "upstream": "https://github.com/N-B-Studio/orca_core",
-      "fork": "https://github.com/LinkisLethe/orca-core-nb.git",
-      "branch": "main",
-      "commit": "9224bd81343ddab9a076b16fae3e885739994ec5"
+      "fork": "https://github.com/LinkisLethe/ORCA-Hand-v2-Project.git",
+      "branch": "test",
+      "commit": "c787ec8aaef1fdfc051ea28c211e1cd7acb71f92",
+      "integration": "embedded",
+      "base_commit": "9224bd81343ddab9a076b16fae3e885739994ec5"
     },
     {
       "kind": "software",
@@ -44,5 +46,6 @@
     "guide_version": "V1000 mechanical baseline; later guide retained as reference",
     "checked_on": "2026-11-15",
     "local_document": "docs/tutorial.md"
-  }
+  },
+  "control_integration_on": "2026-12-07"
 }

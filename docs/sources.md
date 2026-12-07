@@ -1,6 +1,6 @@
 # Reference
 
-上游提交和引用路径记录在 [sources.json](../sources.json)。源代码与模型使用 Git 子模块保留来源，未把不同版本文件混成一个无出处的目录。
+上游提交和引用路径记录在 [sources.json](../sources.json)。当前控制代码已作为普通目录整合到 `software/orca_core`，保留来源提交和合并历史；官方参考代码与硬件模型仍使用 Git 子模块。
 
 | 来源 | 本项目用途 |
 |---|---|

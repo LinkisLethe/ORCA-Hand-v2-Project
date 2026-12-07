@@ -1,6 +1,3 @@
-[submodule "software/orca_core"]
-	path = software/orca_core
-	url = https://github.com/LinkisLethe/orca-core-nb.git
 [submodule "software/orca_core_official"]
 	path = software/orca_core_official
 	url = https://github.com/LinkisLethe/orca-core-nb.git

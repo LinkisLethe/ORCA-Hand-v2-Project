@@ -1,0 +1,351 @@
+"""UI adapters for the working legacy serial and motion controller."""
+import copy
+import json
+import logging
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .legacy_motion import LegacyBus, StepController, position_delta
+from .manual_limits import arc_for, confirm_direction
+from .commissioning import read_limit_store, recorded_endpoints, limit_store_path, write_json_atomic
+
+
+class LegacyLimits:
+    MARGIN = 35
+    # Encoder feedback can rest a few counts beyond a marked endpoint after
+    # torque release. Permit retreat only; the signed distance still blocks
+    # commands farther out, without enlarging the recorded movement interval.
+    ENDPOINT_TOLERANCE = 3
+
+    def __init__(self, hand, settings_path):
+        self.endpoints, self.directions, self.pending = {}, {}, set()
+        saved = read_limit_store(hand)['motors']
+        for joint, mid in hand.config.joint_to_motor_map.items():
+            if saved.get(str(mid), {}).get('pending_endpoints'):
+                self.pending.add(mid)
+            points = saved.get(str(mid), {}).get('endpoints') or recorded_endpoints(hand, joint, settings_path)
+            if not points or set(points) != {'lower', 'upper'}:
+                continue
+            if mid == 14 and all(p.get('source') == 'original_record' for p in points.values()):
+                points = copy.deepcopy(points)
+                for point in points.values():
+                    point['direction'] = {'Left': 'Up', 'Right': 'Down'}.get(point['direction'], point['direction'])
+            self.endpoints[mid] = {p['direction']: p['position_counts'] for p in points.values()}
+            arc = arc_for(hand, mid, points)
+            if arc.positive:
+                self.directions[mid] = arc.positive
+
+    def ready(self, mid):
+        if mid in self.pending or mid not in self.directions:
+            return False
+        arc = self.arc_for(mid, self.directions)
+        return arc is not None and 2 * self.MARGIN < arc[1] and (mid != 1 or arc[1] <= 2048)
+
+    def require_ready(self, ids):
+        missing = [str(mid) for mid in ids if not self.ready(mid)]
+        if missing:
+            raise ValueError('Motor ' + ', '.join(missing) + ': direction or limits unconfirmed. Mark both endpoints in Limit calibration first.')
+
+    def arc_for(self, sid, directions):
+        positive = directions.get(sid)
+        if positive is None:
+            return None
+        endpoints = self.endpoints[sid]
+        negative = next(name for name in endpoints if name != positive)
+        start = endpoints[negative]
+        return start, (endpoints[positive] - start) % 4096
+
+    @staticmethod
+    def distance_to_limit(position, direction, arc):
+        start, span = arc
+        offset = (position - start) % 4096
+        if offset > span:
+            if 4096 - offset <= LegacyLimits.ENDPOINT_TOLERANCE:
+                offset -= 4096
+            elif offset - span > LegacyLimits.ENDPOINT_TOLERANCE:
+                end = (start + span) % 4096
+                interval = f'{start}..4095 or 0..{end} (across zero)' if end < start else f'{start}..{end}'
+                raise ValueError(f'Position {position} counts is outside confirmed travel: {interval}. '
+                                 'Movement blocked. Open Limit calibration to inspect the position and saved endpoints.')
+        return span - offset if direction > 0 else offset
+
+
+class ObservedBus(LegacyBus):
+    def __init__(self, serial):
+        super().__init__(serial)
+        self.positions = {}
+        self.wrist_unwrapped = self.wrist_min = self.wrist_max = None
+
+    def read_position(self, sid):
+        position = super().read_position(sid)
+        if sid == 1:
+            if self.wrist_unwrapped is None:
+                self.wrist_unwrapped = self.wrist_min = self.wrist_max = position
+            else:
+                self.wrist_unwrapped += position_delta(self.positions[sid], position)
+                self.wrist_min = min(self.wrist_min, self.wrist_unwrapped)
+                self.wrist_max = max(self.wrist_max, self.wrist_unwrapped)
+        self.positions[sid] = position
+        return position
+
+
+class CalibrationLimits(LegacyLimits):
+    """Allow supervised marking with the old engine, bounded to a half-turn for wrist."""
+    def __init__(self, hand, settings_path, bus):
+        super().__init__(hand, settings_path)
+        self.bus, self.motion_sign = bus, 1
+
+    def arc_for(self, sid, directions):
+        if sid != 1:
+            return None
+        if self.bus.wrist_unwrapped is None:
+            return None
+        start = self.bus.wrist_min if self.motion_sign > 0 else self.bus.wrist_max - 2048
+        return start % 4096, 2048
+
+
+def bus_for(hand):
+    """Reuse the connected port; never open a second serial connection."""
+    return ObservedBus(hand.motor_client.port_handler.ser)
+
+
+def read_feedback(hand, mid):
+    with hand.motor_client._bus_lock:
+        bus = bus_for(hand)
+        position = bus.read_position(mid)
+        # Current is displayed and recorded only; it does not gate legacy motion.
+        try:
+            raw = int.from_bytes(bus.read_register(mid, 69, 2), 'little')
+            current = (-(raw & 32767) if raw & 32768 else raw) * 6.5
+        except RuntimeError:
+            current = None
+        return position, 0, current
+
+
+class LegacyJogWorker:
+    def __init__(self, hand, settings_path, joints, sign=None, *, calibration=False):
+        self.hand, self.settings_path, self.joints = hand, Path(settings_path), list(joints)
+        self.ids = [hand.config.joint_to_motor_map[j] for j in joints]
+        if not self.ids or any(mid not in range(1, 18) for mid in self.ids):
+            raise ValueError('Select a motor in 1-17')
+        if calibration and len(self.ids) != 1:
+            raise ValueError('Limit calibration moves one motor at a time')
+        self.calibration = calibration
+        limits = LegacyLimits(hand, settings_path)
+        if not calibration:
+            limits.require_ready(self.ids)
+        self.bus = bus_for(hand)
+        self.controller = StepController(self.bus, CalibrationLimits(hand, settings_path, self.bus) if calibration else limits)
+        self.controller.directions = dict(self.controller.limits.directions)
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._halt = threading.Event()
+        self._command = ('step', sign) if sign is not None else None
+        self._hold = None
+        self._ready = sign is None
+        self._released = False
+        self._message = 'Ready / Legacy controller'
+        self._rows = {}
+        self._thread = threading.Thread(target=self._run, daemon=True, name='orca-legacy-control')
+        self._thread.start()
+
+    @property
+    def engaged(self):
+        return self._thread.is_alive() or not self._released
+
+    def heartbeat(self):
+        # Kept only for compatibility with the frontend refresh interface.
+        pass
+
+    def snapshot(self):
+        with self._lock:
+            return self._message, self._ready and self._command is None, copy.deepcopy(self._rows)
+
+    def step(self, sign):
+        return self.submit('step', sign)
+
+    def submit(self, action, value):
+        with self._lock:
+            if not self._ready or self._command is not None or self._stop.is_set():
+                return False
+            self._command = (action, value)
+            self._ready = False
+            return True
+
+    def hold(self, sign, speed=180):
+        if sign not in (-1, 1) or not 30 <= speed <= 300:
+            raise ValueError('Choose a direction and hold speed in 30..300 counts/s')
+        with self._lock:
+            if self._stop.is_set():
+                return False
+            self._hold = (sign, speed)
+            self._ready = False
+            return True
+
+    def halt(self):
+        with self._lock:
+            self._command = self._hold = None
+            self._halt.set()
+
+    def _start(self, sign, **kwargs):
+        if not self.calibration:
+            limits = LegacyLimits(self.hand, self.settings_path)
+            limits.require_ready(self.ids)
+            self.controller.limits = limits
+            self.controller.directions = dict(limits.directions)
+        self.controller.limits.motion_sign = sign
+        self.controller.start(self.ids, sign, **kwargs)
+
+    def _run(self):
+        serial = self.bus.serial
+        old_timeouts = (serial.timeout, getattr(serial, 'write_timeout', None))
+        try:
+            self.hand.motor_client._stop_load_protection()
+            with self.hand.motor_client._bus_lock:
+                serial.timeout, serial.write_timeout = 0.005, 0.2
+            while not self._stop.wait(0.005):
+                with self._lock:
+                    command, self._command = self._command, None
+                    hold, self._hold = self._hold, None
+                with self.hand.motor_client._bus_lock:
+                    if self._halt.is_set():
+                        self.controller.halt()
+                        self._halt.clear()
+                        command = hold = None
+                    if self._stop.is_set():
+                        break
+                    if command:
+                        action, value = command
+                        if action == 'step':
+                            self._start(value)
+                        elif action == 'mark':
+                            self.controller.halt()
+                            self._mark(value)
+                        else:
+                            raise ValueError('Unknown legacy action')
+                    if hold and not self._stop.is_set() and not self._halt.is_set():
+                        self.controller.halt()
+                        self._start(hold[0], continuous=True, speed=hold[1])
+                    if self._stop.is_set() or self._halt.is_set():
+                        self.controller.halt()
+                    moving = self.controller.poll()
+                    rows = {}
+                    for joint, mid in zip(self.joints, self.ids):
+                        position = self.bus.positions.get(mid)
+                        if position is None:
+                            position = self.bus.read_position(mid)
+                        rows[joint] = dict(position_counts=position, current_ma=None,
+                                           limit_direction=self.controller.direction if mid in self.controller.limited else None,
+                                           speed_counts_s=self.controller.speed * self.controller.direction if mid in self.controller.active else 0,
+                                           target=(position + self.controller.direction * 11) % 4096 if mid in self.controller.active else None)
+                with self._lock:
+                    self._rows = rows
+                    self._ready = not moving
+                    if command and command[0] == 'mark':
+                        self._message = 'Limit mark saved / Legacy controller'
+                    elif moving:
+                        self._message = 'Holding / Release the arrow to stop' if self.controller.continuous else 'Moving one small step / Legacy controller'
+                    elif self._message != 'Limit mark saved / Legacy controller':
+                        self._message = 'Stopped / Legacy controller' + (' / Recorded limit reached' if self.controller.limited else '')
+            self._message = 'Stopped / Selected joint torque released'
+        except Exception as exc:
+            self._message = str(exc)
+            logging.exception('Legacy control failed for motors %s', self.ids)
+            try:
+                with limit_store_path(self.hand).with_name('commissioning_errors.jsonl').open('a', encoding='utf-8') as stream:
+                    stream.write(json.dumps(dict(timestamp_utc=datetime.now(timezone.utc).isoformat(),
+                        origin='legacy_controller', selected_motors=self.ids, error=str(exc),
+                        positions_counts=dict(self.bus.positions))) + '\n')
+            except OSError:
+                logging.exception('Could not save legacy failure')
+        finally:
+            try:
+                with self.hand.motor_client._bus_lock:
+                    try:
+                        self.controller.stop()
+                    finally:
+                        serial.timeout, serial.write_timeout = old_timeouts
+                self._released = True
+            except Exception as exc:
+                self._message = f'Stop failed: {exc}'
+            self._ready = False
+
+    def _mark(self, value):
+        side, description, direction, note, _ = value
+        mid, joint = self.ids[0], self.joints[0]
+        position, _, current = read_feedback(self.hand, mid)
+        if not description.strip() or not direction.strip() or direction.strip() in ('Count +', 'Count -', 'Move', 'Unlabelled'):
+            raise ValueError('Enter a joint name and movement direction')
+        sample = dict(position_counts=position, current_ma=current, speed_counts_s=0,
+                      timestamp_utc=datetime.now(timezone.utc).isoformat(), joint_description=description.strip(),
+                      direction=direction.strip(), source='operator_mark', note=note)
+        store = read_limit_store(self.hand)
+        entry = store['motors'].setdefault(str(mid), dict(joint=joint))
+        points = copy.deepcopy(entry.get('pending_endpoints') or {})
+        points[side] = sample
+        entry['pending_endpoints'] = points
+        invalid = None
+        if set(points) == {'lower', 'upper'}:
+            span = (points['upper']['position_counts'] - points['lower']['position_counts']) % 4096
+            if points['lower']['direction'] == points['upper']['direction']:
+                invalid = 'Both endpoints have the same direction label. Correct the label at one endpoint and mark it again.'
+            elif mid == 1 and span > 2048:
+                invalid = 'Wrist limits exceed 180 degrees. Marks retained; correct the endpoints before Joint control.'
+            elif span <= 70:
+                invalid = 'Endpoints are too close for the 35-count margins. Marks retained; recheck both endpoints.'
+            else:
+                entry.update(endpoints=points, observed_counts=[points['lower']['position_counts'], points['upper']['position_counts']],
+                             margin_counts=35, coordinates_confirmed=True)
+                entry.pop('pending_endpoints', None)
+                confirm_direction(self.hand, mid, points, points['upper']['direction'])
+        write_json_atomic(limit_store_path(self.hand), store)
+        if self.settings_path.exists():
+            settings = json.loads(self.settings_path.read_text(encoding='utf-8'))
+            settings['hardware']['confirmed'] = False
+            write_json_atomic(self.settings_path, settings)
+        history = limit_store_path(self.hand).with_name('commissioning_samples.jsonl')
+        with history.open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(dict(kind='limit_mark', motor=mid, joint=joint, endpoint=side, sample=sample)) + '\n')
+        record_path = limit_store_path(self.hand).with_name('servo_records.txt')
+        with record_path.open('a', encoding='utf-8') as stream:
+            stream.write(f"{sample['timestamp_utc']} | ID={mid} | position_counts={position} | single_turn_angle_deg={position * 360 / 4096:.3f} | joint={description} | note={direction}\n")
+        if invalid:
+            raise ValueError(invalid)
+        self.controller.limits = CalibrationLimits(self.hand, self.settings_path, self.bus) if self.calibration else LegacyLimits(self.hand, self.settings_path)
+        self.controller.directions = dict(self.controller.limits.directions)
+
+    def stop(self):
+        self._stop.set()
+
+    def close(self):
+        self.stop()
+        self._thread.join(5)
+        if self._thread.is_alive():
+            raise RuntimeError('Still stopping the legacy controller')
+        if not self._released:
+            raise RuntimeError(self._message)
+
+
+class LegacyMarkSession:
+    def __init__(self, hand, joint, bounds, caps, allow_mode_change, settings_path):
+        self.hand, self.joint, self.settings_path = hand, joint, settings_path
+        self.endpoint_editing = True
+
+
+class LegacyMarkWorker(LegacyJogWorker):
+    def __init__(self, session):
+        self.session = session
+        super().__init__(session.hand, session.settings_path, [session.joint], calibration=True)
+
+    @property
+    def finished_safely(self):
+        return not self.engaged
+
+    def snapshot(self):
+        message, ready, rows = super().snapshot()
+        sample = rows.get(self.joints[0])
+        if sample:
+            entry = read_limit_store(self.hand)['motors'].get(str(self.ids[0]), {})
+            sample['limits_saved'] = bool(entry.get('observed_counts')) and not entry.get('pending_endpoints')
+        return message, ready, sample

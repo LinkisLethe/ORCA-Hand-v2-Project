@@ -1,0 +1,172 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+#  Usually these files are written by a python script from a template
+#  before PyInstaller builds the exe, so as to inject date/other infos into it.
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# Translations
+*.mo
+*.pot
+
+# Django stuff:
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+
+# Flask stuff:
+instance/
+.webassets-cache
+
+# Scrapy stuff:
+.scrapy
+
+# Sphinx documentation
+docs/_build/
+
+# PyBuilder
+target/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# IPython
+profile_default/
+ipython_config.py
+
+# pyenv
+.python-version
+
+# celery beat schedule file
+celerybeat-schedule
+
+# SageMath parsed files
+*.sage.py
+
+# Environments
+.env
+.venv
+.venv-sts/
+.conda/
+.conda-teleop/
+/orca_environment.local.json
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Spyder project settings
+.spyderproject
+.spyderworkspace
+
+# Rope project settings
+.ropeproject
+
+# mkdocs documentation
+/site
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+.vscode/
+
+# macOS
+.DS_Store
+
+# Keep calibration.yaml, commissioning_limits.json, manual_directions.json,
+# and servo_limit_reference_overrides*.json versionable so hand settings are
+# included in project snapshots. Only generated observation/error logs are ignored.
+servo_limit_marks.jsonl
+commissioning_samples.jsonl
+commissioning_errors.jsonl
+
+# Generated soak-test output (metrics.csv, progress.png)
+soak_logs/
+
+# Scratch worktrees created by agent sessions
+.claude/
+
+# Personal Claude Code instructions (see CLAUDE.local.md)
+CLAUDE.local.md
+
+# Recordings from examples/record_*.py (per-hand captures, not shared assets;
+# curated sequences live in examples/sequences/)
+replay_sequences/
+
+# Per-hand calibration artifacts written next to a model's config.yaml: a
+# backup of the previous calibration, the calibration event log, and the
+# joint usage counters. All are one hand's history, not shared assets.
+calibration.yaml.bak-*
+calibration_history.jsonl
+joint_usage.json
+
+# Hand parameters are shared intentionally: do not blanket-ignore JSON/YAML.
+# Keep endpoint/direction calibration, motor_poses.json, vision_angle_samples.json,
+# vision_legacy_mapping.json, vision_collision.json and servo references versionable.
+# .cache contains downloaded/generated models; rebuild using docs/vision.md.
+
+# Large downloadable model binaries and unused legacy CAD assets.
+# Keep text URDF/YAML/JSON configuration versionable.
+/SCS-225/
+*.stl
+*.step
+*.stp
+*.3mf
+*.onnx
+*.pt
+*.pth
+*.task
+*.tflite

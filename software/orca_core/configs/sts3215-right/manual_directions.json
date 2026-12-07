@@ -1,0 +1,121 @@
+{
+  "1": {
+    "positive_direction": "Inward",
+    "endpoints": {
+      "Outward": 3643,
+      "Inward": 1191
+    }
+  },
+  "2": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 750,
+      "Outward": 2883
+    }
+  },
+  "3": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Outward": 624,
+      "Inward": 2951
+    }
+  },
+  "4": {
+    "positive_direction": "Left",
+    "endpoints": {
+      "Right": 730,
+      "Left": 1384
+    }
+  },
+  "5": {
+    "positive_direction": "Left",
+    "endpoints": {
+      "Right": 3101,
+      "Left": 3691
+    }
+  },
+  "6": {
+    "positive_direction": "Left",
+    "endpoints": {
+      "Right": 962,
+      "Left": 1363
+    }
+  },
+  "7": {
+    "positive_direction": "Inward",
+    "endpoints": {
+      "Outward": 3185,
+      "Inward": 560
+    }
+  },
+  "8": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Outward": 2783,
+      "Inward": 1172
+    }
+  },
+  "9": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 2072,
+      "Outward": 3372
+    }
+  },
+  "10": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 1012,
+      "Outward": 2062
+    }
+  },
+  "11": {
+    "positive_direction": "Inward",
+    "endpoints": {
+      "Outward": 1778,
+      "Inward": 3223
+    }
+  },
+  "12": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 236,
+      "Outward": 1304
+    }
+  },
+  "13": {
+    "positive_direction": "Right",
+    "endpoints": {
+      "Right": 1654,
+      "Left": 1267
+    }
+  },
+  "14": {
+    "positive_direction": "Inward",
+    "endpoints": {
+      "Outward": 2835,
+      "Inward": 3343
+    }
+  },
+  "15": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 2539,
+      "Outward": 3894
+    }
+  },
+  "16": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 1013,
+      "Outward": 2473
+    }
+  },
+  "17": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 241,
+      "Outward": 787
+    }
+  }
+}

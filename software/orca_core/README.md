@@ -1,0 +1,183 @@
+# ORCA Core / Right-hand STS3215 control desk
+
+The active desktop targets one right hand: finger motors 2-17 and wrist motor 1.
+All control pages share one serial connection. Connecting checks saved limits and
+moves confirmed joints to a saved pose only when one is selected for connection.
+
+## Start
+
+### First install (Windows / Anaconda Prompt)
+
+Install Git and Miniconda or Anaconda, then run the following from Anaconda Prompt:
+
+```bat
+git clone https://github.com/LinkisLethe/ORCA-Hand-v2-Project.git
+cd ORCA-Hand-v2-Project
+conda env create -f environment.yml
+conda activate robot_project
+python scripts/configure_environment.py
+python -m pip check
+python scripts/check_checkout.py
+python -m orca_core.launcher --help
+start_orca.bat
+```
+
+Run these commands from this directory (the one containing `environment.yml`).
+The registration step records this computer's Python path, allowing subsequent
+double-click launches without activating Conda. It preserves the separate vision
+environment setting. For an existing environment, use
+`conda env update -n robot_project -f environment.yml` instead of creating it again.
+The help command does not connect hardware; launching the desktop automatically
+attempts a serial connection. Install the USB serial adapter's driver if Windows
+does not show its COM port.
+
+This installs manual control, calibration and saved poses. For camera tracking,
+also follow [the vision setup commands](docs/vision.md#installation-and-diagnostics).
+The shipped calibration and saved poses describe this particular assembled hand;
+another hand needs its own endpoint and direction calibration before movement.
+Camera preview can run without hardware; automatic visual following additionally
+requires the collision model and measured angle mapping described in that guide.
+
+Run `start_orca.bat` for the console launcher or `start_orca.pyw` for the windowed
+launcher. Both use the registered Conda environment (`robot_project` by default).
+Close the window or use console Ctrl+C to stop and exit.
+
+Alternatively, activate `robot_project` and run `python -X utf8 -m orca_core.launcher`.
+On another computer, use `conda env create -f environment.yml`.
+Environment paths are saved in the ignored `orca_environment.local.json`.
+
+Leave the Connection configuration blank to use
+`configs/sts3215-right/config.yaml`: STS3215, automatic port, 1,000,000 baud.
+Do not open two programs on the same serial port.
+The desk automatically attempts a connection once at startup, using the configured
+automatic port discovery. Connection failure exposes **Retry connection**; manual
+disconnect stays disconnected until **Connect device** is clicked. When a saved
+connection pose is selected, its motors move together using their saved speeds and
+the existing legacy controller. Each motor stops independently at its target;
+initialization finishes for all motors before movement starts.
+Within 35 counts of the target, speeds above 60 drop to 60 counts/s for the final approach.
+Motors already within 3 counts of the
+target stay still. Up to 3 counts of endpoint overrun allows retreat; the existing
+35-count margins remain active. Larger overruns and unconfirmed
+limits/directions are reported and skipped. Recovery never changes calibration files.
+Controls become available after recovery ends. Esc, Stop recovery, changing pages,
+disconnecting, or closing stop recovery; an unresponsive UI also cancels it.
+Open Joint control for manual movement;
+the optional Limit observation button opens read-only feedback separately.
+
+## Default and special poses
+
+Open **05 Pose settings** or **Default & special poses** on Connection.
+
+1. Select a saved pose, or click **New pose** and edit **Pose name**.
+   **Read current positions** fills the draft from
+   live feedback without moving motors.
+2. Select a motor row. Set **Target (counts)** (0-4095), then **Apply motor**.
+   Speeds are retained internally from the saved pose (new entries use 180 counts/s).
+   Clear **Include motor** to leave that motor
+   untouched when executing this pose. The table includes all 17 configured motors.
+   You can also use the on-screen arrows or keyboard Left/Right to move the selected
+   motor: tap for an 11-count step, hold for continuous motion at its selected speed,
+   and release to stop. Recorded limits remain active; the blocked arrow turns red.
+   After movement stops, its measured position fills Target in the unsaved draft.
+   Select a table row to use keyboard arrows; while typing in an entry they edit
+   text. Enter in a motor field or Apply motor returns focus to the motor controls.
+3. **Save pose** stores the named targets; saving sends no motion.
+4. **Use on connection** makes that pose the next connection's default.
+   **Move to saved pose** executes a saved pose now.
+5. **Delete pose**, beside Stop / Release torque, removes the selected saved pose.
+   Deleting the connection default clears automatic movement; other poses remain.
+   The former built-in Automatic midpoint item has been removed.
+
+Each included motor needs confirmed limits and direction. Targets must lie along
+its marked travel, including cross-zero travel, with the existing 35-count clearance.
+Feedback up to 3 counts beyond that clearance is replaced by the existing boundary
+when filling targets, saving, and executing. Larger overruns are rejected. Raw
+feedback remains visible separately from the bounded target. A missing
+startup reference clears automatic movement and does not block saving other poses.
+Speeds slow near targets and limits. Motors start together and stop independently.
+Stop / Release torque, Esc, leaving the page, or disconnecting cancels movement.
+Changed endpoint/direction calibration requires reviewing and re-saving named poses.
+Pose files are saved as `motor_poses.json` beside the selected hand's
+`calibration.yaml`; they do not replace endpoint records or change the legacy motor
+controller. Without a startup selection, connecting sends no pose movement.
+
+## Control and calibration
+
+1. **Move directly.** Connect, open Joint control, select joints and use the arrows.
+   A single selection shows its recorded directions; multiple selections use a
+   table. Motors 2-17 reuse their existing endpoints and inward margins. Missing
+   wrist or joint-angle calibration does not block finger motor steps.
+2. **Edit limits.** Open Limit calibration, select a motor number, position it with
+   the arrows, then enter the joint name and direction and click Mark current limit.
+   A valid endpoint pair updates only that motor's soft limits. Partial marks and
+   mark history are retained. Position reading and inward margins are automatic.
+   Wrist exploratory intervals cannot exceed half a turn.
+3. **Tracking mapping.** Visual following maps model angles to confirmed motor
+   endpoints through the unchanged legacy controller. Only ready joints move;
+   unknown spread directions require an explicit `vision_legacy_mapping.json` entry.
+4. **Visual following.** Start tracking, inspect Motor / Mapping, then enable
+   following. Limits are checked automatically. MediaPipe and official orca_teleop
+   run in a separate Conda environment; the wrist remains manual.
+
+Manual movement uses the original controller's voltage, feedback, direction and
+endpoint checks. Visual following calls the same controller, adding camera-loss
+and UI-liveness stops. The newer current/stall profile gates are not used by this
+desktop path. See the detailed operation documents for its limits.
+
+See [joint control](docs/joint_control.md), [STS3215 operation](docs/sts3215.md)
+and [hand tracking](docs/vision.md).
+
+## Data ownership
+
+- `servo_records.txt` and `servo_limits.json`: original endpoint records.
+- `vision_teleop.json`: production soft limits and protection settings.
+- `vision_legacy_mapping.json`: optional model angle ranges and endpoint directions
+  for the desktop legacy follower; `{}` uses confirmed flexion labels.
+- `commissioning_limits.json`, beside the selected hand's `calibration.yaml`:
+  verified maximum endpoints, margins and raw feedback samples.
+- `calibration.yaml`: per-joint motor/angle mapping, with partial progress saved.
+- `manual_directions.json`: confirmed motion directions and circular endpoint travel.
+- `motor_poses.json`: named targets, stored speeds and optional connection pose.
+- `vision_collision.json` and `vision_angle_samples.json`: collision settings and
+  measured encoder/angle samples (the latter is created when samples are recorded).
+- `commissioning_samples.jsonl` and `commissioning_errors.jsonl`: pose history
+  and failure diagnostics beside the calibration file.
+- Limit observation and debug marks remain diagnostic references; they do not
+  silently rewrite production motion limits.
+
+Keep these configuration files in Git, including newly created files under
+`configs/sts3215-right/`. A file showing `??` in `git status` is not ignored, but
+must still be added and committed before others can obtain it. Local environment
+paths, downloaded models, logs and generated observation history are ignored.
+Do not delete `.cache/upstream` or `.cache/collision_reference` as routine cleanup:
+they supply the installed vision runtime and geometry; rebuild them with the vision
+setup scripts if missing. The nested, obsolete package dependency/lock manifests
+have been removed; install from the root `pyproject.toml` only.
+The model/download inventory is recorded as comments in `environment.yml`.
+Large model weights and CAD meshes are excluded from Git. Unused SCS-225 CAD and
+illustrations have been removed from the current source tree; existing historical
+Git commits retain them. Local cleanup preserves a copy in `.cache/archive/`.
+
+## Repository boundaries
+
+The desktop uses `launcher.py`, `commissioning.py` / `commissioning_ui.py`,
+`manual_control.py` / `joint_jog_ui.py`, `vision/` and the STS3215 driver. Raw calibration
+is independent of joint-angle control. Manual and desktop visual movement reuse
+`legacy_motion.py`; vision adds its own target adapter and liveness checks.
+
+Old SCS225 per-finger scripts, pose tools, ROS/RViz experiments and their dual-bus
+configuration are in [legacy/scs225](legacy/scs225/README.md), outside the installed
+package. SCS225 is not registered in the current motor factory. The old README is
+retained there as history. Generic upstream APIs and supported/mock drivers remain
+for compatibility and testing. `.cache/upstream` supplies the separate vision
+runtime and is not a duplicate desktop controller.
+
+## Validation
+
+Run backend tests with `python -X utf8 -m pytest tests/test_commissioning.py tests/test_sts3215_client.py -n0`.
+Run UI checks separately with `python -X utf8 -m pytest tests/test_launcher.py tests/test_startup_checks.py -n0`.
+
+Tests cover simulated motion, faults, cleanup, limits-first transitions and file
+persistence. Real hardware movement requires supervised verification. Forced
+process termination cannot guarantee torque release.

@@ -1,0 +1,172 @@
+{
+  "tracker_backend": "upstream",
+  "manual_wrist": {
+    "confirmed": false,
+    "joint_limits_deg": null
+  },
+  "model_path": ".cache/vision/hand_landmarker.task",
+  "min_confidence": 0.7,
+  "frame_timeout_s": 0.35,
+  "smoothing_s": 0.15,
+  "max_joint_speed_deg_s": 30.0,
+  "command_hz": 20,
+  "joint_mapping": {
+    "thumb_mcp": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 85.0
+    },
+    "thumb_dip": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 90.0
+    },
+    "index_mcp": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 85.0
+    },
+    "index_pip": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 90.0
+    },
+    "middle_mcp": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 85.0
+    },
+    "middle_pip": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 90.0
+    },
+    "ring_mcp": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 85.0
+    },
+    "ring_pip": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 90.0
+    },
+    "pinky_mcp": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 85.0
+    },
+    "pinky_pip": {
+      "gain": 1.0,
+      "offset_deg": 0.0,
+      "min_deg": 0.0,
+      "max_deg": 90.0
+    }
+  },
+  "hardware": {
+    "confirmed": false,
+    "position_limits_counts": {
+      "2": [
+        1594,
+        3061
+      ],
+      "3": [
+        650,
+        3031
+      ],
+      "4": [
+        1313,
+        1597
+      ],
+      "5": [
+        3287,
+        3694
+      ],
+      "6": [
+        668,
+        1472
+      ],
+      "7": [
+        852,
+        3258
+      ],
+      "8": [
+        1182,
+        3248
+      ],
+      "9": [
+        86,
+        2323
+      ],
+      "10": [
+        693,
+        2241
+      ],
+      "11": [
+        1429,
+        3035
+      ],
+      "12": [
+        191,
+        1498
+      ],
+      "13": [
+        1282,
+        1858
+      ],
+      "14": [
+        2932,
+        3450
+      ],
+      "15": [
+        2819,
+        3583
+      ],
+      "16": [
+        913,
+        2525
+      ],
+      "17": [
+        419,
+        809
+      ]
+    },
+    "load_protection": {},
+    "torque_limit_raw": null,
+    "position_speed_counts_s": null,
+    "legacy_limit_import": {
+      "source_file": "servo_limits.json",
+      "margin_source": "Legacy robo test/joint_motion.py: MARGIN = 35",
+      "margin_counts": 35,
+      "motor_ids": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "coordinates_confirmed": false,
+      "note": "Candidate non-wrapping intervals from recorded endpoints. Verify travel direction, zero reference and clearance before use. Motor 1 has no recorded endpoints."
+    }
+  }
+}

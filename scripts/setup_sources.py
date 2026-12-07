@@ -18,6 +18,11 @@ def main():
     manifest = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))
     for source in manifest["repositories"]:
         path = source["path"]
+        if source.get("integration") == "embedded":
+            if not (ROOT / path / "pyproject.toml").is_file():
+                raise RuntimeError(f"Embedded source missing: {path}")
+            print(f"Ready (included in checkout): {path}")
+            continue
         if source["kind"] == "hardware":
             if not args.hardware:
                 continue
