@@ -2,7 +2,8 @@
 
 The official `orca_teleop` tracker and RMSprop URDF retargeter run in a separate
 Conda environment. They emit targets over private pipes and never create a hardware
-sink. This project retains the STS3215 driver, limits and protection. The interface,
+sink. The desktop translates targets through the unchanged legacy velocity controller
+and its confirmed endpoint limits. The interface,
 models and bridge support the right hand only.
 
 ## Workflow
@@ -14,8 +15,9 @@ models and bridge support the right hand only.
    does not calibrate the physical motors.
 3. Inspect the image and 16 finger targets, including spread and thumb base joints.
    The wrist is excluded.
-4. Complete physical calibration and protection, check the confirmation and click
-   **Enable following**.
+4. Mark both endpoints and directions in Limit calibration. Inspect the new
+   Motor / Mapping column: only Ready joints will move. Check the confirmation
+   and click **Enable following**. There is no separate limit-monitoring switch.
 5. Stop camera, stop following, clear confirmation, leave the page, disconnect or
    close the application to stop following.
 
@@ -29,10 +31,28 @@ multiple right hands pause output.
 
 ## Physical mapping and protection
 
-`vision_teleop.json` keeps `hardware.confirmed: false` until physical verification.
-Connect a calibrated STS3215 right hand and check direction, zero and range for all
-16 joints. Official v2 configuration and URDF files describe kinematics, not the
-actual assembly calibration.
+`vision/legacy_follow.py` reads the same `commissioning_limits.json`,
+`manual_directions.json` and original references as Joint control. Partial marks
+and unknown directions exclude that motor. The official URDF produces 16 finger
+angles; wrist motor 1 remains manual. No calibration records are rewritten.
+
+The adapter normalizes each model angle across the configured joint ROM and maps
+it to the confirmed circular motor arc, retaining 35 counts of clearance at each
+end. Increasing flexion maps toward the endpoint labelled Inward. This is a
+normalized pose mapping, not a measured joint-angle transmission ratio. It does
+not require `calibration.yaml` or the older position-mode hardware confirmation.
+
+Spread joints and custom direction labels are excluded until their high-angle
+direction is explicitly specified in `vision_legacy_mapping.json`. For example,
+after observing that increasing model angle corresponds to the saved Right label:
+
+```json
+{"index_abd": {"direction_at_max": "Right", "min_deg": -25, "max_deg": 30}}
+```
+
+The range defaults to the hand configuration's joint ROM. The label must exactly
+match a saved endpoint. Empty `{}` keeps automatic Inward/Outward flexion mappings.
+Do not infer Left/Right signs for spread joints from their motor numbers.
 
 `joint_adjustments` in `upstream_teleop.json` supports per-joint `gain`, `offset_deg`,
 `min_deg` and `max_deg`. The default maps same-named joints directly in degrees:
@@ -41,15 +61,20 @@ actual assembly calibration.
 {"joint_adjustments": {"index_mcp": {"gain": 1.0, "offset_deg": 0.0}}}
 ```
 
-Configure every motor in `hardware.position_limits_counts` with measured clearance
-and no zero crossing, plus measured `load_protection`, `torque_limit_raw` and
-`position_speed_counts_s`. Set `confirmed` only after checking these values, reload
-settings and restart tracking. Recorded endpoints and marks are references, not
-automatic calibration. See [STS3215](sts3215.md).
+Targets start at the measured motor position mapped back into the model range.
+They update at 20 Hz with 0.15-second smoothing and a model-angle rate limit of
+30 degrees/s. Each selected motor uses an original `StepController` on the shared
+bus. Nonzero commands use the original speed 60, acceleration 30 and initialization
+order; near-limit slowdown remains 30 counts/s. An 11-count target deadband avoids
+hunting. Each motor halts at its target or its existing boundary independently;
+reversing away from a boundary is allowed. Cross-zero arcs retain their confirmed
+direction; the adapter never substitutes the shortest encoder path.
 
-Control starts at measured joint angles, then smooths targets and sends at 20 Hz,
-with a default joint speed cap of 30 degrees/s. Bounds intersect mapping bounds with
-calibrated ROM; encoder limits and fault latches remain enforced below.
+The old current/rise/stall profile and position-mode gates are not used by this
+desktop path. `legacy_motion.py` and `legacy_control.py` remain unchanged. The
+older `FollowBridge` is retained for API compatibility, but the desktop constructs
+`LegacyFollowWorker`. A visual liveness wrapper checks freshness immediately before
+nonzero speed writes without altering the underlying serial commands.
 
 The receiver validates session, increasing sequence, right-handedness, `deg` units,
 the complete 16-joint set, finite values, confidence and original capture time.
@@ -58,7 +83,10 @@ never re-timestamped or replayed. This timing protocol is for processes on the s
 computer, not a cross-machine network.
 
 Hand loss, process exit, invalid communication, stale frames, a missing UI heartbeat
-for 0.35 seconds or driver faults stop following and release controlled torque.
+for 0.35 seconds or a controller error stop following and release controlled torque.
+Changes to endpoint or mapping files during following also stop it; re-enable to
+load the updated records. The connection page automatically shows saved limit
+readiness, without opening a second serial sampler.
 Re-arm manually to resume. UI unresponsiveness stops following even if the tracker
 continues producing images. Closing or CLI Ctrl+C cleans up tracking and the camera.
 Windows Job Objects contain descendants after a forced exit, but forced termination

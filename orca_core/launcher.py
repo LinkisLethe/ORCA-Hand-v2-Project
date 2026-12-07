@@ -190,7 +190,7 @@ class LauncherWindow:
                     color=self.MUTED).pack(anchor='w', pady=(p(7), p(20)))
         stats = tk.Frame(body, bg=self.BG)
         stats.pack(fill='x', pady=(0, p(18)))
-        for index, (title, variable) in enumerate((('DEVICE', self.connection), ('PROTECTION', self.protection), ('REFERENCES', self.summary))):
+        for index, (title, variable) in enumerate((('DEVICE', self.connection), ('LIMIT STATUS', self.protection), ('REFERENCES', self.summary))):
             card = tk.Frame(stats, bg='white', padx=p(16), pady=p(12))
             card.grid(row=0, column=index, sticky='nsew', padx=(0, p(10)) if index < 2 else 0)
             stats.columnconfigure(index, weight=1, uniform='stats')
@@ -219,15 +219,14 @@ class LauncherWindow:
         self.browse_button.pack(side='right')
         self._label(self.advanced_settings, 'Leave blank for the STS3215 right hand, or choose your own config.yaml.',
                     bg='white', color=self.MUTED, size=9).pack(anchor='w', pady=(p(6), p(12)))
-        self.debug_check = tk.Checkbutton(content, text='Debug alerts and limit marking', variable=self.debug_enabled,
-                                         command=self._toggle_debug, bg='white', fg=self.INK,
-                                         activebackground='white', font=('Segoe UI', 11))
-        self.debug_check.pack(anchor='w')
+        self.monitor_note = tk.Label(content, text='Saved limits are checked automatically during motion. No monitoring switch is required.',
+                                     bg='white', fg=self.MUTED, anchor='w', wraplength=p(650))
+        self.monitor_note.pack(anchor='w')
         actions = tk.Frame(content, bg='white')
         actions.pack(fill='x', pady=(p(18), 0))
         self.start_button = ttk.Button(actions, text='Connect device  →', style='Primary.TButton', command=self.start)
         self.start_button.pack(side='left')
-        self.check_button = ttk.Button(actions, text='Readiness check', style='Launch.TButton', command=self.show_readiness)
+        self.check_button = ttk.Button(actions, text='Setup details', style='Launch.TButton', command=self.show_readiness)
         self.check_button.pack(side='left', padx=p(8))
         self.observation_button = ttk.Button(actions, text='Limit observation', style='Launch.TButton', command=self.open_observation)
         self.observation_button.pack(side='left')
@@ -257,7 +256,7 @@ class LauncherWindow:
             self.advanced_settings.pack_forget()
             self.advanced_button.configure(text='Advanced settings')
         else:
-            self.advanced_settings.pack(fill='x', before=self.debug_check)
+            self.advanced_settings.pack(fill='x', before=self.monitor_note)
             self.advanced_button.configure(text='Hide advanced settings')
 
     def _wrap_sidebar_label(self, event):
@@ -312,31 +311,29 @@ class LauncherWindow:
         self._show_page('home')
 
     def show_readiness(self):
-        from .startup_checks import check_motion_settings
+        from .legacy_control import LegacyLimits
+        from .manual_control import motor_records
         state, _, hand = self.controller.snapshot()
-        rows = [('Right-hand STS3215 connection', state == 'connected',
-                 'Right-hand STS3215 connected.' if state == 'connected' else 'Select the hardware configuration and connect first.')]
-        ids = None
-        if state == 'connected' and hand is not None:
-            ids = list(hand.motor_client.motor_ids)
-            rows.append(('Manual position calibration', bool(hand.is_calibrated()),
-                         'Valid motor endpoints and joint ratios are required. Limit marks update debug references only.'))
-            try:
-                from .joint_jog import wrist_bounds
-                from .vision.tracking import load_settings
-                low, high = wrist_bounds(load_settings(self.settings_path.parent / 'vision_teleop.json'),
-                                         hand.config.joint_to_motor_map)
-                rows.append(('Wrist range (wrist control only)', True, f'Motor 1; joint range {low:g}° ～ {high:g}°'))
-            except Exception as exc:
-                rows.append(('Wrist range (wrist control only)', False, str(exc)))
-        else:
-            rows.append(('Manual position calibration', False, 'Connect to check loaded calibration. Use the API to calibrate.'))
-        rows.extend(check_motion_settings(self.settings_path.parent / 'vision_teleop.json', ids))
-        content = '\n\n'.join(f'{"READY" if ready else "PENDING"} · {name}\n{detail}' for name, ready, detail in rows)
-        self._text_page('readiness', 'Readiness check', 'Review prerequisites before motion. This check is read-only.',
-                        content + '\n\nUse files or the API to configure the hand, calibration, protection and visual offsets.\n'
-                        'A valid format does not verify physical measurements. Arming also checks live feedback, position and faults.',
-                        refresh=self.show_readiness)
+        self._refresh_limit_status(hand)
+        hand = hand or getattr(self, '_limit_config', None)
+        try:
+            if hand is None:
+                raise ValueError('Choose a valid hand configuration')
+            settings = self.settings_path.parent / 'vision_teleop.json'
+            limits = LegacyLimits(hand, settings)
+            rows = motor_records(hand, settings)
+            content = '\n'.join(
+                f'Motor {row["motor"]:02d} / {row["label"]}: '
+                + ('Ready' if limits.ready(row['motor']) else 'Mark both endpoints and directions')
+                for row in rows)
+            content += ('\n\nLimits are checked automatically during movement. '
+                        'No checkbox enables or bypasses them. '
+                        'The marking page allows supervised movement to record missing endpoints. '
+                        'Visual following uses only ready mapped finger joints; wrist remains manual.')
+        except Exception as exc:
+            content = str(exc)
+        self._text_page('readiness', 'Setup details', 'Saved endpoint readiness / ' + state,
+                        content, refresh=self.show_readiness)
         ttk.Button(self.pages['readiness'], text='Back to connection', command=self.show_home,
                    style='Launch.TButton').pack(anchor='w', pady=self.px(6))
 
@@ -481,34 +478,47 @@ class LauncherWindow:
         self.disconnect_button.configure(state='normal' if state == 'connected' else 'disabled')
         if state in ('connecting', 'disconnecting', 'error'):
             self.status.set(message)
-        if hand is not None:
-            client = hand.motor_client
-            # The status display must not block Tk behind a serial transaction.
-            if self.active_page in ('joints', 'commissioning'):
-                self.protection.set('Legacy manual control')
-            elif client._bus_lock.acquire(blocking=False):
-                try:
-                    faults = client.load_faults
-                    pending_off = any(not fault.torque_off_acknowledged for fault in faults.values())
-                    self.protection.set(('Locked / Torque release pending' if pending_off else 'Locked / Torque released') if faults else
-                                        'Enabled' if client._load_started is not None else 'Pending calibration')
-                finally:
-                    client._bus_lock.release()
-        else:
-            self.protection.set('Pending calibration')
+        self._refresh_limit_status(hand)
         if self._pending_connection and state not in ('connecting', 'disconnecting'):
             self._pending_connection = False
             if state == 'connected':
                 self.status.set('Connected / Select joints in Joint control and use the arrows. Use Limit calibration to edit endpoints.')
         if self.panel is not None and not self.panel._closed:
             self.debug_enabled.set(self.panel.session.enabled)
-        if not self.debug_enabled.get():
-            self.debug_status.set('DEBUG / Off')
-        elif self.panel is None or self.panel._closed:
-            self.debug_status.set('DEBUG / Not running\nReopen debug from Connection')
-        else:
-            self.debug_status.set('DEBUG / Sampling error' if self.panel.session.error else 'DEBUG / Observing')
+        self.debug_status.set('LIMITS / Checked during motion' if state == 'connected' else 'LIMITS / Saved records only')
         self._after = self.root.after(200, self._poll)
+
+    def _refresh_limit_status(self, hand):
+        """Display saved readiness automatically, without starting a serial sampler."""
+        try:
+            from types import SimpleNamespace
+            from .hand_config import OrcaHandConfig
+            from .legacy_control import LegacyLimits
+            from .commissioning import limit_store_path
+            from .manual_limits import direction_path
+            from .manual_control import motor_records
+            config_path = Path(self.config_path.get().strip() or DEFAULT_HAND_CONFIG)
+            paths = [config_path, self.settings_path.parent / 'vision_teleop.json',
+                     self.settings_path.parent / 'servo_limits.json']
+            config_stamp = (str(config_path), config_path.stat().st_mtime_ns)
+            if hand is None:
+                if getattr(self, '_limit_config_stamp', None) != config_stamp:
+                    self._limit_config = SimpleNamespace(config=OrcaHandConfig.from_config_path(str(config_path)))
+                    self._limit_config_stamp = config_stamp
+                hand = self._limit_config
+            paths += [limit_store_path(hand), direction_path(hand)]
+            stamp = (id(hand), *(p.stat().st_mtime_ns if p.exists() else None for p in paths))
+            if stamp == getattr(self, '_limit_status_stamp', None):
+                return
+            limits = LegacyLimits(hand, paths[1])
+            rows = motor_records(hand, paths[1])
+            ready = sum(limits.ready(row['motor']) for row in rows)
+            self.protection.set(f'{ready} / {len(rows)} motors ready')
+            self.summary.set(f'{sum(bool(row["endpoints"]) for row in rows)} motors / Saved limits')
+            self._limit_status_stamp = stamp
+        except Exception as exc:
+            self.protection.set('Cannot load limits')
+            self.summary.set(str(exc))
 
     def show_references(self):
         try:

@@ -243,6 +243,39 @@ def test_vision_page_is_embedded_and_does_not_open_camera_or_motor(launcher):
     assert not any(child.winfo_class() == 'Toplevel' for child in launcher.root.winfo_children())
 
 
+def test_home_limit_status_updates_without_a_monitoring_switch_or_serial_read(launcher, raw_hand):
+    from orca_core.manual_limits import direction_path
+    install_manual_hand(launcher, raw_hand)
+    raw_hand.motor_client.read_position_velocity_current = Mock(side_effect=AssertionError('No serial monitoring from Tk'))
+    launcher._refresh_limit_status(raw_hand)
+    assert '16 / 17' in launcher.protection.get()
+    assert not hasattr(launcher, 'debug_check')
+    direction_path(raw_hand).write_text('{}')
+    launcher._refresh_limit_status(raw_hand)
+    assert '0 / 17' in launcher.protection.get()
+    launcher.show_readiness()
+    assert launcher.active_page == 'readiness'
+    raw_hand.motor_client.read_position_velocity_current.assert_not_called()
+
+
+def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, raw_hand, monkeypatch):
+    from orca_core.vision import ui
+    install_manual_hand(launcher, raw_hand)
+    source = Path(__file__).resolve().parents[1] / 'upstream_teleop.json'
+    (launcher.settings_path.parent / source.name).write_bytes(source.read_bytes())
+    launcher.show_vision()
+    page = launcher.vision_page
+    assert page._mapping_ready
+    assert page._mapping_rows['index_pip'] == '2 / Ready'
+    assert 'direction_at_max' in page._mapping_rows['index_abd']
+    factory = Mock()
+    monkeypatch.setattr(ui, 'LegacyFollowWorker', factory)
+    page.confirmed.set(True)
+    page.arm()
+    factory.assert_called_once_with(page.tracker, page.tracker.settings, page.settings_path, ui_timeout_s=.35)
+    factory.return_value.arm.assert_called_once_with(raw_hand)
+
+
 def test_joint_controls_are_named_and_embedded_without_hardware(launcher):
     assert set(launcher.nav_buttons) == {'home', 'joints', 'references', 'vision'}
     launcher.show_joints()

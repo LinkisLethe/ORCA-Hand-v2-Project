@@ -85,10 +85,10 @@ unmeasured wrist session, the observed travel envelope is also bounded to a half
 turn with the legacy stopping margin. This envelope is not a measured mechanical
 stop. Invalid or partial marks are retained, but cannot unlock normal movement.
 
-Visual following is a separate subsystem: the original Chinese UI contained no
-camera-to-hand mapping. Manual marks do not establish a visual angle map, and
-updating endpoints invalidates production confirmation. Reconnect before setting
-up visual following after a legacy manual session.
+Visual following now adds a normalized model-angle-to-endpoint adapter above the
+same unchanged legacy controller. It reuses confirmed manual marks and excludes
+unmarked joints. It does not claim measured physical joint angles. See
+[hand tracking](vision.md) for mapping rules and automatic stop behavior.
 
 Failures remain visible and Copy status includes the last error. They are also
 appended to `commissioning_errors.jsonl`. Offline tests compare original and

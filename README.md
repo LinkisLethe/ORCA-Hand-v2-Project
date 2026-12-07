@@ -30,17 +30,17 @@ the optional Limit observation button opens read-only feedback separately.
    A valid endpoint pair updates only that motor's soft limits. Partial marks and
    mark history are retained. Position reading and inward margins are automatic.
    Wrist exploratory intervals cannot exceed half a turn.
-3. **Tracking calibration.** Visual following still requires a measured joint-angle
-   map in calibration.yaml. The limit-marking page does not create this map; its
-   former angle-mapping controls have been removed to keep marking focused.
-4. **Verify visual following.** Measure production current/rise/stall profiles,
-   torque and speed caps, then use Readiness check and explicitly arm tracking.
-   MediaPipe and official orca_teleop run in a separate Conda environment. Tracking
-   controls the fingers, not the wrist.
+3. **Tracking mapping.** Visual following maps model angles to confirmed motor
+   endpoints through the unchanged legacy controller. Only ready joints move;
+   unknown spread directions require an explicit `vision_legacy_mapping.json` entry.
+4. **Visual following.** Start tracking, inspect Motor / Mapping, then enable
+   following. Limits are checked automatically. MediaPipe and official orca_teleop
+   run in a separate Conda environment; the wrist remains manual.
 
-Manual movement uses small bounded steps with current, stall and feedback checks.
-It does not require the full visual-following configuration. An out-of-range
-selected motor blocks the group step before any movement goal is sent.
+Manual movement uses the original controller's voltage, feedback, direction and
+endpoint checks. Visual following calls the same controller, adding camera-loss
+and UI-liveness stops. The newer current/stall profile gates are not used by this
+desktop path. See the detailed operation documents for its limits.
 
 See [joint control](docs/joint_control.md), [STS3215 operation](docs/sts3215.md)
 and [hand tracking](docs/vision.md).
@@ -49,6 +49,8 @@ and [hand tracking](docs/vision.md).
 
 - `servo_records.txt` and `servo_limits.json`: original endpoint records.
 - `vision_teleop.json`: production soft limits and protection settings.
+- `vision_legacy_mapping.json`: optional model angle ranges and endpoint directions
+  for the desktop legacy follower; `{}` uses confirmed flexion labels.
 - `commissioning_limits.json`, beside the selected hand's `calibration.yaml`:
   verified maximum endpoints, margins and raw feedback samples.
 - `calibration.yaml`: per-joint motor/angle mapping, with partial progress saved.
@@ -61,7 +63,8 @@ and [hand tracking](docs/vision.md).
 
 The desktop uses `launcher.py`, `commissioning.py` / `commissioning_ui.py`,
 `manual_control.py` / `joint_jog_ui.py`, `vision/` and the STS3215 driver. Raw calibration
-is independent of joint-angle control. Direct motor steps reuse commissioning guards; visual following retains production motion guards.
+is independent of joint-angle control. Manual and desktop visual movement reuse
+`legacy_motion.py`; vision adds its own target adapter and liveness checks.
 
 Old SCS225 per-finger scripts, pose tools, ROS/RViz experiments and their dual-bus
 configuration are in [legacy/scs225](legacy/scs225/README.md), outside the installed
