@@ -74,7 +74,7 @@ def test_readiness_page_is_embedded_and_read_only(launcher):
 
 def test_enabled_debug_without_observer_is_visibly_not_running(launcher):
     assert launcher.debug_enabled.get()
-    assert '未运行' in launcher.debug_status.get()
+    assert 'Not running' in launcher.debug_status.get()
 
 
 def test_live_connection_cannot_select_an_unapplied_config(launcher, monkeypatch):
@@ -87,4 +87,4 @@ def test_live_connection_cannot_select_an_unapplied_config(launcher, monkeypatch
         raise AssertionError('Cannot change config for live hand')
     monkeypatch.setattr('orca_core.launcher.filedialog.askopenfilename', unexpected_dialog)
     launcher._browse()
-    assert '先断开' in launcher.status.get()
+    assert 'Disconnect before' in launcher.status.get()

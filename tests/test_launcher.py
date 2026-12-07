@@ -60,7 +60,7 @@ def test_left_hand_config_is_rejected_before_connection():
     controller = ConnectionController(lambda **kwargs: hand)
     controller._connect(None)
     assert controller.snapshot()[0] == 'error'
-    assert '右手' in controller.snapshot()[1]
+    assert 'right hand' in controller.snapshot()[1]
     hand.connect.assert_not_called()
 
 
@@ -103,7 +103,7 @@ def test_home_starts_ready_for_hardware_without_connecting(launcher):
     assert launcher.controller.snapshot()[0] == 'disconnected'
     assert launcher.panel is None
     assert str(launcher.config_entry['state']) == 'normal'
-    assert '连接' in launcher.start_button['text']
+    assert 'Connect' in launcher.start_button['text']
     launcher.controller.factory.assert_not_called()
 
 
@@ -160,7 +160,7 @@ def test_home_references_history_help_are_offline(launcher):
 def test_nonexistent_config_is_reported_without_connection(launcher):
     launcher.config_path.set('nonexistent/config.yaml')
     launcher.start()
-    assert '不存在' in launcher.status.get()
+    assert 'does not exist' in launcher.status.get()
     launcher.controller.factory.assert_not_called()
 
 
@@ -200,12 +200,56 @@ def test_joint_controls_are_named_and_embedded_without_hardware(launcher):
     assert not any(child.winfo_class() == 'Toplevel' for child in launcher.root.winfo_children())
 
 
+def test_select_all_skips_locked_wrist_and_updates_after_configuration_change(launcher):
+    import json
+    from types import SimpleNamespace
+    source = Path(__file__).resolve().parents[1] / 'vision_teleop.json'
+    path = launcher.settings_path.parent / source.name
+    settings = json.loads(source.read_text(encoding='utf-8'))
+    settings['manual_wrist'] = {'confirmed': False, 'joint_limits_deg': None}
+    path.write_text(json.dumps(settings), encoding='utf-8')
+    launcher.show_joints()
+    page = launcher.joint_page
+    hand = SimpleNamespace(config=SimpleNamespace(joint_to_motor_map={'index_mcp': 2, 'wrist': 1}))
+    page.hand_provider = lambda: ('connected', '', hand)
+    page.select_all(True)
+    page.refresh()
+    assert page.selected() == ['index_mcp']
+    assert str(page.buttons['wrist']['state']) == 'disabled'
+    settings['manual_wrist'] = {'confirmed': True, 'joint_limits_deg': [-80, 80]}
+    path.write_text(json.dumps(settings), encoding='utf-8')
+    page.select_all(True)
+    assert set(page.selected()) == {'index_mcp', 'wrist'}
+    settings['manual_wrist']['confirmed'] = False
+    path.write_text(json.dumps(settings), encoding='utf-8')
+    page.refresh()
+    assert page.selected() == ['index_mcp']
+    assert page.worker is None
+
+
 def test_switching_control_pages_finishes_previous_controller(launcher):
     launcher.show_joints()
     page = launcher.joint_page
     page.release_hand = Mock()
     launcher.show_home()
     page.release_hand.assert_called_once()
+
+
+def test_joint_dock_stays_visible_at_minimum_window_size(launcher):
+    launcher.show_joints()
+    page = launcher.joint_page
+    for selection in page.selections.values():
+        selection.set(True)
+    page.selection_changed()
+    width, height = launcher.root.minsize()
+    launcher.root.geometry(f'{width}x{height}')
+    launcher.root.deiconify()
+    launcher.root.update()
+    for button in (page.arm_button, page.minus, page.plus, page.stop_button):
+        assert button.winfo_ismapped()
+        assert button.winfo_width() >= button.winfo_reqwidth()
+        assert button.winfo_rooty() + button.winfo_height() <= launcher.root.winfo_rooty() + height
+    assert page.plus.winfo_rootx() + page.plus.winfo_width() <= page.stop_button.winfo_rootx()
 
 
 def test_shutdown_cleans_connection_even_when_camera_cleanup_fails(launcher):

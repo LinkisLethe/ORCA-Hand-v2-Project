@@ -51,7 +51,7 @@ def test_invalid_upstream_data_is_rejected(field, value):
 def test_replayed_sequence_rejected_and_future_or_old_frames_are_not_retimed():
     parser = decoder()
     parser.decode(packet(), now=10.1)
-    with pytest.raises(ValueError, match='序号'):
+    with pytest.raises(ValueError, match='sequence'):
         parser.decode(packet(), now=10.2)
     assert decoder().decode(packet(), now=12)[0] is None
     assert decoder().decode(packet(), now=9)[0] is None
@@ -83,7 +83,7 @@ def test_default_tracker_is_separate_and_does_not_start_process():
 def test_upstream_wrong_hand_never_enables_hardware(hand, settings):
     settings['source'] = 'upstream'
     hand.config.type = 'left'
-    with pytest.raises(ValueError, match='左右手'):
+    with pytest.raises(ValueError, match='handedness'):
         FollowBridge(settings).arm(hand, frame())
     assert hand.events == []
 
@@ -98,13 +98,13 @@ def test_pipe_eof_clears_last_good_frame(tmp_path):
     tracker._read(process, decoder())
     sample, status = tracker.snapshot()
     assert sample is None
-    assert '退出' in status
+    assert 'exited' in status
     process.stdout.close.assert_called_once()
 
 
 def test_right_only_start_rejects_left_without_spawning():
     tracker = UpstreamTracker(load_settings(ROOT / 'vision_teleop.json'), ROOT / 'upstream_teleop.json')
-    with pytest.raises(ValueError, match='右手'):
+    with pytest.raises(ValueError, match='right hand'):
         tracker.start(0, 'Left')
     assert tracker._process is None
 

@@ -300,7 +300,12 @@ def test_write_yaml_atomic_preserves_symlink(tmp_path):
     target = tmp_path / "real_calibration.yaml"
     target.write_text("calibrated: false\n")
     link = tmp_path / "calibration.yaml"
-    link.symlink_to(target)
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        if sys.platform == "win32" and getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege is unavailable")
+        raise
 
     write_yaml_atomic(str(link), {"calibrated": True})
 

@@ -27,7 +27,7 @@ def test_required_thresholds_and_validation(profile):
     with pytest.raises(TypeError):
         LoadProtectionConfig()
     for field in vars(profile):
-        for value in (0, -1, float('nan'), float('inf')):
+        for value in (0, -1, float('nan'), float('inf'), True, '100', None):
             with pytest.raises(ValueError):
                 replace(profile, **{field: value})
     with pytest.raises(ValueError):

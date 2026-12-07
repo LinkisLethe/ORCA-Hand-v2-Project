@@ -32,7 +32,7 @@ class LoadProtectionConfig:
 
     def __post_init__(self):
         for name, value in vars(self).items():
-            if not math.isfinite(value) or value <= 0:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f'{name} must be finite and positive')
         if not self.warning_current_ma < self.sustained_current_ma < self.peak_current_ma:
             raise ValueError('Require warning < sustained < peak current')

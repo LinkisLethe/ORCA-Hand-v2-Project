@@ -6,7 +6,7 @@ from orca_core.vision.tracking import load_settings
 
 
 def main():
-    parser = argparse.ArgumentParser(description='安装本地手部识别模型')
+    parser = argparse.ArgumentParser(description='Install the local hand tracking model')
     parser.add_argument('--settings', default='vision_teleop.json')
     args = parser.parse_args()
     settings = load_settings(args.settings)

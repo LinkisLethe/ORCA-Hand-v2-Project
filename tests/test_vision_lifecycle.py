@@ -34,7 +34,7 @@ def test_gui_freeze_stops_even_while_camera_stays_fresh(hand, settings):
         worker.arm(hand)
         wait_until(lambda: worker.bridge.active)
         wait_until(lambda: not worker.engaged)
-        assert '界面响应超时' in worker.snapshot()
+        assert 'UI heartbeat timeout' in worker.snapshot()
         assert not hand.motor_client._torque_enabled[2]
         sent = len(hand.commands)
         worker.heartbeat()
@@ -72,7 +72,7 @@ def test_gui_lease_expiring_during_arm_never_enables_torque(hand, settings):
         time.sleep(0.14)
         release.set()
         wait_until(lambda: not worker.engaged)
-        assert '界面响应超时' in worker.snapshot()
+        assert 'UI heartbeat timeout' in worker.snapshot()
         assert 'enable' not in hand.events
     finally:
         release.set()
@@ -94,7 +94,7 @@ def test_arming_remains_engaged_after_request_dequeued(hand, settings):
         assert worker._requests.empty()
         assert worker.bridge.hand is None
         assert worker.engaged
-        with pytest.raises(ValueError, match='正在启动'):
+        with pytest.raises(ValueError, match='starting'):
             worker.arm(hand)
         worker.stop()
         release.set()

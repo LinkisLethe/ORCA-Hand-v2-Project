@@ -3,6 +3,7 @@ import ctypes
 from ctypes import wintypes
 import os
 import subprocess
+import time
 
 
 # Retain the job handle until process termination. Explicitly closing it would
@@ -58,10 +59,30 @@ def contain_process_tree():
 
 def run_child(command, *, cwd, env):
     contain_process_tree()
-    child = subprocess.Popen(command, cwd=cwd, env=env)
+    env = dict(env, ORCA_GUI_PARENT_PIPE='1')
+    child = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE)
     try:
-        return child.wait()
+        try:
+            # Poll rather than repeatedly raising TimeoutExpired inside the
+            # Windows wait API: Python must get a chance to dispatch SIGINT.
+            while child.poll() is None:
+                time.sleep(0.1)
+            return child.returncode
+        except KeyboardInterrupt:
+            try:
+                child.stdin.write(b'shutdown\n')
+                child.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+            try:
+                return child.wait(timeout=12)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                return 130
     finally:
+        try:
+            child.stdin.close()
+        except OSError:
+            pass
         if child.poll() is None:
             child.terminate()
             try:

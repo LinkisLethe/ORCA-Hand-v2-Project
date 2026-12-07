@@ -49,11 +49,11 @@ def run(args, emit):
     model = config['models'][args.side]
     paths = {'config': str(Path(orca_core.__file__).resolve().parent / model['config']),
              'urdf': str((config_path.parent / model['urdf']).resolve())}
-    emit(kind='status', message='正在加载官方 URDF 重定向器…')
+    emit(kind='status', message='Loading the official URDF retargeter...')
     retargeter = Retargeter.from_paths(paths['config'], paths['urdf'], backend=config['backend'])
     joints = set(retargeter.config.finger_joint_ids)
     if len(joints) != 16 or 'wrist' in joints:
-        raise ValueError('上游 URDF 的手指关节集合无效')
+        raise ValueError('Invalid upstream URDF finger joint set')
 
     class PipePublisher(MediaPipePublisher):
         def __init__(self):
@@ -98,7 +98,7 @@ def run(args, emit):
     cap = None
     stop = threading.Event()
     try:
-        emit(kind='status', message='上游 orca_teleop 已就绪 · 16 关节 URDF / ' + config['backend'],
+        emit(kind='status', message='orca_teleop ready / 16-joint URDF / ' + config['backend'],
              versions=config['versions'], joints=sorted(joints), prefix=sys.prefix)
         if args.check:
             return
@@ -116,7 +116,7 @@ def run(args, emit):
         if fixed_image is None:
             cap = cv2.VideoCapture(args.camera)
             if not cap.isOpened():
-                raise RuntimeError(f'无法打开摄像头 {args.camera}')
+                raise RuntimeError(f'Cannot open camera {args.camera}')
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -125,7 +125,7 @@ def run(args, emit):
             captured = time.perf_counter()
             ok, bgr = (True, fixed_image.copy()) if fixed_image is not None else cap.read()
             if not ok:
-                raise RuntimeError('摄像头读取失败')
+                raise RuntimeError('Camera read failed')
             scale = min(640 / bgr.shape[1], 480 / bgr.shape[0], 1)
             bgr = cv2.resize(bgr, (round(bgr.shape[1] * scale), round(bgr.shape[0] * scale)))
             stamp_ms = max(last_ms + 1, int(captured * 1000))
@@ -136,24 +136,24 @@ def run(args, emit):
             try:
                 captured, bgr, points, confidence, landmarks = publisher.results.get(timeout=1)
             except queue.Empty:
-                emit(kind='status', message='上游识别超时，暂停输出目标')
+                emit(kind='status', message='Upstream tracking timeout; target output paused')
                 continue
             targets = None
-            message = '未检测到指定手部，暂停跟随'
+            message = 'Requested hand not detected; following paused'
             if points is not None:
                 result = retargeter.retarget(TargetPose(points, source='mediapipe'))
                 if result is None:
-                    message = '正在采集 30 帧进行手型尺度校准，请保持手部可见'
+                    message = 'Calibrating hand scale over 30 frames; keep your hand visible'
                 else:
                     values = result.as_dict()
                     targets = {joint: float(values[joint]) for joint in joints}
                     if not all(np.isfinite(value) for value in targets.values()):
-                        raise ValueError('上游重定向产生非有限角度')
-                    message = '上游完整 URDF 重定向 · 16 关节'
+                        raise ValueError('Upstream retargeter produced non-finite angles')
+                    message = 'Full URDF retargeting / 16 joints'
                 _draw_hand_landmarks(bgr, landmarks)
             ok, jpeg = cv2.imencode('.jpg', cv2.flip(bgr, 1), [cv2.IMWRITE_JPEG_QUALITY, 65])
             if not ok:
-                raise RuntimeError('摄像头图像编码失败')
+                raise RuntimeError('Camera image encoding failed')
             emit(kind='frame', sequence=sequence, captured_s=captured, side=args.side, unit='deg',
                  confidence=confidence, targets=targets, jpeg=base64.b64encode(jpeg).decode('ascii'), message=message)
             sequence += 1
@@ -191,7 +191,7 @@ def main():
         with contextlib.redirect_stdout(sys.stderr):
             run(args, emit)
     except Exception as exc:
-        emit(kind='status', message=f'上游启动/运行失败：{exc}')
+        emit(kind='status', message=f'Upstream startup/runtime failed: {exc}')
         raise
 
 

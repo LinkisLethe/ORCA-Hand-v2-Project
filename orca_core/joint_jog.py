@@ -4,39 +4,39 @@ import math
 import threading
 
 from .utils.timing import monotonic
-from .vision.follow import FollowBridge
+from .vision.follow import FollowBridge, read_fresh_joint_positions
 from .vision.tracking import Frame
 
 
 # UI names describe joints; motor IDs and signs come from the connected config.
 JOINT_GROUPS = (
-    ('食指', (('index_pip', '指尖弯曲'), ('index_mcp', '整体弯曲'), ('index_abd', '左右摆动'))),
-    ('中指', (('middle_pip', '指尖弯曲'), ('middle_mcp', '整体弯曲'), ('middle_abd', '左右摆动'))),
-    ('无名指', (('ring_pip', '指尖弯曲'), ('ring_mcp', '整体弯曲'), ('ring_abd', '左右摆动'))),
-    ('小拇指', (('pinky_pip', '指尖弯曲'), ('pinky_mcp', '整体弯曲'), ('pinky_abd', '左右摆动'))),
-    ('大拇指', (('thumb_dip', '指尖弯曲'), ('thumb_mcp', '中节弯曲'),
-                ('thumb_cmc', '根部弯曲'), ('thumb_abd', '根部侧摆'))),
-    ('手腕', (('wrist', '手腕活动（≤180°）'),)),
+    ('Index', (('index_pip', 'Tip flexion'), ('index_mcp', 'Base flexion'), ('index_abd', 'Side spread'))),
+    ('Middle', (('middle_pip', 'Tip flexion'), ('middle_mcp', 'Base flexion'), ('middle_abd', 'Side spread'))),
+    ('Ring', (('ring_pip', 'Tip flexion'), ('ring_mcp', 'Base flexion'), ('ring_abd', 'Side spread'))),
+    ('Little', (('pinky_pip', 'Tip flexion'), ('pinky_mcp', 'Base flexion'), ('pinky_abd', 'Side spread'))),
+    ('Thumb', (('thumb_dip', 'Tip flexion'), ('thumb_mcp', 'Mid flexion'),
+                ('thumb_cmc', 'Root flexion'), ('thumb_abd', 'Root spread'))),
+    ('Wrist', (('wrist', 'Wrist rotation'),)),
 )
 JOINT_LABELS = {joint: f'{finger} · {name}' for finger, joints in JOINT_GROUPS for joint, name in joints}
 
 
 def wrist_bounds(settings, motor_map):
     if motor_map.get('wrist') != 1:
-        raise ValueError('手腕必须在手部配置中映射到 1 号电机')
+        raise ValueError('The wrist must map to motor 1 in the hand configuration')
     wrist = settings.get('manual_wrist', {})
     if not isinstance(wrist, dict):
-        raise ValueError('手腕标定配置格式无效')
+        raise ValueError('Invalid wrist calibration configuration')
     if wrist.get('confirmed') is not True:
-        raise ValueError('手腕端点尚未测量确认，1 号电机保持锁定；请先单独选择手指')
+        raise ValueError('Wrist endpoints are unmeasured. Motor 1 is locked; select fingers separately.')
     bounds = wrist.get('joint_limits_deg')
     if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
-        raise ValueError('请填写手腕实测关节角度范围 joint_limits_deg')
+        raise ValueError('Enter the measured wrist range in joint_limits_deg')
     low, high = bounds
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in bounds):
-        raise ValueError('手腕角度范围必须是有限数值')
+        raise ValueError('Wrist bounds must be finite numbers')
     if not 0 < high - low <= 180:
-        raise ValueError('手腕有效行程必须大于 0° 且不超过半圈（180°）')
+        raise ValueError('Wrist travel must be greater than 0 and at most 180 degrees')
     return low, high
 
 
@@ -45,11 +45,11 @@ class JogBridge(FollowBridge):
         # Manual startup has no camera frame; this timestamp bounds the period
         # between the operator's arm request and enabling torque.
         if not 0 <= now - frame.timestamp <= self.settings['frame_timeout_s']:
-            raise ValueError('手动控制启动超时，未继续使能，请重试')
+            raise ValueError('Manual control startup timeout; enable was cancelled. Try again.')
 
     def arm_joints(self, hand, joints, cancelled=lambda: False):
         if not joints or len(set(joints)) != len(joints) or not set(joints) <= set(JOINT_LABELS):
-            raise ValueError('请选择有效的手指或手腕关节')
+            raise ValueError('Select valid finger or wrist joints')
         # Reuse the hardware checks, torque preloading and fault latches. Manual
         # targets use the hand ROM rather than camera geometry or preview limits.
         settings = copy.deepcopy(self.settings)
@@ -63,9 +63,9 @@ class JogBridge(FollowBridge):
 
     def move(self, delta):
         if not math.isfinite(delta) or abs(delta) > 1:
-            raise ValueError('单次关节变化必须在 ±1° 内')
+            raise ValueError('Each joint step must be within +/-1 degree')
         if not self.active or not self.hand.is_connected() or self.hand.motor_client.load_faults:
-            raise ValueError('控制未启用、连接中断或电机保护已锁定')
+            raise ValueError('Control is inactive, disconnected, or protection is locked')
         targets = {joint: min(self.bounds[joint][1], max(self.bounds[joint][0], value + delta))
                    for joint, value in self.targets.items()}
         self.hand.set_joint_positions(targets)
@@ -75,16 +75,14 @@ class JogBridge(FollowBridge):
         if not self.active:
             return
         if not self.hand.is_connected() or self.hand.motor_client.load_faults:
-            raise ValueError('连接中断或电机保护已锁定')
-        positions = self.hand.get_joint_position().as_dict()
-        if not self.hand.motor_client.last_read_ok:
-            raise ValueError('电机反馈失效，停止手动控制')
+            raise ValueError('Disconnected or protection is locked')
+        positions = read_fresh_joint_positions(self.hand)
         targets = {}
         for joint in self.targets:
             value = positions[joint]
             low, high = self.bounds[joint]
             if not math.isfinite(value) or not low <= value <= high:
-                raise ValueError('当前位置超出已标定关节范围')
+                raise ValueError('Current position is outside the calibrated joint range')
             targets[joint] = value
         self.hand.set_joint_positions(targets)
         self.targets = targets
@@ -101,7 +99,7 @@ class JogWorker:
         self._direction, self._speed, self._press_id = 0, 5.0, 0
         self._pressed_at = 0.0
         self._pending_step = None
-        self._status = '正在检查标定与保护配置…'
+        self._status = 'Checking calibration and protection...'
         self._targets = {}
         self._active = False
         self._thread = threading.Thread(target=self._run, daemon=True, name='orca-joint-jog')
@@ -121,7 +119,7 @@ class JogWorker:
 
     def press(self, direction, speed):
         if direction not in (-1, 1) or not math.isfinite(speed) or not 1 <= speed <= 15:
-            raise ValueError('请选择 1–15°/s 的微调速度')
+            raise ValueError('Choose a jog speed between 1 and 15 degrees/s')
         with self._lock:
             if self._active and not self._stop.is_set() and self._direction == 0:
                 self._direction, self._speed = direction, speed
@@ -147,7 +145,7 @@ class JogWorker:
         self.stop()
         self._thread.join(timeout=5)
         if self.engaged:
-            raise RuntimeError('手动控制尚未确认停止，请检查设备')
+            raise RuntimeError('Manual stop is not confirmed; check the device')
 
     def _publish(self, message):
         with self._lock:
@@ -155,10 +153,10 @@ class JogWorker:
             self._targets = dict(self.bridge.targets)
 
     def _run(self):
-        message = '手动控制已停止 · 扭矩已撤销'
+        message = 'Manual control stopped / Torque released'
         try:
             self.bridge.arm_joints(self._hand, self._joints, self._stop.is_set)
-            self._publish('已启用 · 短按单步 1°，长按连续调整；松开停止连续调整')
+            self._publish('Armed / Tap for 1 degree; hold to jog; release to stop jogging')
             continuous_press = None
             while not self._stop.wait(0.05):
                 now = monotonic()
@@ -167,9 +165,9 @@ class JogWorker:
                     pressed_at, pending = self._pressed_at, self._pending_step
                     self._pending_step = None
                 if now - stamp > 0.35:
-                    raise ValueError('界面响应超时，已停止控制')
+                    raise ValueError('UI heartbeat timeout; control stopped')
                 if not self._hand.is_connected() or self._hand.motor_client.load_faults:
-                    raise ValueError('连接中断或电机保护已锁定；需检查后重新连接')
+                    raise ValueError('Disconnected or protection is locked; inspect the device and reconnect')
                 if self._stop.is_set():
                     break
                 if continuous_press is not None and (not direction or press != continuous_press):
@@ -182,7 +180,7 @@ class JogWorker:
                 elif direction and now - pressed_at >= 0.35:
                     self.bridge.move(direction * speed * 0.05)
                     continuous_press = press
-                self._publish('已启用 · 短按单步；松开停止连续调整；Esc 撤销扭矩')
+                self._publish('Armed / Tap to step; release to stop jogging; Esc releases torque')
         except Exception as exc:
             message = str(exc)
         finally:
@@ -190,7 +188,7 @@ class JogWorker:
             try:
                 self.bridge.stop()
             except Exception as exc:
-                message += f'；{exc}'
+                message += f'; {exc}'
                 # Keep retrying while the connection exists; the launcher also
                 # makes a final disconnect attempt during application shutdown.
                 while self._hand.is_connected():

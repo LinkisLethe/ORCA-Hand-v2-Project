@@ -20,7 +20,7 @@ def bend(a, b, c):
     first, second = b - a, c - b
     lengths = np.linalg.norm(first) * np.linalg.norm(second)
     if lengths < 1e-10:
-        raise ValueError('手部关键点重合，暂停映射')
+        raise ValueError('Coincident hand landmarks; mapping paused')
     return math.degrees(math.acos(float(np.clip(np.dot(first, second) / lengths, -1, 1))))
 
 
@@ -28,7 +28,7 @@ def joint_angles(world):
     """Estimate ten flexion angles in degrees; no wrist or abduction commands."""
     p = np.asarray(world, dtype=float)
     if p.shape != (21, 3) or not np.isfinite(p).all():
-        raise ValueError('需要 21 个有效的三维手部关键点')
+        raise ValueError('Expected 21 valid 3D hand landmarks')
     result = {'thumb_mcp': bend(p[1], p[2], p[3]),
               'thumb_dip': bend(p[2], p[3], p[4])}
     for finger, base in FINGER_BASES.items():
@@ -43,21 +43,21 @@ def load_settings(path):
     for key in ('frame_timeout_s', 'smoothing_s', 'max_joint_speed_deg_s', 'command_hz'):
         value = settings[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-            raise ValueError(f'{key} 必须是有限正数')
+            raise ValueError(f'{key} must be a finite positive number')
     if not 1 <= settings['command_hz'] <= 50:
-        raise ValueError('command_hz 必须在 1 到 50 之间')
+        raise ValueError('command_hz must be between 1 and 50')
     if isinstance(settings['min_confidence'], bool) or not 0.5 <= settings['min_confidence'] <= 1:
-        raise ValueError('min_confidence 必须在 0.5 到 1 之间')
+        raise ValueError('min_confidence must be between 0.5 and 1')
     supported = {'thumb_mcp', 'thumb_dip'} | {f'{finger}_{joint}' for finger in FINGER_BASES for joint in ('mcp', 'pip')}
     mappings = settings['joint_mapping']
     if not mappings or not set(mappings) <= supported:
-        raise ValueError('joint_mapping 只能包含支持的手指屈伸关节')
+        raise ValueError('joint_mapping must contain only supported finger flexion joints')
     for joint, entry in mappings.items():
         values = [entry[k] for k in ('gain', 'offset_deg', 'min_deg', 'max_deg')]
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
-            raise ValueError(f'{joint} 映射数值无效')
+            raise ValueError(f'{joint} has invalid mapping values')
         if entry['min_deg'] >= entry['max_deg'] or entry['gain'] == 0:
-            raise ValueError(f'{joint} 映射范围或方向无效')
+            raise ValueError(f'{joint} has an invalid mapping range or direction')
     settings['model_path'] = str((path.parent / settings['model_path']).resolve())
     return settings
 
@@ -67,7 +67,7 @@ def map_angles(angles, settings):
     for joint, mapping in settings['joint_mapping'].items():
         value = float(angles[joint]) * mapping['gain'] + mapping['offset_deg']
         if not math.isfinite(value):
-            raise ValueError('关节映射包含非有限数值')
+            raise ValueError('Joint mapping contains non-finite values')
         result[joint] = min(mapping['max_deg'], max(mapping['min_deg'], value))
     return result
 
@@ -99,7 +99,7 @@ class CameraTracker:
         self._stop = threading.Event()
         self._thread = None
         self._frame = None
-        self._status = '摄像头未开启'
+        self._status = 'Camera offline'
 
     def snapshot(self):
         with self._lock:
@@ -111,26 +111,26 @@ class CameraTracker:
 
     def start(self, index=0, side='Right'):
         if self.running:
-            raise ValueError('摄像头仍在运行或关闭中')
+            raise ValueError('Camera is still running or shutting down')
         if type(index) is not int or not 0 <= index <= 20 or side not in ('Left', 'Right'):
-            raise ValueError('请选择有效的摄像头编号和左右手')
+            raise ValueError('Select a valid camera index and handedness')
         if not Path(self.settings['model_path']).is_file():
-            raise FileNotFoundError('缺少手部模型，请运行 python scripts/setup_vision.py')
+            raise FileNotFoundError('Hand model missing; run python scripts/setup_vision.py')
         self._stop.clear()
         with self._lock:
-            self._frame, self._status = None, '正在加载模型并打开摄像头…'
+            self._frame, self._status = None, 'Loading model and opening camera...'
         self._thread = threading.Thread(target=self._run, args=(index, side), daemon=True, name='orca-camera')
         self._thread.start()
 
     def stop(self):
         self._stop.set()
         with self._lock:
-            self._frame, self._status = None, '摄像头已停止'
+            self._frame, self._status = None, 'Camera stopped'
         if self._thread:
             self._thread.join(timeout=2)
         if self.running:
             with self._lock:
-                self._status = '摄像头正在关闭…'
+                self._status = 'Closing camera...'
 
     def _run(self, index, side):
         capture = None
@@ -148,7 +148,7 @@ class CameraTracker:
             with HandLandmarker.create_from_options(options) as detector:
                 capture = cv2.VideoCapture(index)
                 if not capture.isOpened():
-                    raise RuntimeError('无法打开摄像头，请检查编号、占用情况和系统摄像头权限')
+                    raise RuntimeError('Cannot open camera; check its index, availability and system permissions')
                 capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
                 capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
                 capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -158,20 +158,20 @@ class CameraTracker:
                     stamp = monotonic()
                     ok, bgr = capture.read()
                     if not ok:
-                        raise RuntimeError('摄像头读取中断')
+                        raise RuntimeError('Camera stream interrupted')
                     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
                     image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                     last_ms = max(last_ms + 1, int(stamp * 1000))
                     result = detector.detect_for_video(image, last_ms)
                     match = select_hand(result, side, self.settings['min_confidence'])
                     targets, score = None, 0.0
-                    message = '未识别到唯一、可信的所选手部'
+                    message = 'Waiting for one confidently identified hand'
                     if match is not None:
                         selected, score = match
                         world = [[p.x, p.y, p.z] for p in result.hand_world_landmarks[selected]]
                         try:
                             targets = map_angles(joint_angles(world), self.settings)
-                            message = '手部跟踪正常 · 目标角度为几何估计'
+                            message = 'Tracking / Angles are geometric estimates'
                         except ValueError as exc:
                             message = str(exc)
                         points = [(round(p.x * rgb.shape[1]), round(p.y * rgb.shape[0]))
@@ -188,10 +188,10 @@ class CameraTracker:
                     self._stop.wait(0.005)
         except Exception as exc:
             with self._lock:
-                self._frame, self._status = None, f'视觉识别停止：{exc}'
+                self._frame, self._status = None, f'Tracking stopped: {exc}'
         finally:
             if capture is not None:
                 capture.release()
             if self._stop.is_set():
                 with self._lock:
-                    self._frame, self._status = None, '摄像头已停止'
+                    self._frame, self._status = None, 'Camera stopped'

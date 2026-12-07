@@ -9,7 +9,7 @@ from tests.test_vision import hand, settings
 def test_wrist_is_listed_and_defaults_to_unmeasured_lock(hand, settings):
     assert 'wrist' in JOINT_LABELS
     hand.config.joint_to_motor_map['wrist'] = 1
-    with pytest.raises(ValueError, match='尚未测量'):
+    with pytest.raises(ValueError, match='unmeasured'):
         JogBridge(settings).arm_joints(hand, ['wrist'])
     assert not hand.events
     # The new lock applies only when the wrist is selected.
@@ -31,7 +31,7 @@ def test_invalid_or_more_than_half_turn_is_rejected_before_enable(hand, settings
 def test_wrist_requires_motor_one_and_does_not_assume_a_zero(settings):
     settings['manual_wrist'] = {'confirmed': True, 'joint_limits_deg': [25, 205]}
     assert wrist_bounds(settings, {'wrist': 1}) == (25, 205)
-    with pytest.raises(ValueError, match='1 号'):
+    with pytest.raises(ValueError, match='motor 1'):
         wrist_bounds(settings, {'wrist': 2})
 
 

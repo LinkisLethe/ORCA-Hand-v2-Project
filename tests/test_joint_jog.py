@@ -59,7 +59,7 @@ def test_ui_heartbeat_loss_disarms_without_new_motion(hand, settings):
         assert hand.commands == []
         assert hand.disabled.wait(2)
         wait_until(lambda: not worker.engaged)
-        assert '超时' in worker.snapshot()[0]
+        assert 'timeout' in worker.snapshot()[0]
         assert hand.events.count('enable') == 1
     finally:
         worker.close()
@@ -94,11 +94,11 @@ def test_latched_fault_blocks_manual_reenable(hand, settings):
     bridge = JogBridge(settings)
     bridge.arm_joints(hand, ['index_mcp'])
     hand.motor_client._latch_load_fault(2, 'peak_current', monotonic())
-    with pytest.raises(ValueError, match='锁定'):
+    with pytest.raises(ValueError, match='locked'):
         bridge.move(1)
     assert not hand.commands
     bridge.stop()
-    with pytest.raises(ValueError, match='锁定'):
+    with pytest.raises(ValueError, match='locked'):
         bridge.arm_joints(hand, ['index_mcp'])
     assert not hand.motor_client._torque_enabled[2]
 

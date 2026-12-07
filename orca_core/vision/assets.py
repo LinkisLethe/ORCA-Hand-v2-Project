@@ -19,14 +19,14 @@ def download_model(destination):
             while chunk := response.read(1024 * 1024):
                 size += len(chunk)
                 if size > 30 * 1024 * 1024:
-                    raise ValueError('模型下载超过预期大小')
+                    raise ValueError('Model download exceeds the expected size')
                 output.write(chunk)
         with zipfile.ZipFile(temporary) as archive:
             if archive.testzip() is not None or not archive.namelist():
-                raise ValueError('模型文件校验失败')
+                raise ValueError('Model integrity check failed')
         digest = hashlib.sha256(temporary.read_bytes()).hexdigest()
         if digest != MODEL_SHA256:
-            raise ValueError('模型 SHA256 与已验证版本不一致')
+            raise ValueError('Model SHA256 does not match the verified version')
         temporary.replace(destination)
         return digest
     finally:

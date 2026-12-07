@@ -19,7 +19,7 @@ def main():
         environment = root / '.conda'
     executable = environment / 'pythonw.exe'
     if not executable.is_file():
-        raise RuntimeError('未找到项目 Conda 环境，请先按 README 创建 .conda 环境。')
+        raise RuntimeError('Project Conda environment not found. Follow the README to create it.')
     if environment.resolve() != Path(sys.prefix).resolve():
         env = os.environ.copy()
         paths = [environment, environment / 'Library' / 'bin', environment / 'Scripts']
@@ -42,5 +42,6 @@ if __name__ == '__main__':
         from tkinter import messagebox
         window = tk.Tk()
         window.withdraw()
-        messagebox.showerror('ORCA 启动失败', f'{exc}\n\n请检查项目 Conda 环境及依赖。', parent=window)
+        messagebox.showerror('ORCA startup failed', f'{exc}\n\nCheck the project Conda environment and dependencies.', parent=window)
         window.destroy()
+        raise SystemExit(1)

@@ -1,55 +1,72 @@
-# 关节控制
+# Joint control
 
-双击 `start_orca.pyw`，在“启动与连接”选择实际手部配置，连接后进入“关节控制”。
-五根手指按指尖、整体弯曲、侧摆等动作分组，加上独立的手腕控制项，共 17 个关节。
-手腕对应 1 号电机，总关节行程不得超过半圈（180°）。
-布局参考外部 `test.py`；串口通信、舵机模式及限位由项目现有驱动管理。
+Open `start_orca.pyw`, select the actual hand configuration on **Connection**, connect,
+then open **Joint control**. The selector groups 16 finger joints anatomically and
+provides a separate wrist entry: 17 joints in total. Wrist motor 1 is limited to a
+maximum joint travel of 180 degrees. The existing driver owns communication, modes
+and limits; IDs from external demonstration scripts are not copied.
 
-## 操作
+## Operation
 
-1. 点击一个或多个关节，也可全选当前手部配置包含的关节。
-2. 核对实机标定、方向和保护配置，勾选允许使能，再点击“启用所选关节”。使能时以当前实测位置初始化目标。
-3. 短按左右方向键微调约 1°；按住超过 350 ms 后连续调整。也可按住界面中的负向、正向按钮。连续速度可选 1–15°/s，默认 5°/s。
-4. 短按提交一次有界的约 1° 步进，快速松开也不会丢失；连续调整时松开会读取当前位置并保持。保持仍有扭矩。Esc 或“停止 / 撤销扭矩”会清除待执行步进并放松所选关节。
-5. 切出主窗口、切换侧栏页面、断开设备或关闭应用都会停止控制。界面心跳超过 350 ms 不更新也会停止，不会自动重新使能。
+1. Select one or more joints present in the connected configuration.
+2. Verify calibration, mapping and protection, check the confirmation, then click
+   **Arm selected**. Targets start at measured positions.
+3. Tap an arrow key or direction button for an approximately one-degree step. Hold
+   longer than 350 ms to jog at 1-15 degrees/s (default 5).
+4. Releasing during continuous jogging reads and holds the actual position, with
+   torque still enabled. A quick tap submits one bounded step even if released
+   immediately. Unprocessed taps replace each other; they do not accumulate.
+5. **Stop / Release torque** or **Esc** clears pending motion and releases selected
+   joints. Leaving the window, switching pages, disconnecting, closing, or a missing
+   UI heartbeat for 350 ms also stops control. Restart requires explicit arming.
 
-输入框中的左右键用于编辑，不驱动电机。调整期间锁定关节选择，换关节需先停止。
-尚未处理的连续快速点击只保留最新一次，不会排队积压后续动作。
-显示的角度是关节目标角度，不是舵机原始编码器读数。
+Arrow keys in text fields edit text. Joint selection is locked while control is
+engaged. Displayed angles are joint targets, not raw encoder counts. The operation
+dock remains below the scrollable selector so Stop stays accessible.
 
-## 映射与实机条件
+## Wrist and hardware prerequisites
 
-手腕端点当前未测量，所以 `vision_teleop.json` 的 `manual_wrist.confirmed` 为 `false`，
-`joint_limits_deg` 为 `null`。手腕项已加入面板，但选中手腕时禁止使能；手指可单独选择。
-测量后填写手腕的真实关节角度 `[low, high]`（总跨度不超过 180°），并确认 `confirmed`。
-还必须在手部配置中将 `wrist` 映射至 1 号电机，完成位置标定，以及 1 号电机的编码器软限位、
-电流保护配置。真正控制范围是确认区间与标定 ROM 的交集，越界微调裁剪到边界。
-半圈不代表默认编码器范围是 0–2048，也不代表默认关节范围是 ±90°，程序不会虚构端点。
-视觉跟随仍只输出 16 个手指关节，不自动驱动手腕。
+Wrist endpoints have not been measured. `manual_wrist.confirmed` remains `false`
+and `joint_limits_deg` remains `null` in `vision_teleop.json`. The wrist selector is
+disabled until its endpoints are confirmed. Select all skips the locked wrist so
+finger selection remains usable. The backend independently rejects unconfirmed
+wrist arming, even when called outside the UI.
 
-界面名称对应标准关节键，例如 `index_mcp` 为食指整体弯曲，`index_pip` 为食指指尖弯曲。
-实际舵机编号与反向关系从所连接 `config.yaml` 的 `joint_to_motor_map` 及标定读取，
-**不复制示例脚本固定编号，也不把文本端点自动当作已验证的运动范围**。
-必须先将实际接线与手部配置核对一致；尤其不能直接套用其他机械手的默认电机映射。
+After measuring, supply the actual joint interval `[low, high]`, with a positive
+span no greater than 180 degrees, and confirm it. The configuration must map
+`wrist` to motor 1. Position calibration, motor 1 encoder soft limits and current
+protection are also required. Effective travel is the intersection of the confirmed
+range and calibrated joint ROM. Jogging is clamped to that interval.
 
-手动控制与视觉跟随共用 `vision_teleop.json` 的 `hardware` 配置，包括：
+A half-turn does not imply encoder counts 0-2048 or joint angles -90 to 90. No
+endpoints are fabricated. Visual following controls only the 16 finger joints.
 
-- `confirmed: true`，由实际标定完成后设置。
-- 每台电机的 `position_limits_counts`：带余量、已确认不跨零的位置软限位。
-- 每台电机的 `load_protection`：经过测量的电流、增长率、持续时间与堵转阈值。
-- 有效的扭矩上限 `torque_limit_raw` 和电机速度上限 `position_speed_counts_s`。
+Names correspond to standard keys: `index_mcp` is index base flexion and
+`index_pip` is index tip flexion. Motor IDs and inversion come from the connected
+`config.yaml` and calibration. Verify these against actual wiring and assembly.
+Recorded text endpoints are not automatically validated control limits.
 
-还要求已连接且完成手部位置标定。未满足条件时可以查看页面，但不能使能运动。
-手动操作使用手部标定的关节范围；视觉预览的十关节映射不限制手动页可选择的关节。
-电流保护触发后撤销故障电机扭矩，手动控制随后停止所选关节；故障保持锁定，不自动恢复。
-调试提醒与标记仍通过连接页打开的限位调试窗口提供，原参考、覆盖值及历史文件保持原样。
+Jogging and visual following share the `hardware` section of `vision_teleop.json`:
 
-## 窗口与进程
+- `confirmed: true`, set only after physical calibration and verification.
+- `position_limits_counts` for every motor, with clearance and no zero crossing.
+- Measured `load_protection` profiles for every motor.
+- Valid `torque_limit_raw` and `position_speed_counts_s` caps.
 
-正常关闭主窗口会停止手动控制和视觉跟随、释放摄像头、停止调试采样，最后断开机械手并销毁窗口。
-单个模块清理失败也会继续清理其他模块，错误通过日志报告。
-启动脚本切换 Conda 环境时使用 Windows Job Object 管理后续进程：关闭窗口后启动进程退出；
-强制结束启动进程后所属窗口进程也终止，不再残留独立 GUI。
+A connected, calibrated hand is required. Current faults release the faulted
+motor and latch; manual control then stops its selected joints. Faults never
+automatically clear. Debug alerts and marking remain in the observation window.
 
-强制结束进程时 Windows 不执行 Python 清理，不能保证发出撤销电机扭矩指令。
-操作实机时优先使用页面的停止按钮或正常关闭窗口。当前软件检查已通过，实际电机方向、负载阈值与运动效果仍需上机验证。
+## Closing and console interrupts
+
+Closing the main window or pressing **Ctrl+C** in its launching CLI requests the
+same cleanup: stop manual control and following, release the camera, stop debug
+sampling, disconnect the hand, then destroy the windows. Cleanup continues if an
+individual component fails, and logs errors. A pending disconnect is awaited.
+
+When the bootstrap switches Conda environments, a private pipe forwards shutdown
+to the GUI child. Windows Job Objects also contain descendant processes. Closing
+the window ends the waiting launcher. Forced termination does not execute Python
+cleanup and cannot guarantee torque release; prefer normal Stop or Close.
+
+Physical directions, load thresholds and motion still require hardware verification.

@@ -11,6 +11,7 @@ import uuid
 import copy
 
 from .hardware.sts3215_client import RAD_PER_COUNT
+from .utils.record_labels import DIRECTIONS, direction_key
 
 
 class LimitDebugSession:
@@ -124,7 +125,7 @@ class LimitDebugSession:
             history.append(sample)
             while history and now - history[0]['monotonic_s'] > self.settings['history_seconds']:
                 history.popleft()
-            reasons = tuple(near) + (('电流负载预警',) if warning else ()) + ((f'保护锁定：{fault}',) if fault else ())
+            reasons = tuple(near) + (('Current load warning',) if warning else ()) + ((f'Protection locked: {fault}',) if fault else ())
             previous = self._active.get(motor_id, ())
             if reasons != previous:
                 self._active[motor_id] = reasons
@@ -149,14 +150,15 @@ class LimitDebugSession:
     def mark_limit(self, motor_id, direction, note='', *, now=None):
         """Persist a fresh current sample plus pre-mark history, never a GUI snapshot."""
         now = monotonic() if now is None else now
-        if direction not in ('向内', '向外', '向左', '向右', '未确定'):
-            raise ValueError('请选择方向')
+        direction = direction_key(direction)
+        if direction not in DIRECTIONS.values():
+            raise ValueError('Select a direction')
         with self._lock:
             if not self._enabled:
-                raise ValueError('调试已关闭，不记录标记')
+                raise ValueError('Debug is off; marking is disabled')
             history = self._history.get(motor_id)
             if self.error or not history or not 0 <= now - history[-1]['monotonic_s'] <= self.settings['max_sample_age_s']:
-                raise ValueError('没有新鲜反馈，未保存；请恢复采样后再标记')
+                raise ValueError('No fresh feedback; restore sampling before marking')
             samples = [dict(s) for s in history if now - s['monotonic_s'] <= self.settings['history_seconds']]
             currents = [abs(s['current_ma']) for s in samples]
             elapsed = samples[-1]['monotonic_s'] - samples[0]['monotonic_s']
@@ -198,7 +200,7 @@ class LimitDebugSession:
                     self._apply_reference(motor_id, direction, reference)
                     record['reference_updated'] = True
             else:
-                record['reference_update_error'] = '方向未匹配已有端点，仅保存标记，未覆盖参考'
+                record['reference_update_error'] = 'Direction has no matching endpoint; mark saved without replacing a reference'
             return record
 
 
@@ -228,7 +230,7 @@ class DebugSampler:
                 faults = self.client.load_faults
                 stamps = self.client.feedback_timestamps
             if not fresh:
-                self.session.invalidate('反馈不完整；暂停标记')
+                self.session.invalidate('Incomplete feedback; marking paused')
                 return
             for mid, pos, vel, cur in zip(self.client.motor_ids, *state):
                 load = loads.get(mid)

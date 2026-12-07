@@ -11,31 +11,44 @@ This repository is a personal fork of the original [Orca Core](https://github.co
 
 > This fork is not an official OrcaHand release. The upstream project remains the reference implementation: https://github.com/orcahand/orca_core
 
+The current desktop workflow targets **right-hand STS3215** hardware. Legacy
+SCS225 source files and the `orcahand-scs225-right` configuration are retained,
+but `scs225` is not registered in the current motor factory. That configuration
+does not load through the current hand API and must not be used as an STS3215
+configuration. Its two packaged-configuration compatibility tests remain failing;
+restoring SCS225 support is separate from the STS3215 control-desk workflow.
+
 ---
 
 ## Project Demo
 
-### Desktop launcher / 桌面启动入口
+### Desktop launcher
 
-双击项目根目录的 **`start_orca.pyw`** 打开中文启动中心，选择配置后连接实机。
-侧栏包括启动与连接、关节控制、限位参考、视觉跟随；标记历史与使用说明不再单独占用导航。
-关节控制按五根手指分组，无需记住舵机编号，支持多选和左右键微调。历史记录文件仍然保留。
-启动和连接不会使能电机或发送动作。当前 STS3215 适配仍待实机验证。
+Double-click **`start_orca.bat`** to launch with a console for logs and Ctrl+C.
+It selects the configured Conda environment without requiring manual activation.
 
-也可先执行 `conda activate robot_project`，再运行 `python -X utf8 -m orca_core.launcher`。
-配置与保护说明见 [STS3215 使用说明](docs/sts3215.md)。
-手动操作、映射要求和窗口退出行为见 [关节控制说明](docs/joint_control.md)。
+Double-click **`start_orca.pyw`** for the English control desk. Connection, Joint
+control, Limit references and Hand tracking share one window. The joint selector
+covers five fingers and wrist motor 1 without requiring memorized servo IDs.
+Multi-selection and arrow-key jogging are supported. The wrist stays locked until
+its endpoints are measured and confirmed, with a maximum travel of 180 degrees.
+Startup and connection do not enable torque or send motion. STS3215 hardware
+verification is still pending. Recorded history remains in the local log files.
 
-侧栏 **视觉跟随** 默认使用独立 `orca_teleop` Conda 环境，运行官方右手识别和
-RMSprop URDF 重定向，输出包含侧摆和拇指根部的 16 个手指关节角度。
-`robot_project` 保留原 STS3215 驱动，负责限位、限速和电流保护；实机使能仍需完成标定。
-安装、使用和标定项见 [视觉跟随说明](docs/vision.md)。
+Alternatively, run `conda activate robot_project`, then
+`python -X utf8 -m orca_core.launcher`. See [STS3215](docs/sts3215.md) for configuration
+and protection, and [joint control](docs/joint_control.md) for mapping and operation.
 
-### Windows Conda 环境
+**Hand tracking** uses a separate `orca_teleop` Conda environment with official
+right-hand recognition and RMSprop URDF retargeting for 16 finger joints.
+`robot_project` retains the STS3215 driver, limits, speed caps and current protection.
+Physical following requires calibration and explicit arming. See [tracking](docs/vision.md).
 
-当前使用 `robot_project` Conda 环境（Python 3.10），不向 Anaconda base 安装项目依赖。
-当前电脑已配置完成，双击 `start_orca.pyw` 即可启动，无需手动激活。
-在新电脑上，从项目根目录的 Anaconda Prompt / 已初始化 Conda 的终端执行：
+### Windows Conda environment
+
+Use `robot_project` (Python 3.10), keeping dependencies out of Anaconda base.
+This computer is already configured; double-clicking needs no manual activation.
+On another computer, run from a Conda-enabled terminal at the project root:
 
 ```powershell
 conda env create --file environment.yml
@@ -43,12 +56,21 @@ conda activate robot_project
 python -X utf8 -m orca_core.launcher
 ```
 
-开发检查：`python -X utf8 -m pytest tests/test_launcher.py tests/test_limit_debug.py tests/test_motor_load_protection.py tests/test_sts3215_client.py -n0`。
-VS Code / Cursor 解释器选择 `robot_project` 下的 `python.exe`。
-环境已存在时，用 `python -m pip install -e . --group dev` 安装运行和开发依赖（需 pip 25.1 或更新版本）。
-`start_orca.pyw` 优先使用本地 `orca_environment.local.json` 的 `conda_prefix`；
-未配置时沿用当前 Conda 环境，否则回退到项目 `.conda`。
-切换环境时启动进程会等待窗口进程；在 Windows 上结束启动进程也会关闭所属窗口进程。
+Select the environment's `python.exe` in VS Code / Cursor. For an existing environment,
+install runtime and development dependencies with `python -m pip install -e . --group dev`
+(pip 25.1 or newer). Run checks with:
+
+```powershell
+python -X utf8 -m pytest tests/test_launcher.py tests/test_limit_debug.py -n0
+python -X utf8 -m pytest tests/test_motor_load_protection.py tests/test_sts3215_client.py -n0
+```
+
+The launcher prefers `conda_prefix` in local `orca_environment.local.json`, otherwise
+uses the active Conda environment, falling back to the project `.conda` directory.
+Closing the window or CLI Ctrl+C stops tasks, releases the connection and closes
+the GUI. When switching environments, the parent waits for its GUI child and forwards
+shutdown through a private pipe. Windows Job Objects contain child processes on
+forced termination; forced termination cannot guarantee motor torque release.
 
 ### Hardware Preview
 

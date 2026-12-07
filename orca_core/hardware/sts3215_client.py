@@ -139,6 +139,7 @@ class STS3215Client(STS3215Semantics, MotorClient):
 
     @property
     def last_read_ok(self):
+        """Whether the latest complete STS feedback is fresh and fault-free."""
         return self._last_read_ok
 
     def check_connected(self):
@@ -286,6 +287,9 @@ class STS3215Client(STS3215Semantics, MotorClient):
                     self._last_read_ok = False
                     continue
                 if error:
+                    # Preserve diagnostic values, but do not qualify a hardware
+                    # fault as usable feedback for arming or manual marking.
+                    self._last_read_ok = False
                     logging.warning('STS3215 motor %s status: %s', mid, self.decode_hardware_error(error))
                 values = [data[offset] | data[offset + 1] << 8 for offset in (0, 2, 13)]
                 position, speed, current = [self.packet_handler.scs_tohost(v, 15) for v in values]
@@ -301,7 +305,7 @@ class STS3215Client(STS3215Semantics, MotorClient):
 
     def _read_byte(self, mid, address):
         value, result, error = self.packet_handler.read1ByteTxRx(mid, address)
-        if result != COMM_SUCCESS:
+        if result != COMM_SUCCESS or error:
             self._flush_input_buffer()
             return None
         return value

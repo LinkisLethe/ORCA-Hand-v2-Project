@@ -164,10 +164,10 @@ def test_existing_fault_stays_latched_and_denies_rearm(hand, settings):
     bridge = FollowBridge(settings)
     bridge.arm(hand, frame())
     hand.motor_client._latch_load_fault(2, 'peak_current', monotonic())
-    with pytest.raises(ValueError, match='保护锁定'):
+    with pytest.raises(ValueError, match='protection locked'):
         bridge.step(frame())
     bridge.stop()
-    with pytest.raises(ValueError, match='保护已锁定'):
+    with pytest.raises(ValueError, match='protection is locked'):
         bridge.arm(hand, frame())
     assert not hand.motor_client._torque_enabled[2]
     assert hand.motor_client.load_faults
