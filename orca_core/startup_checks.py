@@ -5,7 +5,7 @@ from .hardware.motor_load_protection import LoadProtectionConfig
 from .vision.tracking import load_settings
 
 
-def check_motion_settings(path, motor_ids=None):
+def check_motion_settings(path, motor_ids=None, *, include_tracking=True):
     rows = []
     path = Path(path)
     try:
@@ -18,6 +18,13 @@ def check_motion_settings(path, motor_ids=None):
         return [('Protection settings', False, f'{path}\n{exc}')]
     rows.append(('Hardware confirmation', hardware.get('confirmed') is True,
                  'Set hardware.confirmed only after physical calibration and verification.'))
+    imported = hardware.get('legacy_limit_import')
+    if imported is not None:
+        valid = isinstance(imported, dict)
+        rows.append(('Legacy limit coordinates', valid and imported.get('coordinates_confirmed') is True,
+                     (f"Imported motors {imported.get('motor_ids', [])} with {imported.get('margin_counts')} counts of clearance. "
+                      'Verify travel direction, zero reference and clearance; then confirm legacy_limit_import.coordinates_confirmed.')
+                     if valid else 'Invalid legacy limit import metadata'))
     expected = set(motor_ids) if motor_ids is not None else None
     for field, name in (('position_limits_counts', 'Position soft limits'), ('load_protection', 'Current and stall protection')):
         try:
@@ -43,7 +50,7 @@ def check_motion_settings(path, motor_ids=None):
         value = hardware.get(field)
         rows.append((name, type(value) is int and 1 <= value <= high,
                      f'{field} = {value}; must be a verified integer in 1..{high}.'))
-    if settings.get('tracker_backend') == 'upstream':
+    if include_tracking and settings.get('tracker_backend') == 'upstream':
         try:
             from .vision.upstream import UpstreamTracker
             tracker = UpstreamTracker(settings, path.with_name('upstream_teleop.json'))

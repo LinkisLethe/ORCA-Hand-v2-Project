@@ -1,13 +1,17 @@
 from orca_core.hardware_hand import OrcaHand
 from orca_core.hand_config import OrcaHandConfig
 
-CONFIG = "orca_core/models/v2/orcahand-scs225-right/config.yaml"
+CONFIG = "legacy/scs225/config.yaml"
 
 JOINTS = [
-    "thumb_cmc",
-    "thumb_abd",
-    "thumb_mcp",
-    "thumb_dip",
+    "index_mcp",
+    "middle_mcp",
+    "ring_mcp",
+    "pinky_mcp",
+    "index_pip",
+    "middle_pip",
+    "ring_pip",
+    "pinky_pip",
 ]
 
 cfg = OrcaHandConfig.from_config_path(CONFIG)
@@ -25,14 +29,8 @@ try:
         raise RuntimeError(msg)
 
     print()
-    print("Calibrating thumb only:")
-    for joint in JOINTS:
-        motor_id = hand.config.joint_to_motor_map[joint]
-        print(f"  {joint:10s} -> motor {motor_id}")
-
-    print()
+    print("Calibrating four MCP joints together, then four PIP joints together.")
     print("Calibration torque limit = 200")
-    print("Slow SCS225 calibration timing from config.yaml is used.")
     print("Normal torque limit restores to 500 at the end.")
     print()
 
@@ -44,11 +42,11 @@ try:
     )
 
     print()
-    print("THUMB calibration results:")
+    print("MCP/PIP calibration results:")
     for joint in JOINTS:
         motor_id = hand.config.joint_to_motor_map[joint]
         print(
-            f"{joint:10s}",
+            f"{joint:12s}",
             "motor", motor_id,
             "limits", hand.calibration.motor_limits_dict[motor_id],
             "ratio", hand.calibration.joint_to_motor_ratios_dict[motor_id],

@@ -47,8 +47,12 @@ class FollowBridge:
         self.side = None
         self.validate_frame(frame, monotonic())
         hardware = self.settings['hardware']
+        imported = hardware.get('legacy_limit_import')
+        if imported is not None and (not isinstance(imported, dict) or
+                                     imported.get('coordinates_confirmed') is not True):
+            raise ValueError('Legacy limits loaded; verify travel direction, zero reference and clearance before motion')
         if hardware.get('confirmed') is not True:
-            raise ValueError('Hardware calibration unconfirmed; configure hardware in vision_teleop.json')
+            raise ValueError('Hardware setup incomplete; verify calibration and protection in vision_teleop.json')
         if not hand.is_connected() or not hand.is_calibrated():
             raise ValueError('A connected, manually calibrated hand is required')
         if self.settings.get('source') == 'upstream' and getattr(hand.config, 'type', '') != frame.side.lower():

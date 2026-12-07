@@ -13,7 +13,9 @@ from orca_core.hardware.motor_factory import create_mock_motor_client
 def settings_path(tmp_path):
     root = Path(__file__).resolve().parents[1]
     path = tmp_path / 'servo_debug.json'
-    path.write_text((root / 'servo_debug.json').read_text(encoding='utf-8'), encoding='utf-8')
+    settings = json.loads((root / 'servo_debug.json').read_text(encoding='utf-8'))
+    settings['enabled'] = True  # Test setup must not depend on the user's saved toggle.
+    path.write_text(json.dumps(settings), encoding='utf-8')
     (tmp_path / 'servo_limits.json').write_text((root / 'servo_limits.json').read_text(encoding='utf-8'), encoding='utf-8')
     return path
 

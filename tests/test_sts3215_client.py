@@ -147,6 +147,35 @@ def test_torque_failures_are_returned(bus):
     client.packet_handler.write1ByteTxRx.side_effect = None
 
 
+def test_register_reads_retry_transport_and_preserve_servo_fault(bus):
+    client, _ = bus
+    reader = client.packet_handler.read1ByteTxRx
+    reader.side_effect = [(0, -7, 0), (0, -6, 0), (0, 0, 0)]
+    assert client._load_torque_is_off(7)
+    assert reader.call_count == 3
+    reader.reset_mock()
+    reader.side_effect = [(0, -7, 4), (0, 0, 0)]
+    assert not client._load_torque_is_off(7)
+    assert reader.call_count == 1
+    reader.side_effect = None
+
+
+def test_hardware_limits_retry_without_eeprom_write(bus):
+    client, _ = bus
+    client.packet_handler.read2ByteTxRx = Mock(side_effect=[(0, -7, 0), (0, 0, 0), (4095, 0, 0)])
+    client.prepare_commissioning_mode(2, True, (1500, 3000))
+    assert client.packet_handler.read2ByteTxRx.call_count == 3
+    assert all(call.args[1] == 40 for call in client.packet_handler.write1ByteTxRx.call_args_list)
+
+
+def test_failed_register_read_identifies_motor_address_and_transport(bus):
+    client, _ = bus
+    client.packet_handler.read2ByteTxRx = Mock(return_value=(0, -7, 0))
+    with pytest.raises(MotorError, match=r'Motor 2: register 9 read failed .*transport=-7'):
+        client.prepare_commissioning_mode(2, True, (1500, 3000))
+    assert client.packet_handler.read2ByteTxRx.call_count == 3
+
+
 def test_model_mismatch_closes_port(bus):
     client, _ = bus
     client.disconnect()

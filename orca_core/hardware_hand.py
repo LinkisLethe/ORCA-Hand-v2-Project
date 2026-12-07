@@ -137,7 +137,9 @@ class OrcaHand(BaseHand):
             stored_frame if stored_frame in ROM_FRAMES else ROM_FRAME_ANCHOR
         )
         self._sanity_check()
-        self.is_calibrated(verbose=True)
+        # Raw STS endpoint records are separate from the joint-angle map. Do not
+        # label every usable manually controlled motor as missing its limits.
+        self.is_calibrated(verbose=self.config.motor_type != 'sts3215')
 
     def __del__(self):
         # Best-effort release of every link the subclass opened; a hand whose

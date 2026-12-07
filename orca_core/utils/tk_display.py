@@ -1,5 +1,28 @@
 """Windows DPI setup for standalone Tk entry points."""
 import sys
+import tkinter as tk
+
+
+def focus_in_window(top):
+    """Check Tcl widget ownership, including ttk's Python-less popdown."""
+    try:
+        focused = str(top.tk.call('focus'))
+        if not focused:
+            return False
+        owner = str(top.tk.call('winfo', 'toplevel', focused))
+        while owner:
+            if owner == str(top):
+                return True
+            if not owner.endswith('.popdown'):
+                return False
+            # A ttk Combobox popdown is its own toplevel. Its parent belongs
+            # to the main window, even though nametowidget cannot resolve it.
+            parent = str(top.tk.call('winfo', 'parent', owner))
+            owner = str(top.tk.call('winfo', 'toplevel', parent)) if parent else ''
+        return False
+    except tk.TclError:
+        # A widget can disappear between the focus and ownership queries.
+        return False
 
 
 def enable_high_dpi():

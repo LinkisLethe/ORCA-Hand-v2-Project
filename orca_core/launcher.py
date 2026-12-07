@@ -14,6 +14,9 @@ from .utils.tk_theme import apply_theme, BG, INK, MUTED, ACCENT, FONT
 from .utils.record_labels import direction_label, joint_label
 
 
+DEFAULT_HAND_CONFIG = Path(__file__).resolve().parents[1] / 'configs' / 'sts3215-right' / 'config.yaml'
+
+
 class ConnectionController:
     """Own one connection; worker threads never call Tk or enable motion."""
 
@@ -43,7 +46,7 @@ class ConnectionController:
     def _connect(self, config_path):
         hand = None
         try:
-            hand = self.factory(config_path=config_path or None,
+            hand = self.factory(config_path=config_path or str(DEFAULT_HAND_CONFIG),
                                 engage_feedback=False, engage_sensors=False)
             if hand.config.type != 'right':
                 raise ValueError('This desk supports the right hand only. Select a right-hand configuration.')
@@ -123,8 +126,9 @@ class LauncherWindow:
         self.panel = None
         self.vision_page = None
         self.joint_page = None
+        self.commissioning_page = None
         self._closed = False
-        self._pending_debug = False
+        self._pending_connection = False
         self._after = None
         self.session = None
         self.scale = display_scale(root)
@@ -175,7 +179,7 @@ class LauncherWindow:
         footer.pack(side='bottom', fill='x', pady=(p(16), 0))
         tk.Label(footer, textvariable=self.status, bg=self.BG, fg=self.MUTED,
                  font=('Segoe UI', 10), wraplength=p(760), justify='left').pack(anchor='w')
-        self._label(footer, 'Connecting opens communication only. Motion requires explicit arming.',
+        self._label(footer, 'Connecting opens communication only. Use the arrows to move selected fingers.',
                     color=self.MUTED, size=9).pack(anchor='w', pady=(p(8), 0))
         self.page_host = tk.Frame(workspace, bg=self.BG)
         self.page_host.pack(fill='both', expand=True)
@@ -194,32 +198,39 @@ class LauncherWindow:
             tk.Label(card, textvariable=variable, bg='white', fg=self.INK,
                      font=('Segoe UI', 11, 'bold'), wraplength=p(215), justify='left').pack(anchor='w', pady=(p(6), 0))
         content = tk.Frame(body, bg='white', padx=p(24), pady=p(20))
-        content.pack(fill='both', expand=True)
-        self._label(content, 'Connect your hardware', size=14, bold=True, bg='white').pack(anchor='w', pady=(0, p(12)))
-        self._label(content, 'Read position, current and speed. Capture limits as you calibrate.',
-                    color=self.MUTED, bg='white').pack(anchor='w')
-        self._label(content, 'Hand configuration', bg='white', bold=True).pack(anchor='w', pady=(p(18), p(7)))
-        paths = tk.Frame(content, bg='white')
+        content.pack(fill='x')
+        heading = tk.Frame(content, bg='white')
+        heading.pack(fill='x')
+        self._label(heading, 'Device connection', size=14, bold=True, bg='white').pack(side='left')
+        self.advanced_button = ttk.Button(heading, text='Advanced settings', command=self._toggle_advanced)
+        self.advanced_button.pack(side='right')
+        self.config_summary = tk.StringVar(root, 'Configuration: STS3215 right hand / Automatic port')
+        self.config_path.trace_add('write', self._update_config_summary)
+        tk.Label(content, textvariable=self.config_summary, bg='white', fg=self.MUTED,
+                 anchor='w', justify='left', wraplength=p(650), font=(FONT, 9)).pack(fill='x', pady=(p(8), p(14)))
+        self.advanced_settings = tk.Frame(content, bg='white')
+        self._label(self.advanced_settings, 'Hand configuration', bg='white', bold=True).pack(anchor='w', pady=(0, p(7)))
+        paths = tk.Frame(self.advanced_settings, bg='white')
         paths.pack(fill='x')
         self.config_entry = ttk.Entry(paths, textvariable=self.config_path, style='Launch.TEntry',
                                       font=('Segoe UI', 10))
         self.config_entry.pack(side='left', fill='x', expand=True, padx=(0, p(8)))
         self.browse_button = ttk.Button(paths, text='Browse...', command=self._browse, style='Launch.TButton')
         self.browse_button.pack(side='right')
-        self._label(content, 'Choose config.yaml, or leave blank to use automatic discovery.',
+        self._label(self.advanced_settings, 'Leave blank for the STS3215 right hand, or choose your own config.yaml.',
                     bg='white', color=self.MUTED, size=9).pack(anchor='w', pady=(p(6), p(12)))
-        self.debug_check = tk.Checkbutton(content, text='Enable debug alerts and manual marking', variable=self.debug_enabled,
+        self.debug_check = tk.Checkbutton(content, text='Debug alerts and limit marking', variable=self.debug_enabled,
                                          command=self._toggle_debug, bg='white', fg=self.INK,
                                          activebackground='white', font=('Segoe UI', 11))
         self.debug_check.pack(anchor='w')
-        self._label(content, 'Measured marks replace references by motor and direction. History is retained.',
-                    bg='white', color=self.MUTED, size=9).pack(anchor='w', pady=(p(4), p(15)))
         actions = tk.Frame(content, bg='white')
-        actions.pack(fill='x', side='bottom')
+        actions.pack(fill='x', pady=(p(18), 0))
         self.start_button = ttk.Button(actions, text='Connect device  →', style='Primary.TButton', command=self.start)
         self.start_button.pack(side='left')
         self.check_button = ttk.Button(actions, text='Readiness check', style='Launch.TButton', command=self.show_readiness)
         self.check_button.pack(side='left', padx=p(8))
+        self.observation_button = ttk.Button(actions, text='Limit observation', style='Launch.TButton', command=self.open_observation)
+        self.observation_button.pack(side='left')
         self.disconnect_button = ttk.Button(actions, text='Disconnect', style='Launch.TButton', command=self.disconnect)
         self.disconnect_button.pack(side='right')
         try:
@@ -235,6 +246,19 @@ class LauncherWindow:
 
     def px(self, value):
         return round(value * self.scale)
+
+    def _update_config_summary(self, *_):
+        path = self.config_path.get().strip()
+        self.config_summary.set(f'Configuration: {Path(path).name}' if path else
+                                'Configuration: STS3215 right hand / Automatic port')
+
+    def _toggle_advanced(self):
+        if self.advanced_settings.winfo_manager():
+            self.advanced_settings.pack_forget()
+            self.advanced_button.configure(text='Advanced settings')
+        else:
+            self.advanced_settings.pack(fill='x', before=self.debug_check)
+            self.advanced_button.configure(text='Hide advanced settings')
 
     def _wrap_sidebar_label(self, event):
         # Wrap to allocated space, rather than clipping a centered natural width.
@@ -256,6 +280,10 @@ class LauncherWindow:
         self.nav_buttons[key] = button
 
     def _show_page(self, key):
+        if key in ('joints', 'commissioning') and self.panel is not None and not self.panel._closed:
+            self.panel.close()
+        if self.active_page == 'commissioning' and key != 'commissioning' and self.commissioning_page:
+            self.commissioning_page.release_hand()
         if self.active_page == 'vision' and key != 'vision' and self.vision_page:
             self.vision_page.release_hand()
         if self.active_page == 'joints' and key != 'joints' and self.joint_page:
@@ -316,15 +344,30 @@ class LauncherWindow:
         try:
             if self.joint_page is None:
                 from .joint_jog_ui import JointJogPage
-                page = self._new_page('joints', 'Joint control', 'Select joints, then tap to step or hold to jog. Wrist travel is limited to 180°.')
+                page = self._new_page('joints', 'Joint control', 'Select joints and use the arrows. Movement directions come from your endpoint records.')
                 self.joint_page = JointJogPage(page, self.settings_path.parent / 'vision_teleop.json',
                                                self.controller.snapshot, self.px,
-                                               lambda: self.active_page == 'joints')
+                                               lambda: self.active_page == 'joints', self.show_readiness, self.show_commissioning)
                 self.joint_page.pack(fill='both', expand=True)
             else:
                 self._show_page('joints')
         except Exception as exc:
             self.status.set(f'Cannot open joint control: {exc}')
+
+    def show_commissioning(self):
+        try:
+            if self.commissioning_page is None:
+                from .commissioning_ui import CommissioningPage
+                page = self._new_page('commissioning', 'Limit calibration',
+                                      'Select a motor, move with the arrows, then label and save its current limit.')
+                self.commissioning_page = CommissioningPage(page, self.settings_path.parent / 'vision_teleop.json',
+                    self.controller.snapshot, self.px, lambda: self.active_page == 'commissioning',
+                    config_provider=lambda: self.config_path.get().strip() or DEFAULT_HAND_CONFIG)
+                self.commissioning_page.pack(fill='both', expand=True)
+            else:
+                self._show_page('commissioning')
+        except Exception as exc:
+            self.status.set(f'Cannot open commissioning: {exc}')
 
     def show_vision(self):
         try:
@@ -365,19 +408,25 @@ class LauncherWindow:
     def start(self):
         if self.session is None:
             return
-        if self.panel is not None and not self.panel._closed:
-            self.panel.root.lift()
-            self.status.set('Debug window is already open. Close it before switching sessions.')
-            return
         state, _, hand = self.controller.snapshot()
         if state == 'connected':
-            self._open_debug(hand=hand)
+            self.status.set('Connected / Select joints in Joint control and use the arrows. Use Limit calibration to edit endpoints.')
             return
         path = self.config_path.get().strip()
         if path and not Path(path).is_file():
             self.status.set('Configuration file does not exist; choose another file.')
             return
-        self._pending_debug = self.controller.connect(path)
+        self._pending_connection = self.controller.connect(path)
+
+    def open_observation(self):
+        if self.panel is not None and not self.panel._closed:
+            self.panel.root.lift()
+            return
+        state, _, hand = self.controller.snapshot()
+        if state == 'connected':
+            self._open_debug(hand=hand)
+        else:
+            self.status.set('Connect a device before opening limit observation.')
 
     def _open_debug(self, *, hand):
         child = None
@@ -394,6 +443,12 @@ class LauncherWindow:
             self.status.set(f'Cannot open debug window: {exc}')
 
     def disconnect(self):
+        if self.commissioning_page:
+            try:
+                self.commissioning_page.release_hand()
+            except Exception as exc:
+                self.status.set(str(exc))
+                return
         if self.joint_page:
             try:
                 self.joint_page.release_hand()
@@ -421,14 +476,17 @@ class LauncherWindow:
         editable = state in ('disconnected', 'error')
         self.config_entry.configure(state='normal' if editable else 'disabled')
         self.browse_button.configure(state='normal' if editable else 'disabled')
-        self.start_button.configure(state='disabled' if busy or self.session is None else 'normal')
+        self.start_button.configure(state='disabled' if busy or state == 'connected' or self.session is None else 'normal')
+        self.observation_button.configure(state='normal' if state == 'connected' else 'disabled')
         self.disconnect_button.configure(state='normal' if state == 'connected' else 'disabled')
         if state in ('connecting', 'disconnecting', 'error'):
             self.status.set(message)
         if hand is not None:
             client = hand.motor_client
             # The status display must not block Tk behind a serial transaction.
-            if client._bus_lock.acquire(blocking=False):
+            if self.active_page in ('joints', 'commissioning'):
+                self.protection.set('Legacy manual control')
+            elif client._bus_lock.acquire(blocking=False):
                 try:
                     faults = client.load_faults
                     pending_off = any(not fault.torque_off_acknowledged for fault in faults.values())
@@ -438,10 +496,10 @@ class LauncherWindow:
                     client._bus_lock.release()
         else:
             self.protection.set('Pending calibration')
-        if self._pending_debug and state not in ('connecting', 'disconnecting'):
-            self._pending_debug = False
+        if self._pending_connection and state not in ('connecting', 'disconnecting'):
+            self._pending_connection = False
             if state == 'connected':
-                self._open_debug(hand=hand)
+                self.status.set('Connected / Select joints in Joint control and use the arrows. Use Limit calibration to edit endpoints.')
         if self.panel is not None and not self.panel._closed:
             self.debug_enabled.set(self.panel.session.enabled)
         if not self.debug_enabled.get():
@@ -455,13 +513,33 @@ class LauncherWindow:
     def show_references(self):
         try:
             session = reference_session(self.settings_path)
-            page = self._new_page('references', 'Limit references', 'Recorded endpoints for debug alerts. Manual marks take precedence.')
+            _, _, hand = self.controller.snapshot()
+            if hand is not None:
+                from .manual_control import motor_records
+                for record in motor_records(hand, self.settings_path.parent / 'vision_teleop.json'):
+                    if not record['saved']:
+                        continue
+                    session.endpoints[record['motor']] = dict(joint_description=record['label'], endpoints=[
+                        dict(point, direction=point.get('direction', 'Unlabelled'),
+                             single_turn_angle_deg=point['position_counts'] * 360 / 4096,
+                             current_at_mark_ma=point.get('current_ma'))
+                        for point in record['endpoints'].values()])
+            motion_path = self.settings_path.parent / 'vision_teleop.json'
+            hardware = json.loads(motion_path.read_text(encoding='utf-8')).get('hardware', {}) if motion_path.exists() else {}
+            limits = hardware.get('position_limits_counts', {})
+            imported = hardware.get('legacy_limit_import', {})
+            pending = isinstance(imported, dict) and bool(imported) and imported.get('coordinates_confirmed') is not True
+            page = self._new_page('references', 'Limit references',
+                                  'Recorded motor endpoints supply bounded manual calibration. Joint-angle mapping is separate.')
+            if pending:
+                self._label(page, 'Recorded limits loaded / Joint control uses each motor independently; current position is checked before movement.',
+                            color=self.MUTED, size=10).pack(anchor='w', pady=(0, self.px(8)))
             ttk.Button(page, text='Refresh', command=self.show_references, style='Launch.TButton').pack(anchor='e', pady=(0, self.px(12)))
             table = tk.Frame(page, bg='white')
             table.pack(fill='both', expand=True)
-            tree = ttk.Treeview(table, columns=('id', 'joint', 'direction', 'angle', 'current', 'source'),
+            tree = ttk.Treeview(table, columns=('id', 'joint', 'direction', 'angle', 'current', 'source', 'limits'),
                                 show='headings', style='Launch.Treeview')
-            for key, title, width in zip(tree['columns'], ('Motor', 'Joint', 'Direction', 'Reference angle', 'Marked current', 'Source'), (60, 150, 70, 110, 110, 140)):
+            for key, title, width in zip(tree['columns'], ('Motor', 'Joint', 'Direction', 'Servo shaft angle', 'Marked current', 'Source', 'Control limits (counts)'), (60, 150, 70, 110, 110, 140, 190)):
                 tree.heading(key, text=title, anchor='center')
                 tree.column(key, width=self.px(width), minwidth=self.px(width),
                             anchor='center', stretch=key not in ('id', 'direction'))
@@ -475,33 +553,18 @@ class LauncherWindow:
             table.columnconfigure(0, weight=1)
             self.reference_tree = tree
             for mid, entry in sorted(session.endpoints.items()):
+                pair = limits.get(str(mid))
+                interval = f'{pair[0]}..{pair[1]}' if pair else 'Not configured'
+                if pair and pending and mid in imported.get('motor_ids', []):
+                    interval += ' / Recorded' if mid not in imported.get('verified_motor_ids', []) else ' / Verified'
                 for endpoint in entry['endpoints']:
                     current = endpoint.get('current_at_mark_ma')
                     tree.insert('', 'end', values=(mid, joint_label(entry['joint_description']), direction_label(endpoint['direction']),
                                 f'{endpoint["single_turn_angle_deg"]:.3f}°',
                                 f'{current:.1f} mA' if current is not None else 'Not marked',
-                                'Manual mark' if endpoint.get('source') == 'operator_mark' else 'Original record'))
+                                'Manual mark' if endpoint.get('source') == 'operator_mark' else 'Original record', interval))
         except Exception as exc:
             self.status.set(f'Cannot read references: {exc}')
-
-    def show_history(self):
-        try:
-            session = reference_session(self.settings_path)
-            lines = session.records_path.read_text(encoding='utf-8').splitlines() if session.records_path.exists() else []
-            text = []
-            for line in lines[-100:]:
-                item = json.loads(line)
-                text.append(f'{item["marked_at"]}  |  ID {item["motor_id"]} {direction_label(item["direction"])}\n'
-                            f'Position {item["sample"]["position_counts"]:.1f} counts · '
-                            f'Current {item["sample"]["current_ma"]:.1f} mA · '
-                            f'Recent peak {item["statistics"]["peak_abs_current_ma"]:.1f} mA\n'
-                            f'Note: {item.get("note") or "None"}\n')
-            self._text_page('history', 'Mark history', 'Recorded hardware observations, newest first.',
-                              f'File: {session.records_path}\nLatest 100 records. Timestamps retain the recorded timezone.\n\n' +
-                              ('\n'.join(reversed(text)) if text else 'No marks yet. Select a motor in the debug window to record a limit.'),
-                              refresh=self.show_history)
-        except Exception as exc:
-            self.status.set(f'Cannot read history: {exc}')
 
     def _text_page(self, key, title, description, content, refresh=None):
         from tkinter.scrolledtext import ScrolledText
@@ -515,16 +578,6 @@ class LauncherWindow:
         text.insert('1.0', content)
         text.configure(state='disabled')
 
-    def show_help(self):
-        self._text_page('help', 'Quick guide', 'Connection, calibration and controlled motion.',
-            '1. Select an STS3215 right-hand configuration and connect. Connection alone does not enable torque.\n\n'
-            '2. Open debug observation to view feedback and record measured limits. Marks update debug references only.\n\n'
-            '3. Complete manual calibration, position soft limits and current protection before arming.\n\n'
-            '4. Select joints to jog, or start hand tracking and explicitly enable following. Leaving either page stops control.\n\n'
-            '5. Stop releases torque. Close the window or press Ctrl+C in the launching terminal to exit.\n\n'
-            'Do not open the same serial port from multiple processes.\n\n'
-            f'Documentation: {self.settings_path.parent / "docs"}')
-
     def close(self):
         if self._closed:
             return
@@ -533,7 +586,7 @@ class LauncherWindow:
             self.root.after_cancel(self._after)
         # One failed cleanup must not leave the other workers or the window alive.
         try:
-            for component in (self.joint_page, self.vision_page, self.panel, self.controller):
+            for component in (self.commissioning_page, self.joint_page, self.vision_page, self.panel, self.controller):
                 if component is not None:
                     try:
                         component.close()

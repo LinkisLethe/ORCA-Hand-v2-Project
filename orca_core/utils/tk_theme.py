@@ -8,6 +8,7 @@ INK = '#18283f'
 MUTED = '#6b7b90'
 LINE = '#dde5ee'
 ACCENT = '#087f8c'
+LIMIT_BG = '#b93830'
 NAV = '#142237'
 FONT = 'Segoe UI'
 
@@ -48,6 +49,16 @@ def apply_theme(root, px):
                     bordercolor='#f1d5d1', font=(FONT, 10, 'bold'))
     style.map('Danger.TButton', background=[('active', '#fbe0dc'), ('pressed', '#f5cdc6')])
     style.configure('Jog.TButton', font=(FONT, 13, 'bold'), padding=(px(16), px(8)))
+    # Movement feedback follows the held arrow, not the mouse hover location.
+    style.map('Jog.TButton',
+              background=[('disabled', '#edf1f6'), ('pressed', ACCENT), ('active', SURFACE)],
+              foreground=[('disabled', '#8b98aa'), ('pressed', 'white'), ('active', INK)])
+    style.configure('Limit.Jog.TButton', background=LIMIT_BG, foreground='white',
+                    bordercolor=LIMIT_BG, focuscolor='white')
+    style.map('Limit.Jog.TButton',
+              background=[('disabled', LIMIT_BG), ('pressed', '#972c26'),
+                          ('active', '#a9322b'), ('!disabled', LIMIT_BG)],
+              foreground=[('disabled', 'white'), ('!disabled', 'white')])
     for name in ('TEntry', 'Launch.TEntry', 'TSpinbox', 'TCombobox'):
         style.configure(name, fieldbackground=SURFACE, background=SURFACE,
                         padding=px(7), borderwidth=1, arrowsize=px(13))
@@ -63,6 +74,12 @@ def apply_theme(root, px):
     style.configure('Horizontal.TScrollbar', background='#c5d1df', troughcolor=BG,
                     borderwidth=0, arrowsize=px(12))
     return style
+
+
+def show_pressed_arrow(minus, plus, sign):
+    """Mirror mouse or keyboard hold state without invoking either button."""
+    for button, direction in ((minus, -1), (plus, 1)):
+        button.state(['pressed' if sign == direction else '!pressed'])
 
 
 def card(parent, px, padding=16):

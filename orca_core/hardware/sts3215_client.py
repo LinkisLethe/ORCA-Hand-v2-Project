@@ -9,6 +9,7 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from ..utils.timing import monotonic
 
 import numpy as np
@@ -129,6 +130,7 @@ class STS3215Client(STS3215Semantics, MotorClient):
         self._bus_lock = threading.RLock()
         self._connected = False
         self._last_read_ok = False
+        self.register_trace = deque(maxlen=80)
         self._position_limits_counts = {mid: (0, 4095) for mid in self.motor_ids}
         self._cache = np.zeros((3, len(self.motor_ids)))
         self._init_load_protection()
@@ -234,6 +236,130 @@ class STS3215Client(STS3215Semantics, MotorClient):
                     self._flush_input_buffer()
                     raise MotorError(f'Motor {mid} must already be in STS position mode 0')
 
+    def prepare_commissioning_mode(self, motor_id, allow_change=False, bounds=None):
+        """Explicit commissioning action; torque off, optional mode write, readback.
+
+        No zero offset is changed. Explicit consent also permits repairing a
+        hardware interval that cannot cover the reviewed trial bounds.
+        """
+        self._validate_ids([motor_id])
+        self.check_connected()
+        with self._bus_lock:
+            if self.set_torque_enabled([motor_id], False) or not self._load_torque_is_off(motor_id):
+                raise MotorError('Cannot verify torque release before mode setup')
+            value = self._read_byte(motor_id, 33)
+            if value is None:
+                raise MotorError('Cannot read operating mode')
+            change_range = False
+            if bounds is not None:
+                low, high = bounds
+                if any(type(v) is not int for v in bounds) or not 0 <= low < high <= 4095:
+                    raise MotorError('Invalid commissioning hardware interval')
+                values = []
+                for address in (9, 11):
+                    current = self._require_register(motor_id, address, 2)
+                    values.append(current)
+                change_range = not (values[0] < values[1] and values[0] <= low < high <= values[1])
+            if value == 0 and not change_range:
+                return
+            if not allow_change:
+                raise MotorError(f'Motor {motor_id}: mode {value}, hardware range needs setup={change_range}; select Allow position-mode / hardware-range setup, then start again')
+            def write(address, data):
+                result, error = self.packet_handler.write1ByteTxRx(motor_id, address, data)
+                if result != COMM_SUCCESS or error or self._read_byte(motor_id, address) != data:
+                    raise MotorError(f'Mode setup readback failed at register {address}')
+            try:
+                write(55, 0)
+                if change_range:
+                    for address, expected in ((9, 0), (11, high), (9, low)):
+                        result, error = self.packet_handler.write2ByteTxRx(motor_id, address, expected)
+                        actual = self._require_register(motor_id, address, 2)
+                        if result != COMM_SUCCESS or error or actual != expected:
+                            raise MotorError(f'Hardware range readback failed at register {address}')
+                if value != 0:
+                    write(33, 0)
+            finally:
+                write(55, 1)
+            if not self._load_torque_is_off(motor_id):
+                raise MotorError('Torque state changed during mode setup')
+
+    def prepare_manual_velocity(self, motor_id, allow_change=False):
+        """Use the original UI's mode-1 setup without changing angle limits."""
+        self._validate_ids([motor_id])
+        self.check_connected()
+        with self._bus_lock:
+            if self.set_torque_enabled([motor_id], False):
+                raise MotorError(f'Motor {motor_id}: torque-off write failed before velocity setup')
+            self.require_torque_off(motor_id, 'before velocity setup')
+            voltage = self._require_register(motor_id, 62, 1) / 10
+            if voltage < 6.5:
+                raise MotorError(f'Motor {motor_id}: low voltage ({voltage:.1f} V)')
+            mode = self._require_register(motor_id, 33, 1)
+
+            def write(address, value):
+                result, error = self.packet_handler.write1ByteTxRx(motor_id, address, value)
+                self.register_trace.append(dict(operation='write', motor=motor_id, address=address,
+                                                value=value, transport=result, status=error))
+                # The working original UI waits 20 ms after each register write.
+                time.sleep(0.02)
+                if result != COMM_SUCCESS or error or self._require_register(motor_id, address, 1) != value:
+                    raise MotorError(f'Motor {motor_id}: velocity setup readback failed at register {address}')
+
+            if mode != 1:
+                if not allow_change:
+                    raise MotorError('Allow velocity-mode setup before starting manual control')
+                try:
+                    write(55, 0)
+                    write(33, 1)
+                finally:
+                    write(55, 1)
+            try:
+                write(41, 30)
+                self.write_manual_velocity(motor_id, 0)
+                self.verify_manual_velocity(motor_id, 0)
+            finally:
+                # Hardware testing showed torque becomes enabled during this
+                # zero-speed setup, without an explicit torque-enable packet.
+                # Release after these writes, including failed readbacks.
+                if self.set_torque_enabled([motor_id], False):
+                    raise MotorError(f'Motor {motor_id}: torque-off write failed after velocity setup')
+            self.require_torque_off(motor_id, 'after velocity setup')
+
+    def require_torque_off(self, motor_id, stage):
+        value = self._require_register(motor_id, 40, 1)
+        if value != 0:
+            raise MotorError(f'Motor {motor_id}: torque register 40={value}, expected 0 {stage}')
+
+    def write_manual_velocity(self, motor_id, speed):
+        """Signed counts/s for supervised mode-1 steps; zero always permits stop."""
+        self._validate_ids([motor_id])
+        if type(speed) is not int or not -300 <= speed <= 300:
+            raise ValueError('Manual velocity must be an integer in -300..300')
+        with self._bus_lock:
+            if speed:
+                self._check_load_permission([motor_id])
+            raw = abs(speed) | (0x8000 if speed < 0 else 0)
+            self._sync_write(46, 2, {motor_id: self._word(raw)})
+            # Match the original broadcast-write settling interval.
+            time.sleep(0.005)
+
+    def verify_manual_velocity(self, motor_id, speed):
+        with self._bus_lock:
+            expected = abs(speed) | (0x8000 if speed < 0 else 0)
+            for address, value in ((33, 1), (41, 30), (46, expected)):
+                size = 2 if address == 46 else 1
+                if self._require_register(motor_id, address, size) != value:
+                    raise MotorError(f'Motor {motor_id}: manual velocity readback failed at register {address}')
+
+    def verify_commissioning_settings(self, motor_id, position, torque, speed):
+        """Read back SRAM budgets and goal before a commissioning step."""
+        self._validate_ids([motor_id])
+        with self._bus_lock:
+            for address, expected in ((42, position), (44, 0), (46, speed), (48, torque)):
+                value = self._require_register(motor_id, address, 2)
+                if value != expected:
+                    raise MotorError(f'Commissioning setting readback failed at register {address}')
+
     def _sync_write(self, address, length, plan):
         self.check_connected()
         if not plan:
@@ -299,12 +425,52 @@ class STS3215Client(STS3215Semantics, MotorClient):
                                    monotonic(), error)
             return MotorRead(*(row.copy() for row in self._cache))
 
+    def read_commissioning_feedback(self, motor_id):
+        """Return fresh selected-motor feedback; unrelated replies cannot mask it."""
+        self._validate_ids([motor_id])
+        self.check_connected()
+        with self._bus_lock:
+            for _ in range(3):
+                data, result, error = self.packet_handler.readTxRx(motor_id, 56, 15)
+                if error or (result == COMM_SUCCESS and len(data) == 15):
+                    break
+                self._flush_input_buffer()
+            if result != COMM_SUCCESS or len(data) != 15 or error:
+                self._flush_input_buffer()
+                raise MotorError(f'Motor {motor_id} feedback failed (transport={result}, status={error})')
+            position, speed, current = [self.packet_handler.scs_tohost(data[n] | data[n + 1] << 8, 15)
+                                        for n in (0, 2, 13)]
+            self._observe_load(motor_id, position * RAD_PER_COUNT, current * 6.5, monotonic())
+            return position, speed, current * 6.5
+
     def _load_torque_is_off(self, mid):
-        value, result, error = self.packet_handler.read1ByteTxRx(mid, 40)
+        value, result, error = self._read_register(mid, 40, 1)
         return result == COMM_SUCCESS and error == 0 and value == 0
 
+    def _read_register(self, mid, address, size):
+        """Retry transport failures only; never retry away a servo error."""
+        reader = (self.packet_handler.read1ByteTxRx if size == 1
+                  else self.packet_handler.read2ByteTxRx)
+        with self._bus_lock:
+            for _ in range(3):
+                value, result, error = reader(mid, address)
+                self.register_trace.append(dict(operation='read', motor=mid, address=address,
+                                                value=value, transport=result, status=error))
+                if result == COMM_SUCCESS or error:
+                    return value, result, error
+                self._flush_input_buffer()
+                time.sleep(0.01)
+            return value, result, error
+
+    def _require_register(self, mid, address, size):
+        value, result, error = self._read_register(mid, address, size)
+        if result != COMM_SUCCESS or error:
+            raise MotorError(f'Motor {mid}: register {address} read failed '
+                             f'(transport={result}, status={error})')
+        return value
+
     def _read_byte(self, mid, address):
-        value, result, error = self.packet_handler.read1ByteTxRx(mid, address)
+        value, result, error = self._read_register(mid, address, 1)
         if result != COMM_SUCCESS or error:
             self._flush_input_buffer()
             return None

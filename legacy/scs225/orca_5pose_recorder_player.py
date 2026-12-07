@@ -28,7 +28,7 @@ from orca_core.hardware_hand import OrcaHand
 from orca_core.hand_config import OrcaHandConfig
 
 
-CONFIG = "orca_core/models/v2/orcahand-scs225-right/config.yaml"
+CONFIG = "legacy/scs225/config.yaml"
 POSE_FILE = Path("orca_video_poses.json")
 
 TORQUE_LIMIT = 500

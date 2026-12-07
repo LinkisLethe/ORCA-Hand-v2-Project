@@ -168,7 +168,7 @@ class protocol_packet_handler(object):
                         break
 
                 if idx == 0:  # found at the beginning of the packet
-                    if (rxpacket[PKT_ID] > 0xFD) or (rxpacket[PKT_LENGTH] > RXPACKET_MAX_LEN) or (
+                    if (rxpacket[PKT_ID] > 0xFD) or not (2 <= rxpacket[PKT_LENGTH] <= RXPACKET_MAX_LEN) or (
                             rxpacket[PKT_ERROR] > 0x7F):
                         # unavailable ID or unavailable Length or unavailable Error
                         # remove the first byte in the packet
@@ -241,10 +241,20 @@ class protocol_packet_handler(object):
         else:
             self.portHandler.setPacketTimeout(6)  # HEADER0 HEADER1 ID LENGTH ERROR CHECKSUM
 
-        # rx packet
+        # Delayed write acknowledgements have no read payload. They must not
+        # be interpreted as register bytes (or even as a checksum value).
+        expected_length = (txpacket[PKT_PARAMETER0 + 1] + 2
+                           if txpacket[PKT_INSTRUCTION] == INST_READ else 2)
         while True:
             rxpacket, result = self.rxPacket()
-            if result != COMM_SUCCESS or txpacket[PKT_ID] == rxpacket[PKT_ID]:
+            if result != COMM_SUCCESS:
+                break
+            if txpacket[PKT_ID] == rxpacket[PKT_ID] and (
+                    rxpacket[PKT_LENGTH] == expected_length or rxpacket[PKT_ERROR]):
+                # Preserve hardware errors, even if the device omits payload.
+                break
+            if self.portHandler.isPacketTimeout():
+                result = COMM_RX_TIMEOUT
                 break
 
         if result == COMM_SUCCESS and txpacket[PKT_ID] == rxpacket[PKT_ID]:
@@ -316,13 +326,20 @@ class protocol_packet_handler(object):
         while True:
             rxpacket, result = self.rxPacket()
 
-            if result != COMM_SUCCESS or rxpacket[PKT_ID] == scs_id:
+            if result != COMM_SUCCESS or (rxpacket[PKT_ID] == scs_id and (
+                    rxpacket[PKT_LENGTH] == length + 2 or rxpacket[PKT_ERROR])):
+                break
+            if self.portHandler.isPacketTimeout():
+                result = COMM_RX_TIMEOUT
                 break
 
         if result == COMM_SUCCESS and rxpacket[PKT_ID] == scs_id:
             error = rxpacket[PKT_ERROR]
 
-            data.extend(rxpacket[PKT_PARAMETER0 : PKT_PARAMETER0+length])
+            if rxpacket[PKT_LENGTH] == length + 2:
+                data.extend(rxpacket[PKT_PARAMETER0 : PKT_PARAMETER0+length])
+            else:
+                result = COMM_RX_CORRUPT
 
         return data, result, error
 
@@ -343,7 +360,10 @@ class protocol_packet_handler(object):
         if result == COMM_SUCCESS:
             error = rxpacket[PKT_ERROR]
 
-            data.extend(rxpacket[PKT_PARAMETER0 : PKT_PARAMETER0+length])
+            if rxpacket[PKT_LENGTH] == length + 2:
+                data.extend(rxpacket[PKT_PARAMETER0 : PKT_PARAMETER0+length])
+            else:
+                result = COMM_RX_CORRUPT
 
         return data, result, error
 

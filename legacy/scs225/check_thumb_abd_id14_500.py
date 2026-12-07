@@ -4,7 +4,7 @@ import numpy as np
 from orca_core.hardware_hand import OrcaHand
 from orca_core.hand_config import OrcaHandConfig
 
-CONFIG = "orca_core/models/v2/orcahand-scs225-right/config.yaml"
+CONFIG = "legacy/scs225/config.yaml"
 
 IDS = [17, 14, 15, 16]   # CMC, ABD, MCP, DIP
 TEST_ID = 14             # second thumb joint from wrist = thumb_abd
@@ -63,7 +63,7 @@ try:
 
     hand.enable_torque(IDS)
     hand.set_control_mode("position", IDS)
-    hand.set_max_current(200)
+    hand.set_max_current(500)
 
     print("\nThumb EEPROM limits:")
     for mid in IDS:
@@ -76,7 +76,7 @@ try:
         )
 
     mn, pos, mx = read_raw(TEST_ID)
-    print("\nTesting thumb_abd / ID14 at torque 200.")
+    print("\nTesting thumb_abd / ID14 at torque 500.")
     print("We stay 5 counts inside EEPROM limits.")
 
     move_to_count(TEST_ID, mx - 5, "toward MAX")

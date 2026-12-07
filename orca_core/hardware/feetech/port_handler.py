@@ -28,7 +28,8 @@ class PortHandler(object):
         self.is_open = False
 
     def clearPort(self):
-        self.ser.flush()
+        # Discard old replies before a new request; flush() only drains output.
+        self.ser.reset_input_buffer()
 
     def setPortName(self, port_name):
         self.port_name = port_name
@@ -112,4 +113,4 @@ class PortHandler(object):
         if baudrate in [4800, 9600, 14400, 19200, 38400, 57600, 115200, 128000, 250000, 500000, 1000000]:
             return baudrate
         else:
-            return -1          
+            return -1

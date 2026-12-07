@@ -10,10 +10,10 @@ from .vision.tracking import Frame
 
 # UI names describe joints; motor IDs and signs come from the connected config.
 JOINT_GROUPS = (
-    ('Index', (('index_pip', 'Tip flexion'), ('index_mcp', 'Base flexion'), ('index_abd', 'Side spread'))),
-    ('Middle', (('middle_pip', 'Tip flexion'), ('middle_mcp', 'Base flexion'), ('middle_abd', 'Side spread'))),
-    ('Ring', (('ring_pip', 'Tip flexion'), ('ring_mcp', 'Base flexion'), ('ring_abd', 'Side spread'))),
     ('Little', (('pinky_pip', 'Tip flexion'), ('pinky_mcp', 'Base flexion'), ('pinky_abd', 'Side spread'))),
+    ('Ring', (('ring_pip', 'Tip flexion'), ('ring_mcp', 'Base flexion'), ('ring_abd', 'Side spread'))),
+    ('Middle', (('middle_pip', 'Tip flexion'), ('middle_mcp', 'Base flexion'), ('middle_abd', 'Side spread'))),
+    ('Index', (('index_pip', 'Tip flexion'), ('index_mcp', 'Base flexion'), ('index_abd', 'Side spread'))),
     ('Thumb', (('thumb_dip', 'Tip flexion'), ('thumb_mcp', 'Mid flexion'),
                 ('thumb_cmc', 'Root flexion'), ('thumb_abd', 'Root spread'))),
     ('Wrist', (('wrist', 'Wrist rotation'),)),

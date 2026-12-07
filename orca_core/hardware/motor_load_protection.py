@@ -221,9 +221,10 @@ class LoadProtectionMixin:
                 continue
             try:
                 failed = self.set_torque_enabled([mid], False, retries=0)
+                confirmed = mid not in failed and self._load_torque_is_off(mid)
             except Exception:
                 continue
-            if mid not in failed:
+            if confirmed:
                 self._load_faults[mid] = LoadFault(fault.reason, fault.timestamp, True)
 
     def _check_load_permission(self, motor_ids):

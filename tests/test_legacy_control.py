@@ -1,0 +1,261 @@
+"""Compare the extracted controller with the working original and its wire protocol."""
+import ast
+import copy
+import time
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from tests.test_commissioning import hand, recorded_settings
+from tests.legacy_serial_fixture import SerialServo, attach_serial
+from orca_core.legacy_motion import LegacyBus, StepController
+from orca_core.legacy_control import LegacyLimits, LegacyJogWorker, LegacyMarkSession, LegacyMarkWorker
+from orca_core.manual_limits import direction_path, confirm_direction
+from orca_core.commissioning import recorded_endpoints, read_limit_store
+from orca_core.hardware.sts3215_client import RAD_PER_COUNT
+
+
+def wait(worker, predicate):
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.01)
+    pytest.fail(str(worker.snapshot()))
+
+
+@pytest.mark.parametrize('sign', [-1, 1])
+def test_limit_feedback_identifies_blocked_motor_and_clears_on_retreat(hand, recorded_settings, sign):
+    serial = attach_serial(hand)
+    limits = LegacyLimits(hand, recorded_settings)
+    start, span = limits.arc_for(2, limits.directions)
+    position = (start + (span - limits.MARGIN if sign > 0 else limits.MARGIN)) % 4096
+    hand.motor_client._pos[2] = position * RAD_PER_COUNT
+    worker = LegacyJogWorker(hand, recorded_settings, ['index_pip', 'index_mcp'], sign)
+    try:
+        wait(worker, lambda: worker.snapshot()[1])
+        rows = worker.snapshot()[2]
+        assert rows['index_pip']['limit_direction'] == sign
+        assert rows['index_mcp']['limit_direction'] is None
+        assert rows['index_pip']['position_counts'] == position
+        assert not any(mid == 2 and address == 46 and value for mid, address, value in serial.writes)
+        assert worker.step(sign)
+        wait(worker, lambda: worker.snapshot()[1])
+        assert worker.snapshot()[2]['index_pip']['limit_direction'] == sign
+        assert worker.step(-sign)
+        wait(worker, lambda: worker.snapshot()[1])
+        rows = worker.snapshot()[2]
+        assert rows['index_pip']['limit_direction'] is None
+        assert (position - rows['index_pip']['position_counts']) * sign >= 11
+    finally:
+        worker.close()
+
+
+def test_hold_reports_limit_hit_after_moving_and_stops_the_motor(hand, recorded_settings):
+    serial = attach_serial(hand)
+    limits = LegacyLimits(hand, recorded_settings)
+    start, span = limits.arc_for(2, limits.directions)
+    boundary = (start + span - limits.MARGIN) % 4096
+    hand.motor_client._pos[2] = (boundary - 30) * RAD_PER_COUNT
+    worker = LegacyJogWorker(hand, recorded_settings, ['index_pip'])
+    try:
+        wait(worker, lambda: worker.snapshot()[1])
+        assert worker.hold(1)
+        wait(worker, lambda: worker.snapshot()[2].get('index_pip', {}).get('limit_direction') == 1)
+        assert worker.snapshot()[2]['index_pip']['position_counts'] >= boundary
+        assert serial.registers[2][46] == 0
+        worker.halt()
+        wait(worker, lambda: worker.snapshot()[1])
+        assert worker.snapshot()[2]['index_pip']['limit_direction'] == 1
+    finally:
+        worker.close()
+
+
+def test_duplicate_endpoint_labels_explain_why_calibration_is_incomplete(hand, recorded_settings):
+    attach_serial(hand)
+    worker = LegacyMarkWorker(LegacyMarkSession(hand, 'index_pip', (0, 4095), None, True, recorded_settings))
+    try:
+        wait(worker, lambda: worker.snapshot()[1])
+        worker.submit('mark', ('lower', 'Index tip', 'Fold', '', None))
+        wait(worker, lambda: worker.snapshot()[1])
+        hand.motor_client._pos[2] = 2500 * RAD_PER_COUNT
+        worker.submit('mark', ('upper', 'Index tip', 'Fold', '', None))
+        wait(worker, lambda: not worker.engaged)
+        assert 'same direction label' in worker.snapshot()[0]
+        assert set(read_limit_store(hand)['motors']['2']['pending_endpoints']) == {'lower', 'upper'}
+        assert not LegacyLimits(hand, recorded_settings).ready(2)
+    finally:
+        worker.close()
+
+
+@pytest.mark.parametrize('mode,confirmed', [(0, False), (1, False), (1, True)])
+def test_controller_matches_original_operations_for_tap_hold_and_stop(hand, recorded_settings, mode, confirmed):
+    original = Path(r'C:\Users\Caden\Desktop\robo test\test.py')
+    if not original.exists():
+        pytest.skip('Original operator script is only present on the hardware workstation')
+    tree = ast.parse(original.read_text(encoding='utf-8-sig'))
+    controller = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'StepController')
+    delta = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'position_delta')
+    limits = LegacyLimits(hand, recorded_settings)
+    traces = []
+    for extracted in (False, True):
+        port = SerialServo()
+        port.registers[2][33] = port.registers[9][33] = mode
+        port.registers[9][56] = 3266
+        bus = LegacyBus(port)
+        if extracted:
+            engine = StepController(bus, limits)
+        else:
+            namespace = dict(time=time, joint_motion=limits, SPEED=60, STEP_TIMEOUT=2.0,
+                             COUNTS_PER_TURN=4096, VOLTAGE=62, ACCELERATION=41, ACC=30, TORQUE=40)
+            namespace.update({name: getattr(bus, name) for name in ('read_byte', 'set_mode', 'write_byte', 'sync_speed', 'verify_byte', 'read_position')})
+            exec(compile(ast.Module(body=[copy.deepcopy(delta), copy.deepcopy(controller)], type_ignores=[]), str(original), 'exec'), namespace)
+            engine = namespace['StepController']()
+        if confirmed:
+            engine.directions = {2: 'Outward', 9: 'Outward'}
+        engine.start([2, 9], 1)
+        for _ in range(12):
+            engine.poll()
+        engine.halt()
+        engine.start([2, 9], -1, continuous=True, speed=180)
+        for _ in range(12):
+            engine.poll()
+        engine.halt()
+        engine.stop()
+        traces.append((port.writes, port.registers, engine.last_step))
+    assert traces[0] == traces[1]
+    assert all(address not in (42, 48) for _, address, _ in traces[0][0])
+
+
+def test_legacy_motor_14_keeps_original_up_down_correction(hand, recorded_settings):
+    direction_path(hand).unlink()
+    limits = LegacyLimits(hand, recorded_settings)
+    assert 14 not in limits.directions
+    assert limits.endpoints[14] == {'Down': 2897, 'Up': 3485}
+    assert not limits.ready(14)
+
+
+def test_frontend_worker_moves_index_and_middle_together_without_new_gates(hand, recorded_settings):
+    serial = attach_serial(hand)
+    confirm_direction(hand, 9, recorded_endpoints(hand, 'middle_pip', recorded_settings), 'Outward')
+    hand.motor_client._pos[9] = 3266 * RAD_PER_COUNT
+    hand.motor_client.prepare_manual_velocity = Mock(side_effect=AssertionError('New initialization must not run'))
+    hand.motor_client.write_manual_velocity = Mock(side_effect=AssertionError('New motion path must not run'))
+    hand.motor_client.read_commissioning_feedback = Mock(side_effect=AssertionError('New preflight must not run'))
+    worker = LegacyJogWorker(hand, recorded_settings, ['index_pip', 'middle_pip'], 1)
+    try:
+        wait(worker, lambda: worker.snapshot()[1])
+        assert worker.snapshot()[2]['middle_pip']['position_counts'] >= 3277
+        assert worker.snapshot()[2]['index_pip']['position_counts'] >= 2011
+        assert serial.registers[2][40] == serial.registers[9][40] == 1
+        assert worker.hold(1)
+        wait(worker, lambda: worker.snapshot()[2]['middle_pip']['position_counts'] > 3310)
+        worker.halt()
+        wait(worker, lambda: worker.snapshot()[1])
+        assert serial.registers[9][46] == 0
+        assert serial.registers[9][40] == 1
+    finally:
+        worker.close()
+    assert serial.registers[2][40] == serial.registers[9][40] == 0
+
+
+def test_legacy_marking_page_uses_same_engine_and_keeps_records(hand, recorded_settings):
+    attach_serial(hand)
+    direction_path(hand).unlink()
+    session = LegacyMarkSession(hand, 'middle_pip', (0, 4095), None, True, recorded_settings)
+    worker = LegacyMarkWorker(session)
+    try:
+        assert worker.submit('step', 1)
+        wait(worker, lambda: worker.snapshot()[1])
+        assert worker.submit('mark', ('upper', 'Middle tip', 'Inward', '', None))
+        wait(worker, lambda: 'Limit mark saved' in worker.snapshot()[0])
+        assert recorded_settings.with_name('servo_records.txt').exists()
+        text = recorded_settings.with_name('servo_records.txt').read_text()
+        assert 'ID=9' in text and 'Middle tip' in text
+    finally:
+        worker.close()
+
+
+def test_unknown_direction_matches_old_no_interval_behavior(hand, recorded_settings):
+    direction_path(hand).unlink()
+    limits = LegacyLimits(hand, recorded_settings)
+    assert limits.arc_for(9, limits.directions) is None
+    limits.directions[9] = 'Outward'
+    arc = limits.arc_for(9, limits.directions)
+    assert arc == (2358, 1789)
+    assert limits.distance_to_limit(3266, 1, arc) > 35
+
+
+def test_legacy_wrist_is_not_silently_enabled(hand, recorded_settings):
+    with pytest.raises(ValueError, match='Motor 1: direction or limits unconfirmed'):
+        LegacyJogWorker(hand, recorded_settings, ['wrist'], 1)
+
+
+def test_unconfirmed_group_is_rejected_before_any_serial_write(hand, recorded_settings):
+    serial = attach_serial(hand)
+    direction_path(hand).unlink()
+    with pytest.raises(ValueError, match='Motor 2, 9: direction or limits unconfirmed'):
+        LegacyJogWorker(hand, recorded_settings, ['index_pip', 'middle_pip'], 1)
+    assert serial.writes == []
+
+
+@pytest.mark.parametrize('joint,mid', [('middle_pip', 9), ('wrist', 1)])
+def test_two_marks_unlock_control_using_same_old_engine(hand, recorded_settings, joint, mid):
+    attach_serial(hand)
+    direction_path(hand).unlink()
+    worker = LegacyMarkWorker(LegacyMarkSession(hand, joint, (0, 4095), None, True, recorded_settings))
+    try:
+        assert worker.submit('step', 1)
+        wait(worker, lambda: worker.snapshot()[1])
+        assert worker.controller.__class__ is StepController
+        hand.motor_client._pos[mid] = 1000 * RAD_PER_COUNT
+        assert worker.submit('mark', ('lower', joint, 'Extend', '', None))
+        wait(worker, lambda: worker.snapshot()[1])
+        assert not LegacyLimits(hand, recorded_settings).ready(mid)
+        with pytest.raises(ValueError, match='unconfirmed'):
+            LegacyJogWorker(hand, recorded_settings, [joint], 1)
+        hand.motor_client._pos[mid] = 2000 * RAD_PER_COUNT
+        assert worker.submit('mark', ('upper', joint, 'Fold', '', None))
+        wait(worker, lambda: worker.snapshot()[1])
+        assert LegacyLimits(hand, recorded_settings).ready(mid)
+    finally:
+        worker.close()
+    hand.motor_client._pos[mid] = 1500 * RAD_PER_COUNT
+    normal = LegacyJogWorker(hand, recorded_settings, [joint], 1)
+    try:
+        wait(normal, lambda: normal.snapshot()[1])
+        assert normal.snapshot()[2][joint]['position_counts'] >= 1511
+    finally:
+        normal.close()
+
+
+def test_wrist_marks_over_half_turn_remain_locked(hand, recorded_settings):
+    attach_serial(hand)
+    worker = LegacyMarkWorker(LegacyMarkSession(hand, 'wrist', (0, 4095), None, True, recorded_settings))
+    try:
+        for side, position, direction in [('lower', 500, 'Clockwise'), ('upper', 3000, 'Counterclockwise')]:
+            hand.motor_client._pos[1] = position * RAD_PER_COUNT
+            assert worker.submit('mark', (side, 'Wrist', direction, '', None))
+            wait(worker, lambda: worker.snapshot()[1] or not worker.engaged)
+        assert 'exceed 180 degrees' in worker.snapshot()[0]
+        assert read_limit_store(hand)['motors']['1']['pending_endpoints']
+        assert not LegacyLimits(hand, recorded_settings).ready(1)
+    finally:
+        worker.close()
+
+
+def test_wrist_calibration_half_turn_envelope_tracks_zero_crossing(hand, recorded_settings):
+    from orca_core.legacy_control import ObservedBus, CalibrationLimits
+    serial = SerialServo()
+    serial.registers[1][56] = 4090
+    bus = ObservedBus(serial)
+    limits = CalibrationLimits(hand, recorded_settings, bus)
+    bus.read_position(1)
+    serial.registers[1][56] = 20
+    bus.read_position(1)
+    assert bus.wrist_max - bus.wrist_min == 26
+    limits.motion_sign = 1
+    assert limits.arc_for(1, {}) == (4090, 2048)
+    limits.motion_sign = -1
+    assert limits.arc_for(1, {}) == (2068, 2048)
