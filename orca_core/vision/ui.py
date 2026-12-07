@@ -7,7 +7,7 @@ from ..utils.tk_theme import BG, SURFACE, MUTED, FONT, ACCENT
 from ..joint_jog import JOINT_LABELS
 from .tracking import load_settings
 from .upstream import create_tracker
-from .follow import FollowWorker
+from .legacy_follow import LegacyFollowWorker, build_mappings
 
 
 class VisionPage(ttk.Frame):
@@ -24,6 +24,9 @@ class VisionPage(ttk.Frame):
         self._last_sequence = None
         self._camera_error = None
         self._action_error = None
+        self._mapping_next_refresh = 0
+        self._mapping_ready = False
+        self._mapping_rows = {}
         self.camera_index = tk.StringVar(self, '0')
         self.side = tk.StringVar(self, 'Right hand')
         self.confirmed = tk.BooleanVar(self, False)
@@ -50,11 +53,13 @@ class VisionPage(ttk.Frame):
         self.canvas.bind('<Configure>', self._empty_camera)
         table_frame = ttk.Frame(media)
         table_frame.grid(row=0, column=1, sticky='nsew')
-        self.table = ttk.Treeview(table_frame, columns=('joint', 'angle'), show='headings', height=7, style='Launch.Treeview')
+        self.table = ttk.Treeview(table_frame, columns=('joint', 'angle', 'motor'), show='headings', height=7, style='Launch.Treeview')
         self.table.heading('joint', text='Joint', anchor='center')
         self.table.heading('angle', text='Target', anchor='center')
+        self.table.heading('motor', text='Motor / Mapping', anchor='center')
         self.table.column('joint', width=p(190), minwidth=p(140), anchor='center')
         self.table.column('angle', width=p(65), minwidth=p(55), anchor='center')
+        self.table.column('motor', width=p(200), minwidth=p(120), anchor='w')
         scroll = ttk.Scrollbar(table_frame, command=self.table.yview)
         self.table.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right', fill='y')
@@ -64,7 +69,9 @@ class VisionPage(ttk.Frame):
         ttk.Label(self, textvariable=self.camera_status, wraplength=p(760)).pack(anchor='w', pady=(p(12), p(6)))
         self.backend_status = tk.StringVar(self, self._backend_label())
         ttk.Label(self, textvariable=self.backend_status, wraplength=p(760)).pack(anchor='w')
-        ttk.Checkbutton(self, text='I have checked calibration, mapping and protection before enabling motion.',
+        self.mapping_status = tk.StringVar(self, 'Connect the hand to load marked endpoints.')
+        ttk.Label(self, textvariable=self.mapping_status, wraplength=p(760)).pack(anchor='w')
+        ttk.Checkbutton(self, text='Enable only the ready joints below, using their marked directions and limits.',
                         variable=self.confirmed, command=self._confirmation_changed).pack(anchor='w', pady=(p(12), p(8)))
         actions = ttk.Frame(self)
         actions.pack(fill='x')
@@ -101,7 +108,7 @@ class VisionPage(ttk.Frame):
             if state != 'connected' or hand is None:
                 raise ValueError('Connect the hand on the Connection page first')
             if self.follower is None:
-                self.follower = FollowWorker(self.tracker, self.tracker.settings, ui_timeout_s=0.35)
+                self.follower = LegacyFollowWorker(self.tracker, self.tracker.settings, self.settings_path, ui_timeout_s=0.35)
             self.follower.heartbeat()
             self.follower.arm(hand)
         except Exception as exc:
@@ -140,6 +147,7 @@ class VisionPage(ttk.Frame):
             if self.tracker.running:
                 raise ValueError('Camera is still closing; try again shortly')
             self.tracker = create_tracker(load_settings(self.settings_path), self.settings_path)
+            self._mapping_next_refresh = 0
             self.backend_status.set(self._backend_label())
             self.table.delete(*self.table.get_children())
             for joint in self.tracker.settings['joint_mapping']:
@@ -148,17 +156,40 @@ class VisionPage(ttk.Frame):
         except Exception as exc:
             self.follow_status.set(str(exc))
 
+    def refresh_mappings(self):
+        if monotonic() < self._mapping_next_refresh:
+            return
+        self._mapping_next_refresh = monotonic() + 0.5
+        self._mapping_ready = False
+        self._mapping_rows = {}
+        state, _, hand = self.hand_provider()
+        if state != 'connected' or hand is None:
+            self.mapping_status.set('Connect the hand to load marked endpoints.')
+            return
+        try:
+            _, mappings, skipped = build_mappings(hand, self.tracker.settings, self.settings_path)
+            for joint, mapping in mappings.items():
+                self._mapping_rows[joint] = f'{mapping.motor} / Ready'
+            for joint, reason in skipped.items():
+                self._mapping_rows[joint] = f'{hand.config.joint_to_motor_map.get(joint, "--")} / {reason}'
+            self._mapping_ready = bool(mappings)
+            self.mapping_status.set(f'{len(mappings)} joints ready / {len(skipped)} excluded. '
+                'Model angle range maps to marked travel; legacy 35-count margins remain active. Wrist is manual only.')
+        except Exception as exc:
+            self.mapping_status.set(str(exc))
+
     def refresh(self):
         if self._closed:
             return
         if self.follower:
             self.follower.heartbeat()
+        self.refresh_mappings()
         frame, status = self.tracker.snapshot()
         self.start_button.configure(state='disabled' if self.tracker.running else 'normal')
         self.camera_input.configure(state='disabled' if self.tracker.running else 'normal')
         fresh = frame is not None and 0 <= monotonic() - frame.timestamp <= self.tracker.settings['frame_timeout_s']
         busy = self.follower is not None and self.follower.engaged
-        self.arm_button.configure(state='normal' if fresh and frame.targets is not None and not busy else 'disabled')
+        self.arm_button.configure(state='normal' if fresh and frame.targets is not None and self._mapping_ready and not busy else 'disabled')
         self.camera_status.set(self._camera_error or (status + (f' · {frame.side} {frame.confidence:.0%}' if fresh else '')))
         if frame is not None and frame.rgb is not None and frame.sequence != self._last_sequence:
             try:
@@ -173,7 +204,8 @@ class VisionPage(ttk.Frame):
                 self.camera_status.set(f'Image display failed: {exc}')
         for joint in self.table.get_children():
             value = frame.targets.get(joint) if fresh and frame.targets is not None else None
-            self.table.item(joint, values=(JOINT_LABELS.get(joint, joint), f'{value:.1f}°' if value is not None else '—'))
+            self.table.item(joint, values=(JOINT_LABELS.get(joint, joint), f'{value:.1f}°' if value is not None else '—',
+                                          self._mapping_rows.get(joint, 'Disconnected')))
         if not fresh and frame is not None:
             self.camera_status.set('Stale frame / No new following commands')
         if self.follower:

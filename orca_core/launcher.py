@@ -373,7 +373,7 @@ class LauncherWindow:
         try:
             if self.vision_page is None:
                 from .vision.ui import VisionPage
-                page = self._new_page('vision', 'Hand tracking', 'Track your right hand. Enable following when calibration and protection are ready.')
+                page = self._new_page('vision', 'Hand tracking', 'Track your right hand. Follow with marked joints using the existing motor controller and limits.')
                 self.vision_page = VisionPage(page, self.settings_path.parent / 'vision_teleop.json',
                                               self.controller.snapshot, self.px)
                 self.vision_page.pack(fill='both', expand=True)

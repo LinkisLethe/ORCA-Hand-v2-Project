@@ -1,0 +1,44 @@
+{
+  "1": {
+    "positive_direction": "Inward",
+    "endpoints": {
+      "Outward": 3612,
+      "Inward": 1233
+    }
+  },
+  "2": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Inward": 750,
+      "Outward": 2883
+    }
+  },
+  "3": {
+    "positive_direction": "Outward",
+    "endpoints": {
+      "Outward": 624,
+      "Inward": 2951
+    }
+  },
+  "4": {
+    "positive_direction": "Left",
+    "endpoints": {
+      "Right": 730,
+      "Left": 1384
+    }
+  },
+  "5": {
+    "positive_direction": "Left",
+    "endpoints": {
+      "Right": 3101,
+      "Left": 3691
+    }
+  },
+  "6": {
+    "positive_direction": "Left",
+    "endpoints": {
+      "Right": 962,
+      "Left": 1363
+    }
+  }
+}

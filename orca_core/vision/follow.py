@@ -155,12 +155,12 @@ class FollowBridge:
 class FollowWorker:
     """Motor loop independent of camera inference; missing frames disarm it."""
 
-    def __init__(self, tracker, settings, *, ui_timeout_s=None):
+    def __init__(self, tracker, settings, *, ui_timeout_s=None, bridge=None):
         if ui_timeout_s is not None and (not math.isfinite(ui_timeout_s) or ui_timeout_s <= 0):
             raise ValueError('UI heartbeat timeout must be finite and positive')
         self.tracker = tracker
-        self.bridge = FollowBridge(settings)
-        self.interval = 1 / settings['command_hz']
+        self.bridge = bridge if bridge is not None else FollowBridge(settings)
+        self.interval = min(1 / settings['command_hz'], getattr(self.bridge, 'poll_interval_s', 1.0))
         self._requests = queue.Queue(maxsize=1)
         self._stop = threading.Event()
         self._exit = threading.Event()
@@ -255,6 +255,8 @@ class FollowWorker:
                         self._check_ui_lease()
                         frame, _ = self.tracker.snapshot()
                         self.bridge.step(frame)
+                        if hasattr(self.bridge, 'status'):
+                            self._set_status(self.bridge.status)
                 except Exception as exc:
                     self._set_status(str(exc))
                     try:
