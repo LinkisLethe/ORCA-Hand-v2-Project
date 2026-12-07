@@ -107,6 +107,8 @@ class UpstreamTracker:
         self._frame = None
         self._status = 'Tracking offline / Independent Conda environment'
         self._stop = threading.Event()
+        self._camera_requested = False
+        self._camera_session = None
         self.log_path = self.config_path.parent / '.cache' / 'upstream_teleop.log'
 
     def snapshot(self):
@@ -115,7 +117,14 @@ class UpstreamTracker:
 
     @property
     def running(self):
+        return self._camera_requested and self._alive()
+
+    def _alive(self):
         return self._thread is not None and self._thread.is_alive()
+
+    def preload(self):
+        if not self._alive():
+            self._launch(0, 'Right')
 
     def python_path(self):
         local = self.config_path.parent / 'orca_environment.local.json'
@@ -133,6 +142,33 @@ class UpstreamTracker:
             raise ValueError('Upstream process is still running or shutting down')
         if type(index) is not int or not 0 <= index <= 20 or side != 'Right':
             raise ValueError('Only the right hand is supported; select a valid camera index')
+        if not self._alive():
+            self._launch(index, side)
+        with self._lock:
+            self._camera_session = uuid.uuid4().hex
+            self._frame, self._status = None, 'Opening camera / Models loaded or loading...'
+            self._camera_requested = True
+        try:
+            self._process.stdin.write(f'camera {index} {self._camera_session}\n'.encode('ascii'))
+            self._process.stdin.flush()
+        except (OSError, ValueError):
+            self.stop()
+            raise
+
+    def suspend(self):
+        """Release the camera while retaining the expensive model process."""
+        with self._lock:
+            self._camera_requested = False
+            self._camera_session = None
+            self._frame, self._status = None, 'Camera stopped / Models retained'
+        if self._alive():
+            try:
+                self._process.stdin.write(b'pause\n')
+                self._process.stdin.flush()
+            except (OSError, ValueError):
+                self.stop()
+
+    def _launch(self, index, side):
         executable = self.python_path()
         if not (self.config_path.parent / self.config['models'][side]['urdf']).is_file():
             raise FileNotFoundError('Upstream models incomplete; run scripts/setup_upstream_teleop.py')
@@ -142,7 +178,7 @@ class UpstreamTracker:
         script = Path(__file__).resolve().parents[2] / 'scripts' / 'upstream_teleop_worker.py'
         command = [str(executable), '-I', '-X', 'utf8', '-u', str(script), '--settings', str(self.config_path),
                    '--session', session, '--side', side, '--camera', str(index),
-                   '--confidence', str(self.settings['min_confidence'])]
+                   '--confidence', str(self.settings['min_confidence']), '--defer-camera']
         env = os.environ.copy()
         env.pop('PYTHONPATH', None)
         env.pop('PYTHONHOME', None)
@@ -171,12 +207,18 @@ class UpstreamTracker:
                     break
                 if len(line) > MAX_PACKET or not line.endswith(b'\n'):
                     raise ValueError('Upstream packet is oversized or incomplete')
-                frame, message = decoder.decode(json.loads(line))
+                packet = json.loads(line)
+                frame, message = decoder.decode(packet)
                 with self._lock:
+                    if (packet.get('kind') == 'frame' or 'camera_session' in packet) and (
+                            not self._camera_requested or packet.get('camera_session') != self._camera_session):
+                        continue
+                    if packet.get('camera_closed'):
+                        self._camera_requested = False
                     self._frame, self._status = frame, message
             if not self._stop.is_set():
                 code = process.wait(timeout=3)
-                message = f'Upstream process exited ({code}); log: {self.log_path}'
+                message = f'{message} / Process exited ({code}); log: {self.log_path}'
         except Exception as exc:
             message = f'Upstream bridge stopped: {exc}'
         finally:
@@ -187,6 +229,7 @@ class UpstreamTracker:
             process.wait(timeout=5)
             process.stdout.close()
             process.stdin.close()
+            self._camera_requested = False
 
     def stop(self):
         self._stop.set()
@@ -204,7 +247,8 @@ class UpstreamTracker:
                     process.wait(timeout=5)
         if self._thread:
             self._thread.join(timeout=5)
-        if self.running:
+        self._camera_requested = False
+        if self._alive():
             raise RuntimeError('Upstream receiver has not exited')
 
 

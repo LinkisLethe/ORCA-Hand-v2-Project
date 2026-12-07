@@ -93,6 +93,46 @@ def test_arm_never_writes_or_requires_old_angle_calibration(hand, recorded_setti
     assert serial.registers[2][40] == 0
 
 
+def test_collision_configuration_blocks_arming_before_any_motor_write(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    recorded_settings.with_name('vision_collision.json').write_text(json.dumps({
+        'enabled': True, 'hardware_match_verified': False}))
+    with pytest.raises(ValueError, match='V1000'):
+        bridge.arm(hand, frame(settings))
+    assert not serial.writes
+    assert bridge.hand is None
+
+
+def test_collision_hold_stops_running_motors_before_feedback_check(hand, recorded_settings, monkeypatch):
+    from orca_core.vision.collision_guard import CollisionGuard
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    _, maps, _ = build_mappings(hand, settings, recorded_settings)
+    guard = Mock()
+    guard.maps = maps
+    guard.model.check.return_value = SimpleNamespace(safe=True)
+    guard.message = 'Collision hold'
+    def read_pose(bus):
+        # The check must not run while a previous speed command is still active.
+        assert serial.registers[2].get(46, 0) == 0
+        positions = {j: bus.read_position(m.motor) for j, m in maps.items()}
+        return positions, {j: m.angle(positions[j]) for j, m in maps.items()}
+    guard.read_pose.side_effect = read_pose
+    guard.decide.return_value = 30
+    monkeypatch.setattr(CollisionGuard, 'create', Mock(return_value=guard))
+    try:
+        bridge.arm(hand, frame(settings))
+        bridge.targets['index_pip'] = 107
+        bridge.step(frame(settings))
+        assert serial.registers[2][46] != 0
+        guard.decide.return_value = 0
+        bridge.step(frame(settings))
+        assert serial.registers[2][46] == 0
+        assert not bridge.feedback['index_pip']['moving']
+        assert 'Collision hold' in bridge.status
+    finally:
+        bridge.stop()
+
+
 def test_no_ready_joints_or_outside_arc_send_no_motor_writes(hand, recorded_settings):
     bridge, settings, serial = make_bridge(hand, recorded_settings, ())
     with pytest.raises(ValueError, match='No visual joints'):

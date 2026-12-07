@@ -92,7 +92,7 @@ def run(args, emit):
                     self.results.get_nowait()
                 except queue.Empty:
                     pass
-            self.results.put_nowait((submission[1], submission[2], points, score, landmarks))
+            self.results.put_nowait((submission[1], submission[2], points, score, landmarks, submission[3]))
 
     publisher = PipePublisher()
     cap = None
@@ -103,25 +103,69 @@ def run(args, emit):
         if args.check:
             return
 
+        camera_commands = queue.Queue()
+        if not args.defer_camera:
+            camera_commands.put((args.camera, 'diagnostic'))
         def read_control():
             # Private stdin EOF also stops the worker if the owner disappears.
             for line in sys.stdin:
                 if line.strip() == 'stop':
                     break
+                if line.strip() == 'pause':
+                    camera_commands.put(None)
+                elif line.startswith('camera '):
+                    fields = line.split()
+                    if len(fields) != 3 or not fields[1].isdigit():
+                        break
+                    value = int(fields[1])
+                    if not 0 <= value <= 20:
+                        break
+                    camera_commands.put((value, fields[2]))
             stop.set()
+            camera_commands.put(None)
         threading.Thread(target=read_control, daemon=True, name='upstream-control').start()
+        if args.defer_camera:
+            emit(kind='status', message='Models ready / Camera closed until Hand tracking opens')
         fixed_image = cv2.imread(args.image) if args.image else None
         if args.image and fixed_image is None:
             raise ValueError('Cannot read diagnostic image')
-        if fixed_image is None:
-            cap = cv2.VideoCapture(args.camera)
-            if not cap.isOpened():
-                raise RuntimeError(f'Cannot open camera {args.camera}')
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        camera_session = None
         sequence, last_ms = 0, -1
         while not stop.is_set():
+            try:
+                request = camera_commands.get(timeout=0.1) if camera_session is None else camera_commands.get_nowait()
+            except queue.Empty:
+                if camera_session is None:
+                    continue
+            else:
+                # Process the latest request, but always release the old capture.
+                while not camera_commands.empty():
+                    request = camera_commands.get_nowait()
+                if cap is not None:
+                    cap.release()
+                    cap = None
+                publisher.submission = None
+                while not publisher.results.empty():
+                    publisher.results.get_nowait()
+                camera_session = None
+                if stop.is_set():
+                    break
+                if request is None:
+                    emit(kind='status', message='Camera stopped / Models retained')
+                    continue
+                camera_index, camera_session = request
+                if fixed_image is None:
+                    cap = cv2.VideoCapture(camera_index)
+                    if not cap.isOpened():
+                        cap.release()
+                        cap = None
+                        emit(kind='status', camera_session=camera_session, camera_closed=True,
+                             message=f'Cannot open camera {camera_index}; select another index and retry')
+                        camera_session = None
+                        continue
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             captured = time.perf_counter()
             ok, bgr = (True, fixed_image.copy()) if fixed_image is not None else cap.read()
             if not ok:
@@ -130,13 +174,15 @@ def run(args, emit):
             bgr = cv2.resize(bgr, (round(bgr.shape[1] * scale), round(bgr.shape[0] * scale)))
             stamp_ms = max(last_ms + 1, int(captured * 1000))
             last_ms = stamp_ms
-            publisher.submission = (stamp_ms, captured, bgr)
+            publisher.submission = (stamp_ms, captured, bgr, camera_session)
             publisher._landmarker.detect_async(mp.Image(image_format=mp.ImageFormat.SRGB,
                                                         data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)), stamp_ms)
             try:
-                captured, bgr, points, confidence, landmarks = publisher.results.get(timeout=1)
+                captured, bgr, points, confidence, landmarks, result_session = publisher.results.get(timeout=1)
             except queue.Empty:
                 emit(kind='status', message='Upstream tracking timeout; target output paused')
+                continue
+            if result_session != camera_session:
                 continue
             targets = None
             message = 'Requested hand not detected; following paused'
@@ -154,7 +200,7 @@ def run(args, emit):
             ok, jpeg = cv2.imencode('.jpg', cv2.flip(bgr, 1), [cv2.IMWRITE_JPEG_QUALITY, 65])
             if not ok:
                 raise RuntimeError('Camera image encoding failed')
-            emit(kind='frame', sequence=sequence, captured_s=captured, side=args.side, unit='deg',
+            emit(kind='frame', sequence=sequence, captured_s=captured, camera_session=camera_session, side=args.side, unit='deg',
                  confidence=confidence, targets=targets, jpeg=base64.b64encode(jpeg).decode('ascii'), message=message)
             sequence += 1
             if args.image and sequence >= args.frames:
@@ -176,6 +222,7 @@ def main():
     parser.add_argument('--camera', type=int, default=0)
     parser.add_argument('--confidence', type=float, default=0.7)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--defer-camera', action='store_true', help='Load models, then wait for a camera command on stdin')
     parser.add_argument('--image', help='Offline integration test image; never drives hardware')
     parser.add_argument('--frames', type=int, default=40)
     args = parser.parse_args()

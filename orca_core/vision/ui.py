@@ -8,15 +8,16 @@ from ..joint_jog import JOINT_LABELS
 from .tracking import load_settings
 from .upstream import create_tracker
 from .legacy_follow import LegacyFollowWorker, build_mappings
+from .collision import readiness as collision_readiness
 
 
 class VisionPage(ttk.Frame):
-    def __init__(self, parent, settings_path, hand_provider, px):
+    def __init__(self, parent, settings_path, hand_provider, px, tracker=None):
         super().__init__(parent)
         self.settings_path = settings_path
         self.hand_provider = hand_provider
         self.px = px
-        self.tracker = create_tracker(load_settings(settings_path), settings_path)
+        self.tracker = tracker if tracker is not None else create_tracker(load_settings(settings_path), settings_path)
         self.follower = None
         self._after = None
         self._closed = False
@@ -30,7 +31,7 @@ class VisionPage(ttk.Frame):
         self.camera_index = tk.StringVar(self, '0')
         self.side = tk.StringVar(self, 'Right hand')
         self.confirmed = tk.BooleanVar(self, False)
-        self.camera_status = tk.StringVar(self, 'Start tracking to open the camera.')
+        self.camera_status = tk.StringVar(self, 'Opening camera...')
         self.follow_status = tk.StringVar(self, 'View only / No motor commands')
         p = px
         controls = ttk.Frame(self, style='Card.TFrame', padding=p(12))
@@ -40,7 +41,7 @@ class VisionPage(ttk.Frame):
         self.camera_input.pack(side='left', padx=(p(6), p(12)))
         self.side_input = ttk.Label(controls, text='RIGHT HAND', style='Card.TLabel')
         self.side_input.pack(side='left', padx=(0, p(12)))
-        self.start_button = ttk.Button(controls, text='Start tracking', command=self.start_camera, style='Primary.TButton')
+        self.start_button = ttk.Button(controls, text='Retry camera', command=self.start_camera, style='Primary.TButton')
         self.start_button.pack(side='left')
         ttk.Button(controls, text='Stop camera', command=self.pause, style='Launch.TButton').pack(side='left', padx=p(8))
         media = ttk.Frame(self)
@@ -89,7 +90,7 @@ class VisionPage(ttk.Frame):
         x, y = self.canvas.winfo_width() / 2, self.canvas.winfo_height() / 2
         self.canvas.create_text(x, y - self.px(14), text='CAMERA VIEW', fill='#dce8f2',
                                 font=(FONT, 16, 'bold'), tags='placeholder')
-        self.canvas.create_text(x, y + self.px(16), text='Start tracking to see your right hand',
+        self.canvas.create_text(x, y + self.px(16), text='Camera opens automatically on this page',
                                 fill='#92a8bf', font=(FONT, 10), tags='placeholder')
 
     def start_camera(self):
@@ -98,6 +99,10 @@ class VisionPage(ttk.Frame):
             self.tracker.start(int(self.camera_index.get()), 'Right')
         except Exception as exc:
             self._camera_error = str(exc)
+
+    def on_show(self):
+        if not self.tracker.running:
+            self.start_camera()
 
     def arm(self):
         self._action_error = None
@@ -128,7 +133,10 @@ class VisionPage(ttk.Frame):
     def pause(self):
         self._camera_error = None
         self.stop_follow()
-        self.tracker.stop()
+        if hasattr(self.tracker, 'suspend'):
+            self.tracker.suspend()
+        else:
+            self.tracker.stop()
         self._image = None
         self._last_sequence = None
         self.canvas.delete('all')
@@ -144,6 +152,7 @@ class VisionPage(ttk.Frame):
     def reload(self):
         try:
             self.release_hand()
+            self.tracker.stop()
             if self.tracker.running:
                 raise ValueError('Camera is still closing; try again shortly')
             self.tracker = create_tracker(load_settings(self.settings_path), self.settings_path)
@@ -152,7 +161,8 @@ class VisionPage(ttk.Frame):
             self.table.delete(*self.table.get_children())
             for joint in self.tracker.settings['joint_mapping']:
                 self.table.insert('', 'end', iid=joint, values=(JOINT_LABELS.get(joint, joint), '—'))
-            self.follow_status.set('Settings reloaded; restart the camera')
+            self.follow_status.set('Settings reloaded / View only')
+            self.start_camera()
         except Exception as exc:
             self.follow_status.set(str(exc))
 
@@ -173,9 +183,11 @@ class VisionPage(ttk.Frame):
             for joint, reason in skipped.items():
                 self._mapping_rows[joint] = f'{hand.config.joint_to_motor_map.get(joint, "--")} / {reason}'
             self._mapping_ready = bool(mappings)
+            collision_readiness(self.settings_path)
             self.mapping_status.set(f'{len(mappings)} joints ready / {len(skipped)} excluded. '
                 'Model angle range maps to marked travel; legacy 35-count margins remain active. Wrist is manual only.')
         except Exception as exc:
+            self._mapping_ready = False
             self.mapping_status.set(str(exc))
 
     def refresh(self):
@@ -217,6 +229,7 @@ class VisionPage(ttk.Frame):
         if self._after:
             self.after_cancel(self._after)
         self.release_hand()
+        self.tracker.stop()
 
     def _backend_label(self):
         if self.tracker.settings.get('source') == 'upstream':

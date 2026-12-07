@@ -1,4 +1,26 @@
 name: robot_project
+# Model / asset inventory (download locally; do not commit model binaries):
+# - Official RMSprop runtime: orca_teleop + orca_core, exact Git revisions in
+#   upstream_teleop.json; dependencies pinned in requirements-upstream.txt.
+#   conda activate robot_project
+#   python scripts/configure_environment.py
+#   python scripts/setup_upstream_teleop.py --prefix .conda-teleop
+#   Sources + right-hand URDF: .cache/upstream/ (ignored).
+#   MediaPipe weights are supplied by the isolated upstream installation.
+# - Collision reference meshes and V1000 STEP/STL + print project:
+#   python scripts/setup_collision_models.py
+#   python scripts/check_collision_models.py
+#   python scripts/audit_v1000_joint_axes.py
+#   Output: .cache/upstream/ and .cache/collision_reference/ (ignored).
+#   Revisions/blob checksums are verified by setup_collision_models.py.
+#   Print SHA256: 171ad400a1ba0e77d8f041ed5ae839aece36db245faa61bb1d9d2773335bb2ea
+# - Optional older local tracker only (not needed for default upstream backend):
+#   python scripts/setup_vision.py
+#   .cache/vision/hand_landmarker.task, Google float16 model version 1.
+#   SHA256: fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1
+# Runtime YAML/JSON calibration, motor poses, direction and mapping parameters
+# stay in Git. Downloaded models do not replace per-hand measurements.
+# See docs/vision.md for activation requirements and offline diagnostics.
 channels:
   - defaults
 variables:

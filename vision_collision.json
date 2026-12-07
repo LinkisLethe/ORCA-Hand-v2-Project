@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "hardware_match_verified": false,
+  "cad_axis_lines_verified": true,
+  "v1000_solid_coverage_verified": true,
+  "geometry_audit": ".cache/collision_reference/joint_axes_report.json",
+  "verified_model_sha256": null,
+  "urdf": ".cache/collision_reference/v1000_collision.urdf",
+  "package_root": ".cache",
+  "clearance_m": 0.001,
+  "motion_horizon_s": 0.35,
+  "feedback_lease_s": 0.15,
+  "measured_speed_bound_counts_s": null,
+  "speed_bound_counts_s": 60.0,
+  "speed_bound_source": "assumed_twice_command_cap_30_not_measured",
+  "parameter_validation": "user_selected_defaults_no_additional_measurement",
+  "joint_samples": {},
+  "note": "User chose to retain 1 mm clearance and 0.35 s horizon without further measurement. Speed bound 60 counts/s is an assumption, twice the command cap 30, not a measured maximum. V1000 STEP joint axis lines match all 16 joints; skin, axial placement, assembly phase and encoder-angle samples are separate checks. Saved endpoints are early safe stops, NOT URDF angle limits. Scope: between fingers only; no palm, object or N-B housing collision checking."
+}

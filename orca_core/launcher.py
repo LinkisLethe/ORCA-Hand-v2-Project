@@ -1,9 +1,10 @@
-"""Desktop home for hardware connections and read-only STS bring-up."""
+"""Desktop home for hardware connections and bounded startup recovery."""
 import argparse
 import json
 import logging
 from pathlib import Path
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -18,9 +19,9 @@ DEFAULT_HAND_CONFIG = Path(__file__).resolve().parents[1] / 'configs' / 'sts3215
 
 
 class ConnectionController:
-    """Own one connection; worker threads never call Tk or enable motion."""
+    """Own one connection and optional bounded recovery; workers never call Tk."""
 
-    def __init__(self, factory=None):
+    def __init__(self, factory=None, recovery_settings=None, ui_timeout=None):
         if factory is None:
             from .hand_factory import load_hand
             factory = load_hand
@@ -30,6 +31,16 @@ class ConnectionController:
         self.message = 'No device connected'
         self._lock = threading.Lock()
         self._disconnect_thread = None
+        self.recovery_settings = Path(recovery_settings) if recovery_settings else None
+        self._recovery_cancel = threading.Event()
+        self._disconnect_requested = False
+        self._connect_thread = None
+        self._ui_timeout = ui_timeout
+        self._heartbeat = time.monotonic()
+        self._captured_pose = None
+
+    def heartbeat(self):
+        self._heartbeat = time.monotonic()
 
     def snapshot(self):
         with self._lock:
@@ -40,7 +51,10 @@ class ConnectionController:
             if self.state not in ('disconnected', 'error'):
                 return False
             self.state, self.message = 'connecting', 'Loading configuration and detecting motors...'
-        threading.Thread(target=self._connect, args=(config_path,), daemon=True).start()
+            self._recovery_cancel.clear()
+            self._disconnect_requested = False
+            self._connect_thread = threading.Thread(target=self._connect, args=(config_path,), daemon=True)
+        self._connect_thread.start()
         return True
 
     def _connect(self, config_path):
@@ -55,10 +69,20 @@ class ConnectionController:
                 raise RuntimeError(message)
             if hand.motor_client.motor_type != 'sts3215':
                 raise ValueError('Select an STS3215 hand configuration for this debug window.')
+            recovery_message = None
+            if self.recovery_settings is not None:
+                with self._lock:
+                    if self.state == 'closed':
+                        return
+                    self.state, self.message = 'recovering', 'Checking positions before enabling controls...'
+                from .connect_recovery import recover_on_connect
+                recovery_message = recover_on_connect(hand, self.recovery_settings, self._recovery_cancel,
+                    self._report_recovery, ui_alive=lambda: self._ui_timeout is None or
+                    time.monotonic() - self._heartbeat <= self._ui_timeout)
             with self._lock:
-                if self.state != 'closed':
+                if self.state != 'closed' and not self._disconnect_requested:
                     self.hand = hand
-                    self.state, self.message = 'connected', f'Connected / {len(hand.motor_client.motor_ids)} motors'
+                    self.state, self.message = 'connected', 'Connected / ' + (recovery_message or f'{len(hand.motor_client.motor_ids)} motors')
                     hand = None
         except Exception as exc:
             with self._lock:
@@ -70,9 +94,80 @@ class ConnectionController:
                     hand.disconnect()
                 except Exception:
                     pass
+            with self._lock:
+                if self._disconnect_requested and self.state != 'closed':
+                    self.state, self.message = 'disconnected', 'Connection released'
+
+    def _report_recovery(self, message):
+        with self._lock:
+            if self.state == 'recovering':
+                self.message = message
+
+    def stop_recovery(self):
+        self._recovery_cancel.set()
+
+    def take_captured_pose(self):
+        with self._lock:
+            result, self._captured_pose = self._captured_pose, None
+            return result
+
+    def read_pose(self):
+        from .motor_poses import capture_positions
+        def read(hand):
+            data = capture_positions(hand, self.recovery_settings)
+            with self._lock:
+                if not self._recovery_cancel.is_set():
+                    self._captured_pose = data
+            return 'Positions read / Review and save the pose'
+        self._begin_pose_task(read, 'Reading current positions...')
+
+    def move_pose(self, pose_id):
+        from .connect_recovery import recover_on_connect
+        self._begin_pose_task(lambda hand: recover_on_connect(
+            hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
+            ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
+            pose_id=pose_id), 'Starting selected pose...')
+
+    def _begin_pose_task(self, task, message):
+        with self._lock:
+            if self.state != 'connected' or self.recovery_settings is None:
+                raise ValueError('Connect the hand and wait for the current movement to finish')
+            hand, self.hand = self.hand, None
+            self._captured_pose = None
+            self._recovery_cancel.clear()
+            self._disconnect_requested = False
+            self.state, self.message = 'recovering', message
+            self._connect_thread = threading.Thread(target=self._run_pose_task, args=(hand, task), daemon=True)
+        self._connect_thread.start()
+
+    def _run_pose_task(self, hand, task):
+        try:
+            message = task(hand)
+            with self._lock:
+                if self.state != 'closed' and not self._disconnect_requested:
+                    self.hand, hand = hand, None
+                    self.state, self.message = 'connected', message
+        except Exception as exc:
+            with self._lock:
+                if self.state != 'closed':
+                    self.state, self.message = 'error', str(exc)
+        finally:
+            if hand is not None:
+                try:
+                    hand.disconnect()
+                except Exception:
+                    logging.getLogger(__name__).exception('Pose task disconnect failed')
+            with self._lock:
+                if self._disconnect_requested and self.state != 'closed':
+                    self.state, self.message = 'disconnected', 'Connection released'
 
     def disconnect(self):
         with self._lock:
+            if self.state == 'recovering':
+                self._disconnect_requested = True
+                self._recovery_cancel.set()
+                self.state, self.message = 'disconnecting', 'Stopping recovery and releasing connection...'
+                return True
             if self.state != 'connected':
                 return False
             hand, self.hand = self.hand, None
@@ -96,13 +191,17 @@ class ConnectionController:
 
     def close(self):
         with self._lock:
+            recovering = self.state == 'recovering' or self._disconnect_requested
             self.state = 'closed'
+            self._recovery_cancel.set()
             hand, self.hand = self.hand, None
             disconnect_thread = self._disconnect_thread
         try:
             if hand is not None:
                 hand.disconnect()
         finally:
+            if recovering and self._connect_thread is not None:
+                self._connect_thread.join()
             # A disconnect already owns the hand outside self.hand. Wait for
             # its torque-disable/serial cleanup before the GUI process exits.
             if disconnect_thread is not None and disconnect_thread is not threading.current_thread():
@@ -119,14 +218,19 @@ def reference_session(settings_path):
 class LauncherWindow:
     BG, INK, MUTED, BLUE = BG, INK, MUTED, ACCENT
 
-    def __init__(self, root, settings_path, controller=None):
+    def __init__(self, root, settings_path, controller=None, *, preload_vision=True, auto_connect=True):
         self.root = root
         self.settings_path = Path(settings_path).resolve()
-        self.controller = controller or ConnectionController()
+        self.controller = controller or ConnectionController(
+            recovery_settings=self.settings_path.parent / 'vision_teleop.json', ui_timeout=.75)
         self.panel = None
         self.vision_page = None
+        self._vision_tracker = None
+        self._vision_preload_after = None
+        self._auto_connect_after = None
         self.joint_page = None
         self.commissioning_page = None
+        self.pose_page = None
         self._closed = False
         self._pending_connection = False
         self._after = None
@@ -161,6 +265,7 @@ class LauncherWindow:
         self._nav(sidebar, 'joints', '02   Joint control', self.show_joints)
         self._nav(sidebar, 'references', '03   Limit references', self.show_references)
         self._nav(sidebar, 'vision', '04   Hand tracking', self.show_vision)
+        self._nav(sidebar, 'poses', '05   Pose settings', self.show_poses)
         sidebar_footer = tk.Frame(sidebar, bg='#122238')
         sidebar_footer.pack(side='bottom', fill='x', padx=p(18), pady=p(24))
         self.sidebar_status_label = tk.Label(
@@ -179,7 +284,7 @@ class LauncherWindow:
         footer.pack(side='bottom', fill='x', pady=(p(16), 0))
         tk.Label(footer, textvariable=self.status, bg=self.BG, fg=self.MUTED,
                  font=('Segoe UI', 10), wraplength=p(760), justify='left').pack(anchor='w')
-        self._label(footer, 'Connecting opens communication only. Use the arrows to move selected fingers.',
+        self._label(footer, 'Connection moves to the default pose. Configure it in Pose settings. Esc stops movement.',
                     color=self.MUTED, size=9).pack(anchor='w', pady=(p(8), 0))
         self.page_host = tk.Frame(workspace, bg=self.BG)
         self.page_host.pack(fill='both', expand=True)
@@ -204,6 +309,8 @@ class LauncherWindow:
         self._label(heading, 'Device connection', size=14, bold=True, bg='white').pack(side='left')
         self.advanced_button = ttk.Button(heading, text='Advanced settings', command=self._toggle_advanced)
         self.advanced_button.pack(side='right')
+        ttk.Button(heading, text='Default & special poses', command=self.show_poses,
+                   style='Launch.TButton').pack(side='right', padx=p(8))
         self.config_summary = tk.StringVar(root, 'Configuration: STS3215 right hand / Automatic port')
         self.config_path.trace_add('write', self._update_config_summary)
         tk.Label(content, textvariable=self.config_summary, bg='white', fg=self.MUTED,
@@ -232,16 +339,47 @@ class LauncherWindow:
         self.observation_button.pack(side='left')
         self.disconnect_button = ttk.Button(actions, text='Disconnect', style='Launch.TButton', command=self.disconnect)
         self.disconnect_button.pack(side='right')
+        self.recovery_stop_button = ttk.Button(content, text='Stop recovery / Release torque',
+                                               style='Danger.TButton', command=self.controller.stop_recovery)
+        self._recovery_escape = root.bind('<Escape>', lambda event: self.controller.stop_recovery(), add='+')
         try:
             self.session = reference_session(self.settings_path)
             self.debug_enabled.set(self.session.enabled)
-            self.summary.set(f'{len(self.session.endpoints)} motors / Recorded limits')
         except Exception as exc:
             self.summary.set('Load failed')
             self.status.set(f'Cannot read debug settings: {exc}')
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.show_home()
         self._poll()
+        if auto_connect:
+            self.status.set('Starting / Connecting to the hand automatically...')
+            self._auto_connect_after = root.after_idle(self._auto_connect)
+        if preload_vision:
+            self._vision_preload_after = root.after(300, self._preload_vision)
+
+    def _auto_connect(self):
+        self._auto_connect_after = None
+        if not self._closed and self.controller.snapshot()[0] == 'disconnected':
+            self.start()
+
+    def _cancel_auto_connect(self):
+        if self._auto_connect_after is not None:
+            self.root.after_cancel(self._auto_connect_after)
+            self._auto_connect_after = None
+
+    def _preload_vision(self):
+        self._vision_preload_after = None
+        if self._closed or self.vision_page is not None:
+            return
+        try:
+            from .vision.tracking import load_settings
+            from .vision.upstream import create_tracker
+            path = self.settings_path.parent / 'vision_teleop.json'
+            self._vision_tracker = create_tracker(load_settings(path), path)
+            if hasattr(self._vision_tracker, 'preload'):
+                self._vision_tracker.preload()
+        except Exception:
+            logging.getLogger(__name__).exception('Vision preload failed; opening the page can retry')
 
     def px(self, value):
         return round(value * self.scale)
@@ -279,7 +417,9 @@ class LauncherWindow:
         self.nav_buttons[key] = button
 
     def _show_page(self, key):
-        if key in ('joints', 'commissioning') and self.panel is not None and not self.panel._closed:
+        if key != self.active_page and self.controller.snapshot()[0] == 'recovering':
+            self.controller.stop_recovery()
+        if key in ('joints', 'commissioning', 'poses') and self.panel is not None and not self.panel._closed:
             self.panel.close()
         if self.active_page == 'commissioning' and key != 'commissioning' and self.commissioning_page:
             self.commissioning_page.release_hand()
@@ -287,6 +427,8 @@ class LauncherWindow:
             self.vision_page.release_hand()
         if self.active_page == 'joints' and key != 'joints' and self.joint_page:
             self.joint_page.release_hand()
+        if self.active_page == 'poses' and key != 'poses' and self.pose_page:
+            self.pose_page.release_hand()
         if self.active_page is not None:
             self.pages[self.active_page].pack_forget()
         self.pages[key].pack(fill='both', expand=True)
@@ -366,16 +508,34 @@ class LauncherWindow:
         except Exception as exc:
             self.status.set(f'Cannot open commissioning: {exc}')
 
+    def show_poses(self):
+        try:
+            if self.pose_page is None:
+                from .motor_poses_ui import MotorPosesPage
+                page = self._new_page('poses', 'Default & special poses',
+                    'Choose your connection pose. Save named target positions for individual motors.')
+                self.pose_page = MotorPosesPage(page, self.settings_path.parent / 'vision_teleop.json',
+                    self.controller, lambda: self.config_path.get().strip() or DEFAULT_HAND_CONFIG, self.px,
+                    lambda: self.active_page == 'poses')
+                self.pose_page.pack(fill='both', expand=True)
+            else:
+                self._show_page('poses')
+                self.pose_page.on_show()
+        except Exception as exc:
+            self.status.set(f'Cannot open pose settings: {exc}')
+
     def show_vision(self):
         try:
             if self.vision_page is None:
                 from .vision.ui import VisionPage
                 page = self._new_page('vision', 'Hand tracking', 'Track your right hand. Follow with marked joints using the existing motor controller and limits.')
                 self.vision_page = VisionPage(page, self.settings_path.parent / 'vision_teleop.json',
-                                              self.controller.snapshot, self.px)
+                                              self.controller.snapshot, self.px, tracker=self._vision_tracker)
+                self._vision_tracker = None
                 self.vision_page.pack(fill='both', expand=True)
             else:
                 self._show_page('vision')
+            self.vision_page.on_show()
         except Exception as exc:
             self.status.set(f'Cannot open tracking: {exc}')
 
@@ -403,6 +563,7 @@ class LauncherWindow:
                 self.debug_enabled.set(self.session.enabled)
 
     def start(self):
+        self._cancel_auto_connect()
         if self.session is None:
             return
         state, _, hand = self.controller.snapshot()
@@ -440,6 +601,13 @@ class LauncherWindow:
             self.status.set(f'Cannot open debug window: {exc}')
 
     def disconnect(self):
+        self._cancel_auto_connect()
+        if self.pose_page:
+            try:
+                self.pose_page.release_hand()
+            except Exception as exc:
+                self.status.set(str(exc))
+                return
         if self.commissioning_page:
             try:
                 self.commissioning_page.release_hand()
@@ -465,24 +633,30 @@ class LauncherWindow:
     def _poll(self):
         if self._closed:
             return
+        self.controller.heartbeat()
         state, message, hand = self.controller.snapshot()
-        names = {'disconnected': 'Disconnected', 'connecting': 'Connecting...', 'connected': 'Connected',
+        names = {'disconnected': 'Disconnected', 'connecting': 'Connecting...', 'recovering': 'Checking / Recovering...', 'connected': 'Connected',
                  'disconnecting': 'Disconnecting...', 'error': 'Connection error', 'closed': 'Closed'}
         self.connection.set(names[state])
-        busy = state in ('connecting', 'disconnecting')
+        busy = state in ('connecting', 'recovering', 'disconnecting')
         editable = state in ('disconnected', 'error')
         self.config_entry.configure(state='normal' if editable else 'disabled')
         self.browse_button.configure(state='normal' if editable else 'disabled')
         self.start_button.configure(state='disabled' if busy or state == 'connected' or self.session is None else 'normal')
+        self.start_button.configure(text='Retry connection' if state == 'error' else 'Connect device  \u2192')
         self.observation_button.configure(state='normal' if state == 'connected' else 'disabled')
-        self.disconnect_button.configure(state='normal' if state == 'connected' else 'disabled')
-        if state in ('connecting', 'disconnecting', 'error'):
+        self.disconnect_button.configure(state='normal' if state in ('connected', 'recovering') else 'disabled')
+        if state == 'recovering':
+            self.recovery_stop_button.pack(anchor='e', pady=(self.px(12), 0))
+        else:
+            self.recovery_stop_button.pack_forget()
+        if state in ('connecting', 'recovering', 'disconnecting', 'error'):
             self.status.set(message)
         self._refresh_limit_status(hand)
-        if self._pending_connection and state not in ('connecting', 'disconnecting'):
+        if self._pending_connection and state not in ('connecting', 'recovering', 'disconnecting'):
             self._pending_connection = False
             if state == 'connected':
-                self.status.set('Connected / Select joints in Joint control and use the arrows. Use Limit calibration to edit endpoints.')
+                self.status.set(message + ' / Open Joint control to move selected joints.')
         if self.panel is not None and not self.panel._closed:
             self.debug_enabled.set(self.panel.session.enabled)
         self.debug_status.set('LIMITS / Checked during motion' if state == 'connected' else 'LIMITS / Saved records only')
@@ -514,7 +688,8 @@ class LauncherWindow:
             rows = motor_records(hand, paths[1])
             ready = sum(limits.ready(row['motor']) for row in rows)
             self.protection.set(f'{ready} / {len(rows)} motors ready')
-            self.summary.set(f'{sum(bool(row["endpoints"]) for row in rows)} motors / Saved limits')
+            recorded = sum(all(side in row['endpoints'] for side in ('lower', 'upper')) for row in rows)
+            self.summary.set(f'{len(rows)} motors configured / {recorded} with saved limits')
             self._limit_status_stamp = stamp
         except Exception as exc:
             self.protection.set('Cannot load limits')
@@ -592,11 +767,19 @@ class LauncherWindow:
         if self._closed:
             return
         self._closed = True
+        self._cancel_auto_connect()
+        if self._vision_preload_after:
+            self.root.after_cancel(self._vision_preload_after)
+        if self._vision_tracker is not None:
+            try:
+                self._vision_tracker.stop()
+            except Exception:
+                logging.getLogger(__name__).exception('Vision preload cleanup failed')
         if self._after:
             self.root.after_cancel(self._after)
         # One failed cleanup must not leave the other workers or the window alive.
         try:
-            for component in (self.commissioning_page, self.joint_page, self.vision_page, self.panel, self.controller):
+            for component in (self.pose_page, self.commissioning_page, self.joint_page, self.vision_page, self.panel, self.controller):
                 if component is not None:
                     try:
                         component.close()

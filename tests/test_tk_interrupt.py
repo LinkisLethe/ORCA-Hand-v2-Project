@@ -20,7 +20,7 @@ def test_ctrl_c_closes_gui_and_runs_cleanup(tmp_path, bootstrap):
         'from orca_core.launcher import LauncherWindow\n'
         'from orca_core.utils.tk_lifecycle import run_window\n'
         'root = tk.Tk()\nroot.withdraw()\n'
-        f'window = LauncherWindow(root, {str(ROOT / "servo_debug.json")!r})\n'
+        f'window = LauncherWindow(root, {str(ROOT / "servo_debug.json")!r}, auto_connect=False, preload_vision=False)\n'
         'window.show_joints()\n'
         'def close():\n'
         '    window.close()\n'

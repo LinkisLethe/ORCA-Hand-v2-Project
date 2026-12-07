@@ -119,7 +119,7 @@ def test_closing_while_connecting_cleans_late_result():
 
 
 @pytest.fixture
-def launcher(settings_path):
+def launcher(settings_path, monkeypatch, request):
     import tkinter as tk
     try:
         root = tk.Tk()
@@ -127,9 +127,35 @@ def launcher(settings_path):
         pytest.skip('Tk display unavailable')
     root.withdraw()
     controller = ConnectionController(Mock(side_effect=AssertionError('No hardware expected')))
-    window = LauncherWindow(root, settings_path, controller)
+    from orca_core.vision.upstream import UpstreamTracker
+    monkeypatch.setattr(UpstreamTracker, 'start', Mock())
+    monkeypatch.setattr(UpstreamTracker, 'preload', Mock())
+    window = LauncherWindow(root, settings_path, controller, preload_vision=False,
+                            auto_connect=getattr(request, 'param', False))
     yield window
     window.close()
+
+
+@pytest.mark.parametrize('launcher', [True], indirect=True)
+def test_startup_connects_once_and_does_not_reconnect_after_disconnect(launcher):
+    launcher.controller.connect = Mock(return_value=True)
+    launcher.root.update_idletasks()
+    launcher.controller.connect.assert_called_once_with('')
+    assert launcher._auto_connect_after is None
+    launcher.disconnect()
+    launcher.show_home()
+    launcher._poll()
+    launcher.root.update_idletasks()
+    launcher.controller.connect.assert_called_once()
+    launcher.controller.factory.assert_not_called()
+
+
+@pytest.mark.parametrize('launcher', [True], indirect=True)
+def test_closing_before_startup_cancels_auto_connection(launcher):
+    launcher.controller.connect = Mock()
+    launcher.close()
+    assert launcher._auto_connect_after is None
+    launcher.controller.connect.assert_not_called()
 
 
 def test_home_starts_ready_for_hardware_without_connecting(launcher):
@@ -224,23 +250,54 @@ def test_nonexistent_config_is_reported_without_connection(launcher):
     launcher.controller.factory.assert_not_called()
 
 
-def test_vision_page_is_embedded_and_does_not_open_camera_or_motor(launcher):
+def test_vision_page_auto_starts_camera_only_on_entry_without_enabling_motors(launcher):
     source = Path(__file__).resolve().parents[1] / 'vision_teleop.json'
     (launcher.settings_path.parent / source.name).write_text(source.read_text(encoding='utf-8'), encoding='utf-8')
     upstream = source.with_name('upstream_teleop.json')
     (launcher.settings_path.parent / upstream.name).write_text(upstream.read_text(encoding='utf-8'), encoding='utf-8')
+    launcher._preload_vision()
+    warm_tracker = launcher._vision_tracker
+    warm_tracker.start.assert_not_called()
+    warm_tracker.preload.assert_called_once()
+    warm_tracker.preload.reset_mock()
     launcher.show_vision()
     assert launcher.active_page == 'vision'
     page = launcher.vision_page
     assert page is not None
+    assert page.tracker is warm_tracker
+    assert launcher._vision_tracker is None
     assert not page.tracker.running
+    page.tracker.start.assert_called_once_with(0, 'Right')
     assert page.follower is None
     assert len(page.table.get_children()) == 16
+    page.pause()
+    page.refresh()
+    page.tracker.start.assert_called_once_with(0, 'Right')
+    page.camera_index.set(1)
     launcher.show_home()
+    page.tracker.preload.assert_not_called()
     launcher.show_vision()
+    assert page.tracker.start.call_count == 2
+    page.tracker.start.assert_called_with(1, 'Right')
     assert launcher.vision_page is page
     launcher.controller.factory.assert_not_called()
     assert not any(child.winfo_class() == 'Toplevel' for child in launcher.root.winfo_children())
+
+
+def test_launcher_preloads_without_starting_camera_and_cleans_up_on_exit(launcher, monkeypatch):
+    from orca_core.vision import upstream
+    source = Path(__file__).resolve().parents[1] / 'vision_teleop.json'
+    (launcher.settings_path.parent / source.name).write_bytes(source.read_bytes())
+    tracker = Mock()
+    monkeypatch.setattr(upstream, 'create_tracker', Mock(return_value=tracker))
+    launcher._preload_vision()
+    tracker.preload.assert_called_once()
+    tracker.start.assert_not_called()
+    tracker.stop.side_effect = RuntimeError('preload cleanup failure')
+    launcher.controller.close = Mock()
+    launcher.close()
+    tracker.stop.assert_called_once()
+    launcher.controller.close.assert_called_once()
 
 
 def test_home_limit_status_updates_without_a_monitoring_switch_or_serial_read(launcher, raw_hand):
@@ -249,6 +306,7 @@ def test_home_limit_status_updates_without_a_monitoring_switch_or_serial_read(la
     raw_hand.motor_client.read_position_velocity_current = Mock(side_effect=AssertionError('No serial monitoring from Tk'))
     launcher._refresh_limit_status(raw_hand)
     assert '16 / 17' in launcher.protection.get()
+    assert launcher.summary.get() == '17 motors configured / 16 with saved limits'
     assert not hasattr(launcher, 'debug_check')
     direction_path(raw_hand).write_text('{}')
     launcher._refresh_limit_status(raw_hand)
@@ -277,7 +335,7 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
 
 
 def test_joint_controls_are_named_and_embedded_without_hardware(launcher):
-    assert set(launcher.nav_buttons) == {'home', 'joints', 'references', 'vision'}
+    assert set(launcher.nav_buttons) == {'home', 'joints', 'references', 'vision', 'poses'}
     launcher.show_joints()
     page = launcher.joint_page
     assert launcher.active_page == 'joints'
@@ -407,6 +465,20 @@ def test_unlabelled_wrist_direction_must_be_entered_again_after_reversing(launch
     page.step(1)
     assert page.mark_direction.get() == ''
     assert page.mark_button['text'] == 'Mark \u2192 limit'
+
+
+def test_pose_settings_opens_all_motors_without_motion_and_leaving_stops(launcher, raw_hand):
+    install_manual_hand(launcher, raw_hand)
+    launcher.show_poses()
+    launcher.root.update()
+    assert launcher.active_page == 'poses'
+    assert len(launcher.pose_page.table.get_children()) == 17
+    assert launcher.pose_page.current_motor == 1
+    assert not launcher.controller._recovery_cancel.is_set()
+    launcher.controller.state = 'recovering'
+    launcher.show_home()
+    assert launcher.controller._recovery_cancel.is_set()
+    launcher.controller.state = 'connected'
 
 
 def install_manual_hand(launcher, raw_hand):

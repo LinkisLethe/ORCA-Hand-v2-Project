@@ -95,6 +95,7 @@ celerybeat-schedule
 .venv
 .venv-sts/
 .conda/
+.conda-teleop/
 /orca_environment.local.json
 env/
 venv/
@@ -125,8 +126,6 @@ dmypy.json
 # macOS
 .DS_Store
 
-.pytest_cache/
-
 # Keep calibration.yaml, commissioning_limits.json, manual_directions.json,
 # and servo_limit_reference_overrides*.json versionable so hand settings are
 # included in project snapshots. Only generated observation/error logs are ignored.
@@ -153,3 +152,21 @@ replay_sequences/
 calibration.yaml.bak-*
 calibration_history.jsonl
 joint_usage.json
+
+# Hand parameters are shared intentionally: do not blanket-ignore JSON/YAML.
+# Keep endpoint/direction calibration, motor_poses.json, vision_angle_samples.json,
+# vision_legacy_mapping.json, vision_collision.json and servo references versionable.
+# .cache contains downloaded/generated models; rebuild using docs/vision.md.
+
+# Large downloadable model binaries and unused legacy CAD assets.
+# Keep text URDF/YAML/JSON configuration versionable.
+/SCS-225/
+*.stl
+*.step
+*.stp
+*.3mf
+*.onnx
+*.pt
+*.pth
+*.task
+*.tflite

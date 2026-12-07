@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "joints": {
+    "index_mcp": [
+      {
+        "token": "ec608601a26b",
+        "joint": "index_mcp",
+        "motor": 3,
+        "position_counts": 240,
+        "calibration": {
+          "motor": 3,
+          "endpoints": {
+            "Outward": 624,
+            "Inward": 2951
+          },
+          "positive_direction": "Outward"
+        },
+        "timestamp_utc": "2026-12-07T14:22:48.139979+00:00",
+        "angle_deg": 0.0,
+        "source": "user_estimate",
+        "accuracy": "approximate"
+      },
+      {
+        "token": "e7449ce3d3db",
+        "joint": "index_mcp",
+        "motor": 3,
+        "position_counts": 68,
+        "calibration": {
+          "motor": 3,
+          "endpoints": {
+            "Outward": 624,
+            "Inward": 2951
+          },
+          "positive_direction": "Outward"
+        },
+        "timestamp_utc": "2026-12-07T14:28:43.726156+00:00",
+        "angle_deg": 20.0,
+        "source": "user_estimate",
+        "accuracy": "approximate"
+      }
+    ],
+    "middle_mcp": [
+      {
+        "token": "a98d48752bd2",
+        "joint": "middle_mcp",
+        "motor": 10,
+        "position_counts": 1972,
+        "calibration": {
+          "motor": 10,
+          "endpoints": {
+            "Inward": 1012,
+            "Outward": 2062
+          },
+          "positive_direction": "Outward"
+        },
+        "timestamp_utc": "2026-12-07T14:29:56.950488+00:00",
+        "angle_deg": 0.0,
+        "source": "user_estimate",
+        "accuracy": "approximate"
+      },
+      {
+        "token": "b7ab6c84247b",
+        "joint": "middle_mcp",
+        "motor": 10,
+        "position_counts": 1915,
+        "calibration": {
+          "motor": 10,
+          "endpoints": {
+            "Inward": 1012,
+            "Outward": 2062
+          },
+          "positive_direction": "Outward"
+        },
+        "timestamp_utc": "2026-12-07T14:31:18.822398+00:00",
+        "angle_deg": -15.0,
+        "source": "user_estimate",
+        "accuracy": "approximate"
+      }
+    ]
+  }
+}

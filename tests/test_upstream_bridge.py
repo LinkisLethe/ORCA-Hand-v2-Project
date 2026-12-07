@@ -109,6 +109,39 @@ def test_right_only_start_rejects_left_without_spawning():
     assert tracker._process is None
 
 
+def test_preload_does_not_request_camera_and_start_reuses_preloaded_process():
+    tracker = UpstreamTracker(load_settings(ROOT / 'vision_teleop.json'), ROOT / 'upstream_teleop.json')
+    process = Mock()
+    def launch(index, side):
+        tracker._process = process
+        tracker._thread = Mock()
+        tracker._thread.is_alive.return_value = True
+    tracker._launch = Mock(side_effect=launch)
+    tracker.preload()
+    tracker.preload()
+    assert not tracker.running
+    process.stdin.write.assert_not_called()
+    tracker.start(1)
+    tracker._launch.assert_called_once_with(0, 'Right')
+    process.stdin.write.assert_called_once_with(f'camera 1 {tracker._camera_session}\n'.encode('ascii'))
+    assert tracker.running
+    with pytest.raises(ValueError, match='running'):
+        tracker.start(1)
+
+    first_session = tracker._camera_session
+    tracker._frame = frame()
+    tracker.suspend()
+    assert tracker.snapshot()[0] is None
+    assert not tracker.running
+    process.stdin.write.assert_called_with(b'pause\n')
+    process.terminate.assert_not_called()
+    tracker.start(2)
+    assert tracker._camera_session != first_session
+    assert tracker.running
+    tracker._launch.assert_called_once()
+    process.stdin.write.assert_called_with(f'camera 2 {tracker._camera_session}\n'.encode('ascii'))
+
+
 def test_official_adapter_selects_right_and_rejects_ambiguous_rights():
     select = runpy.run_path(str(ROOT / 'scripts/upstream_teleop_worker.py'))['select_result']
     left = [SimpleNamespace(category_name='Left', score=0.99)]
@@ -120,6 +153,32 @@ def test_official_adapter_selects_right_and_rejects_ambiguous_rights():
     assert select(result, 'right', 0.7) is None
     result.handedness = [left, left]
     assert select(result, 'right', 0.7) is None
+
+
+def test_resume_ignores_inflight_frames_from_previous_camera_session():
+    tracker = UpstreamTracker(load_settings(ROOT / 'vision_teleop.json'), ROOT / 'upstream_teleop.json')
+    tracker._camera_requested = True
+    tracker._camera_session = 'new-camera'
+    process = Mock()
+    process.poll.return_value = 0
+    received = []
+    packets = iter([
+        dict(kind='frame', camera_session='old-camera'),
+        dict(kind='frame', camera_session='new-camera'),
+        dict(kind='status', camera_session='old-camera', camera_closed=True),
+    ])
+    def read(_):
+        received.append((tracker.snapshot()[0], tracker.running))
+        data = next(packets, None)
+        return json.dumps(data).encode() + b'\n' if data else b''
+    process.stdout.readline.side_effect = read
+    parser = Mock()
+    sample = frame()
+    parser.decode.return_value = (sample, 'frame')
+    tracker._thread = Mock()
+    tracker._thread.is_alive.return_value = True
+    tracker._read(process, parser)
+    assert received == [(None, True), (None, True), (sample, True), (sample, True)]
 
 
 def test_upstream_joint_adjustments_are_applied_before_local_rom_limits(tmp_path):

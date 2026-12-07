@@ -13,6 +13,10 @@ from .commissioning import read_limit_store, recorded_endpoints, limit_store_pat
 
 class LegacyLimits:
     MARGIN = 35
+    # Encoder feedback can rest a few counts beyond a marked endpoint after
+    # torque release. Permit retreat only; the signed distance still blocks
+    # commands farther out, without enlarging the recorded movement interval.
+    ENDPOINT_TOLERANCE = 3
 
     def __init__(self, hand, settings_path):
         self.endpoints, self.directions, self.pending = {}, {}, set()
@@ -57,7 +61,13 @@ class LegacyLimits:
         start, span = arc
         offset = (position - start) % 4096
         if offset > span:
-            raise ValueError('Position is outside confirmed travel; check direction and endpoint records')
+            if 4096 - offset <= LegacyLimits.ENDPOINT_TOLERANCE:
+                offset -= 4096
+            elif offset - span > LegacyLimits.ENDPOINT_TOLERANCE:
+                end = (start + span) % 4096
+                interval = f'{start}..4095 or 0..{end} (across zero)' if end < start else f'{start}..{end}'
+                raise ValueError(f'Position {position} counts is outside confirmed travel: {interval}. '
+                                 'Movement blocked. Open Limit calibration to inspect the position and saved endpoints.')
         return span - offset if direction > 0 else offset
 
 
@@ -245,7 +255,8 @@ class LegacyJogWorker:
             try:
                 with limit_store_path(self.hand).with_name('commissioning_errors.jsonl').open('a', encoding='utf-8') as stream:
                     stream.write(json.dumps(dict(timestamp_utc=datetime.now(timezone.utc).isoformat(),
-                        origin='legacy_controller', selected_motors=self.ids, error=str(exc))) + '\n')
+                        origin='legacy_controller', selected_motors=self.ids, error=str(exc),
+                        positions_counts=dict(self.bus.positions))) + '\n')
             except OSError:
                 logging.exception('Could not save legacy failure')
         finally:

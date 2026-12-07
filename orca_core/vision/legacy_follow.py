@@ -1,4 +1,4 @@
-"""Visual targets translated into the unchanged legacy velocity controller."""
+"""Legacy velocity following, optionally gated by measured inter-finger geometry."""
 from dataclasses import dataclass
 import json
 import math
@@ -10,6 +10,8 @@ from ..legacy_motion import StepController, TORQUE
 from ..manual_limits import direction_path
 from ..utils.timing import monotonic
 from .follow import FollowBridge, FollowWorker
+from .collision import config_path as collision_config_path
+from .collision_guard import CollisionGuard
 
 
 @dataclass(frozen=True)
@@ -103,17 +105,20 @@ class LegacyFollowBridge(FollowBridge):
         self.mappings = {}
         self.skipped = {}
         self.feedback = {}
+        self.collision_guard = None
         self._cancelled = lambda: False
 
     def _check_command(self):
         self.validate_frame(self._frame, monotonic())
         if self._cancelled():
             raise ValueError('Following stopped')
+        if self.collision_guard is not None:
+            self.collision_guard.check_lease()
 
     def _record_stamp(self):
         paths = (limit_store_path(self.hand), direction_path(self.hand),
                  self.settings_path.with_name('servo_limits.json'), self.settings_path,
-                 mapping_path(self.settings_path))
+                 mapping_path(self.settings_path), collision_config_path(self.settings_path))
         return tuple(path.read_bytes() if path.exists() else None for path in paths)
 
     def arm(self, hand, frame, cancelled=lambda: False):
@@ -128,6 +133,9 @@ class LegacyFollowBridge(FollowBridge):
         limits, mappings, skipped = build_mappings(hand, self.settings, self.settings_path)
         if not mappings:
             raise ValueError('No visual joints are ready. Mark both endpoints and their directions first.')
+        self.collision_guard = CollisionGuard.create(self.settings_path, hand, limits)
+        if self.collision_guard is not None:
+            mappings = {j: self.collision_guard.maps[j] for j in mappings}
         bus = bus_for(hand)
         timeouts = (bus.serial.timeout, getattr(bus.serial, 'write_timeout', None))
         self.hand, self.mappings, self.skipped = hand, mappings, skipped
@@ -150,6 +158,15 @@ class LegacyFollowBridge(FollowBridge):
                     position = self.bus.read_position(mapping.motor)
                     limits.distance_to_limit(position, 1, (mapping.start, mapping.span))
                     angles[joint] = mapping.angle(position)
+                if self.collision_guard is not None:
+                    _, full_pose = self.collision_guard.read_pose(self.bus)
+                    result = self.collision_guard.model.check(full_pose, self.collision_guard.clearance)
+                    if not result.safe:
+                        raise ValueError('Collision at starting pose: ' + ' / '.join(result.pair))
+                    # Initialization writes only zero speed. Complete it before
+                    # taking the fresh feedback snapshot used for motor motion.
+                    for joint, controller in self.controllers.items():
+                        controller.prepare([mappings[joint].motor])
             self.validate_frame(frame, monotonic())
             if cancelled():
                 raise ValueError('Following startup cancelled')
@@ -184,6 +201,19 @@ class LegacyFollowBridge(FollowBridge):
                     self.targets[joint] = previous + change
                 self.last_time, self.last_sequence = now, frame.sequence
         with self.hand.motor_client._bus_lock:
+            collision_positions = None
+            collision_speed = None
+            if self.collision_guard is not None:
+                # No motor keeps driving during the full pose read/check batch.
+                for controller in self.controllers.values():
+                    controller.halt()
+                collision_positions, full_pose = self.collision_guard.read_pose(self.bus)
+                collision_speed = self.collision_guard.decide(full_pose, self.targets)
+                if not collision_speed:
+                    self.targets = {j: full_pose[j] for j in self.targets}
+                    for sample in self.feedback.values():
+                        sample['moving'] = False
+                    return
             for joint, controller in self.controllers.items():
                 # Serial reads can block: recheck the frame and cancellation
                 # before each motor, rather than sending an entire stale batch.
@@ -192,7 +222,8 @@ class LegacyFollowBridge(FollowBridge):
                     raise ValueError('Following stopped')
                 mapping = self.mappings[joint]
                 controller.poll()
-                position = (self.bus.positions[mapping.motor] if mapping.motor in controller.active
+                position = (collision_positions[joint] if collision_positions is not None else
+                            self.bus.positions[mapping.motor] if mapping.motor in controller.active
                             else self.bus.read_position(mapping.motor))
                 offset = (position - mapping.start) % 4096
                 controller.limits.distance_to_limit(position, 1, (mapping.start, mapping.span))
@@ -209,8 +240,8 @@ class LegacyFollowBridge(FollowBridge):
                         self.validate_frame(frame, monotonic())
                         if self._cancelled():
                             raise ValueError('Following stopped')
-                        # Unchanged legacy initialization, speed and limit handling.
-                        controller.start([mapping.motor], sign, continuous=True)
+                        # Preserve endpoint handling; guarded mode caps motor speed.
+                        controller.start([mapping.motor], sign, continuous=True, speed=collision_speed)
                 self.feedback[joint] = dict(position_counts=position,
                     target_counts=round(mapping.start + target) % 4096,
                     limit_direction=sign if blocked else None,
@@ -222,6 +253,7 @@ class LegacyFollowBridge(FollowBridge):
         limited = [str(self.mappings[j].motor) for j, sample in self.feedback.items() if sample['limit_direction']]
         return ('Following / Legacy controller / Motors ' + motors
                 + (f' / {len(self.skipped)} joints excluded' if self.skipped else '')
+                + (' / ' + self.collision_guard.message if self.collision_guard is not None else '')
                 + (' / Limit reached: ' + ', '.join(limited) if limited else ''))
 
     def stop(self):

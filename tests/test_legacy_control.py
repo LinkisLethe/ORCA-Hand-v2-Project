@@ -25,6 +25,51 @@ def wait(worker, predicate):
     pytest.fail(str(worker.snapshot()))
 
 
+@pytest.mark.parametrize('position', [3643, 4000, 4095, 0, 500, 1191])
+def test_wrist_cross_zero_interval_accepts_both_sides(position):
+    arc = (3643, (1191 - 3643) % 4096)
+    assert LegacyLimits.distance_to_limit(position, -1, arc) >= 0
+    assert LegacyLimits.distance_to_limit(position, 1, arc) >= 0
+
+
+@pytest.mark.parametrize('position', [1195, 2047, 3639])
+def test_wrist_outside_interval_explains_position_and_blocks_before_writes(position):
+    serial = SerialServo()
+    serial.registers[1][56] = position
+    limits = Mock()
+    limits.MARGIN = 35
+    limits.arc_for.return_value = (3643, (1191 - 3643) % 4096)
+    limits.distance_to_limit = LegacyLimits.distance_to_limit
+    controller = StepController(LegacyBus(serial), limits)
+    for sign in (-1, 1):
+        with pytest.raises(ValueError) as error:
+            controller.start([1], sign)
+        assert f'Position {position} counts' in str(error.value)
+        assert '3643..4095 or 0..1191 (across zero)' in str(error.value)
+        assert not serial.writes
+
+
+@pytest.mark.parametrize('start,span', [(3643, 1644), (1000, 1200), (0, 1500)])
+@pytest.mark.parametrize('overshoot', [1, 3])
+@pytest.mark.parametrize('side', [-1, 1])
+def test_small_endpoint_overshoot_blocks_outward_but_allows_retreat(start, span, overshoot, side):
+    position = (start - overshoot if side < 0 else start + span + overshoot) % 4096
+    serial = SerialServo()
+    serial.registers[1][56] = position
+    limits = Mock()
+    limits.MARGIN = 35
+    limits.arc_for.return_value = (start, span)
+    limits.distance_to_limit = LegacyLimits.distance_to_limit
+    controller = StepController(LegacyBus(serial), limits)
+    controller.start([1], side)
+    assert controller.limited == {1}
+    assert not serial.writes
+    controller.start([1], -side)
+    assert 1 in controller.active
+    assert not controller.limited
+    controller.stop()
+
+
 @pytest.mark.parametrize('sign', [-1, 1])
 def test_limit_feedback_identifies_blocked_motor_and_clears_on_retreat(hand, recorded_settings, sign):
     serial = attach_serial(hand)

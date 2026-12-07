@@ -1,0 +1,842 @@
+{
+  "schema_version": 1,
+  "startup": null,
+  "poses": {
+    "f0eaa9077d3348ea89093e3e8ee5599e": {
+      "name": "Custom center",
+      "motors": {
+        "1": {
+          "position_counts": 562,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "wrist",
+            "endpoints": {
+              "Outward": 3643,
+              "Inward": 1191
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "2": {
+          "position_counts": 1816,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_pip",
+            "endpoints": {
+              "Inward": 750,
+              "Outward": 2883
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "3": {
+          "position_counts": 3836,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_mcp",
+            "endpoints": {
+              "Outward": 624,
+              "Inward": 2951
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "4": {
+          "position_counts": 1057,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_abd",
+            "endpoints": {
+              "Right": 730,
+              "Left": 1384
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "5": {
+          "position_counts": 3396,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_abd",
+            "endpoints": {
+              "Right": 3101,
+              "Left": 3691
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "6": {
+          "position_counts": 1162,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_abd",
+            "endpoints": {
+              "Right": 962,
+              "Left": 1363
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "7": {
+          "position_counts": 3920,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_mcp",
+            "endpoints": {
+              "Outward": 3185,
+              "Inward": 560
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "8": {
+          "position_counts": 1978,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_pip",
+            "endpoints": {
+              "Outward": 2783,
+              "Inward": 1172
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "9": {
+          "position_counts": 2722,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_pip",
+            "endpoints": {
+              "Inward": 2072,
+              "Outward": 3372
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "10": {
+          "position_counts": 1537,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_mcp",
+            "endpoints": {
+              "Inward": 1012,
+              "Outward": 2062
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "11": {
+          "position_counts": 2500,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_pip",
+            "endpoints": {
+              "Outward": 1778,
+              "Inward": 3223
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "12": {
+          "position_counts": 770,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_mcp",
+            "endpoints": {
+              "Inward": 236,
+              "Outward": 1304
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "13": {
+          "position_counts": 1460,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_abd",
+            "endpoints": {
+              "Right": 1654,
+              "Left": 1267
+            },
+            "positive_direction": "Right"
+          }
+        },
+        "14": {
+          "position_counts": 3089,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_abd",
+            "endpoints": {
+              "Outward": 2835,
+              "Inward": 3343
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "15": {
+          "position_counts": 3216,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_mcp",
+            "endpoints": {
+              "Inward": 2539,
+              "Outward": 3894
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "16": {
+          "position_counts": 1743,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_dip",
+            "endpoints": {
+              "Inward": 1013,
+              "Outward": 2473
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "17": {
+          "position_counts": 693,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_cmc",
+            "endpoints": {
+              "Inward": 241,
+              "Outward": 787
+            },
+            "positive_direction": "Outward"
+          }
+        }
+      }
+    },
+    "a997a39e75774f79b9dfe2053843c012": {
+      "name": "scissors",
+      "motors": {
+        "1": {
+          "position_counts": 549,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "wrist",
+            "endpoints": {
+              "Outward": 3643,
+              "Inward": 1191
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "2": {
+          "position_counts": 1949,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_pip",
+            "endpoints": {
+              "Inward": 750,
+              "Outward": 2883
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "3": {
+          "position_counts": 254,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_mcp",
+            "endpoints": {
+              "Outward": 624,
+              "Inward": 2951
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "4": {
+          "position_counts": 1111,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_abd",
+            "endpoints": {
+              "Right": 730,
+              "Left": 1384
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "5": {
+          "position_counts": 3406,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_abd",
+            "endpoints": {
+              "Right": 3101,
+              "Left": 3691
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "6": {
+          "position_counts": 1105,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_abd",
+            "endpoints": {
+              "Right": 962,
+              "Left": 1363
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "7": {
+          "position_counts": 3701,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_mcp",
+            "endpoints": {
+              "Outward": 3185,
+              "Inward": 560
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "8": {
+          "position_counts": 2027,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_pip",
+            "endpoints": {
+              "Outward": 2783,
+              "Inward": 1172
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "9": {
+          "position_counts": 3061,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_pip",
+            "endpoints": {
+              "Inward": 2072,
+              "Outward": 3372
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "10": {
+          "position_counts": 1966,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_mcp",
+            "endpoints": {
+              "Inward": 1012,
+              "Outward": 2062
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "11": {
+          "position_counts": 2320,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_pip",
+            "endpoints": {
+              "Outward": 1778,
+              "Inward": 3223
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "12": {
+          "position_counts": 1193,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_mcp",
+            "endpoints": {
+              "Inward": 236,
+              "Outward": 1304
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "13": {
+          "position_counts": 1619,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_abd",
+            "endpoints": {
+              "Right": 1654,
+              "Left": 1267
+            },
+            "positive_direction": "Right"
+          }
+        },
+        "14": {
+          "position_counts": 2902,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_abd",
+            "endpoints": {
+              "Outward": 2835,
+              "Inward": 3343
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "15": {
+          "position_counts": 3282,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_mcp",
+            "endpoints": {
+              "Inward": 2539,
+              "Outward": 3894
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "16": {
+          "position_counts": 1977,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_dip",
+            "endpoints": {
+              "Inward": 1013,
+              "Outward": 2473
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "17": {
+          "position_counts": 436,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_cmc",
+            "endpoints": {
+              "Inward": 241,
+              "Outward": 787
+            },
+            "positive_direction": "Outward"
+          }
+        }
+      }
+    },
+    "b6066befe1c64b9ba2002c7bbf8ee623": {
+      "name": "paper",
+      "motors": {
+        "1": {
+          "position_counts": 565,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "wrist",
+            "endpoints": {
+              "Outward": 3643,
+              "Inward": 1191
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "2": {
+          "position_counts": 1930,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_pip",
+            "endpoints": {
+              "Inward": 750,
+              "Outward": 2883
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "3": {
+          "position_counts": 115,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_mcp",
+            "endpoints": {
+              "Outward": 624,
+              "Inward": 2951
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "4": {
+          "position_counts": 974,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_abd",
+            "endpoints": {
+              "Right": 730,
+              "Left": 1384
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "5": {
+          "position_counts": 3412,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_abd",
+            "endpoints": {
+              "Right": 3101,
+              "Left": 3691
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "6": {
+          "position_counts": 1214,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_abd",
+            "endpoints": {
+              "Right": 962,
+              "Left": 1363
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "7": {
+          "position_counts": 525,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_mcp",
+            "endpoints": {
+              "Outward": 3185,
+              "Inward": 560
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "8": {
+          "position_counts": 1331,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_pip",
+            "endpoints": {
+              "Outward": 2783,
+              "Inward": 1172
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "9": {
+          "position_counts": 3073,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_pip",
+            "endpoints": {
+              "Inward": 2072,
+              "Outward": 3372
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "10": {
+          "position_counts": 1965,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_mcp",
+            "endpoints": {
+              "Inward": 1012,
+              "Outward": 2062
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "11": {
+          "position_counts": 2986,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_pip",
+            "endpoints": {
+              "Outward": 1778,
+              "Inward": 3223
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "12": {
+          "position_counts": 322,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_mcp",
+            "endpoints": {
+              "Inward": 236,
+              "Outward": 1304
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "13": {
+          "position_counts": 1555,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_abd",
+            "endpoints": {
+              "Right": 1654,
+              "Left": 1267
+            },
+            "positive_direction": "Right"
+          }
+        },
+        "14": {
+          "position_counts": 3230,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_abd",
+            "endpoints": {
+              "Outward": 2835,
+              "Inward": 3343
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "15": {
+          "position_counts": 2626,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_mcp",
+            "endpoints": {
+              "Inward": 2539,
+              "Outward": 3894
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "16": {
+          "position_counts": 1508,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_dip",
+            "endpoints": {
+              "Inward": 1013,
+              "Outward": 2473
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "17": {
+          "position_counts": 564,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_cmc",
+            "endpoints": {
+              "Inward": 241,
+              "Outward": 787
+            },
+            "positive_direction": "Outward"
+          }
+        }
+      }
+    },
+    "adf810512ef24c5b9103205072937750": {
+      "name": "rock",
+      "motors": {
+        "1": {
+          "position_counts": 565,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "wrist",
+            "endpoints": {
+              "Outward": 3643,
+              "Inward": 1191
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "2": {
+          "position_counts": 1598,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_pip",
+            "endpoints": {
+              "Inward": 750,
+              "Outward": 2883
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "3": {
+          "position_counts": 3455,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_mcp",
+            "endpoints": {
+              "Outward": 624,
+              "Inward": 2951
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "4": {
+          "position_counts": 973,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_abd",
+            "endpoints": {
+              "Right": 730,
+              "Left": 1384
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "5": {
+          "position_counts": 3412,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_abd",
+            "endpoints": {
+              "Right": 3101,
+              "Left": 3691
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "6": {
+          "position_counts": 1230,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_abd",
+            "endpoints": {
+              "Right": 962,
+              "Left": 1363
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "7": {
+          "position_counts": 525,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_mcp",
+            "endpoints": {
+              "Outward": 3185,
+              "Inward": 560
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "8": {
+          "position_counts": 1331,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_pip",
+            "endpoints": {
+              "Outward": 2783,
+              "Inward": 1172
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "9": {
+          "position_counts": 2788,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_pip",
+            "endpoints": {
+              "Inward": 2072,
+              "Outward": 3372
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "10": {
+          "position_counts": 1088,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_mcp",
+            "endpoints": {
+              "Inward": 1012,
+              "Outward": 2062
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "11": {
+          "position_counts": 2961,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_pip",
+            "endpoints": {
+              "Outward": 1778,
+              "Inward": 3223
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "12": {
+          "position_counts": 322,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_mcp",
+            "endpoints": {
+              "Inward": 236,
+              "Outward": 1304
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "13": {
+          "position_counts": 1519,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_abd",
+            "endpoints": {
+              "Right": 1654,
+              "Left": 1267
+            },
+            "positive_direction": "Right"
+          }
+        },
+        "14": {
+          "position_counts": 3226,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_abd",
+            "endpoints": {
+              "Outward": 2835,
+              "Inward": 3343
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "15": {
+          "position_counts": 2626,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_mcp",
+            "endpoints": {
+              "Inward": 2539,
+              "Outward": 3894
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "16": {
+          "position_counts": 1508,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_dip",
+            "endpoints": {
+              "Inward": 1013,
+              "Outward": 2473
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "17": {
+          "position_counts": 564,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_cmc",
+            "endpoints": {
+              "Inward": 241,
+              "Outward": 787
+            },
+            "positive_direction": "Outward"
+          }
+        }
+      }
+    }
+  }
+}
