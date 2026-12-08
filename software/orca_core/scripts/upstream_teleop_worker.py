@@ -17,16 +17,25 @@ import time
 from types import SimpleNamespace
 
 
-def select_result(result, side, confidence):
+def select_result(result, side, confidence, single_hand=False):
+    if single_hand and len(result.handedness) != 1:
+        return None
     candidates = [i for i, categories in enumerate(result.handedness)
-                  if categories and categories[0].category_name.lower() == side.lower()
+                  if categories and (single_hand or categories[0].category_name.lower() == side.lower())
                   and categories[0].score >= confidence]
     if len(candidates) != 1:
         return None
     index = candidates[0]
     return SimpleNamespace(handedness=[result.handedness[index]],
+                           gestures=[result.gestures[index]] if getattr(result, 'gestures', None) else [],
                            hand_landmarks=[result.hand_landmarks[index]],
                            hand_world_landmarks=[result.hand_world_landmarks[index]])
+
+
+def gesture_landmarks(result):
+    """Copy the selected raw hand and mirror only its preview coordinates."""
+    return ([[float(p.x), float(p.y), float(p.z)] for p in result.hand_world_landmarks[0]],
+            [[1.0 - float(p.x), float(p.y)] for p in result.hand_landmarks[0]])
 
 
 def run(args, emit):
@@ -64,42 +73,59 @@ def run(args, emit):
             # Detect both hands so a second hand cannot hide the selected side.
             # The official publisher still extracts the selected hand's points.
             self._landmarker.close()
-            model_path = Path(sys.modules[MediaPipePublisher.__module__].__file__).with_name('hand_landmarker.task')
-            options = mp.tasks.vision.HandLandmarkerOptions(
+            self.gesture_enabled = bool(config.get('gesture_model_path'))
+            model_path = ((config_path.parent / config['gesture_model_path']).resolve()
+                          if self.gesture_enabled else
+                          Path(sys.modules[MediaPipePublisher.__module__].__file__).with_name('hand_landmarker.task'))
+            if not model_path.is_file():
+                raise FileNotFoundError(f'Missing gesture model: {model_path}; run scripts/setup_gesture_model.py')
+            options_type = mp.tasks.vision.GestureRecognizerOptions if self.gesture_enabled else mp.tasks.vision.HandLandmarkerOptions
+            task_type = mp.tasks.vision.GestureRecognizer if self.gesture_enabled else mp.tasks.vision.HandLandmarker
+            options = options_type(
                 base_options=mp.tasks.BaseOptions(str(model_path)),
                 running_mode=mp.tasks.vision.RunningMode.LIVE_STREAM, num_hands=2,
-                min_hand_detection_confidence=args.confidence, min_hand_presence_confidence=args.confidence,
-                min_tracking_confidence=args.confidence, result_callback=self._on_result)
-            self._landmarker = mp.tasks.vision.HandLandmarker.create_from_options(options)
+                min_hand_detection_confidence=0.5, min_hand_presence_confidence=0.5,
+                min_tracking_confidence=0.5, result_callback=self._on_result)
+            self._landmarker = task_type.create_from_options(options)
 
         def _on_result(self, result, output_image, timestamp_ms):
             submission = self.submission
             if submission is None or submission[0] != timestamp_ms:
                 return
             points, score, landmarks = None, 0.0, None
-            result = select_result(result, self._handedness, self._confidence)
+            world_landmarks, image_landmarks = None, None
+            gesture, gesture_score = None, 0.0
+            detected = ', '.join(f'{c[0].category_name} {c[0].score:.0%}'
+                                 for c in result.handedness if c) or '无手部骨架'
+            result = select_result(result, self._handedness, self._confidence, single_hand=True)
             if result is not None:
                 category = result.handedness[0][0]
-                if category.category_name.lower() == self._handedness and category.score >= self._confidence:
-                    # Use the official publisher's hand selection / world-point
-                    # extraction; replace only its outgoing transport.
-                    super()._on_result(result, output_image, timestamp_ms)
-                    with self._lock:
-                        points = self._latest_keypoints.copy()
+                if category.score >= self._confidence:
+                    # Same world-point extraction as the official publisher.
+                    # In single-hand mode anatomical label changes must not
+                    # discard a valid back-of-hand skeleton. Never select among
+                    # two hands or replay the previous hand's points.
+                    points = np.array([[p.x, p.y, p.z] for p in result.hand_world_landmarks[0]], dtype=np.float32)
                     score, landmarks = float(category.score), result.hand_landmarks[0]
+                    world_landmarks, image_landmarks = gesture_landmarks(result)
+                    if result.gestures and result.gestures[0]:
+                        top = max(result.gestures[0], key=lambda item: item.score)
+                        gesture, gesture_score = top.category_name, float(top.score)
             if self.results.full():
                 try:
                     self.results.get_nowait()
                 except queue.Empty:
                     pass
-            self.results.put_nowait((submission[1], submission[2], points, score, landmarks, submission[3]))
+            self.results.put_nowait((submission[1], submission[2], points, score, landmarks, submission[3],
+                                    world_landmarks, image_landmarks, gesture, gesture_score, detected))
 
     publisher = PipePublisher()
     cap = None
     stop = threading.Event()
     try:
         emit(kind='status', message='orca_teleop ready / 16-joint URDF / ' + config['backend'],
-             versions=config['versions'], joints=sorted(joints), prefix=sys.prefix)
+             versions=config['versions'], joints=sorted(joints), prefix=sys.prefix,
+             gesture_model='MediaPipe Gesture Recognizer' if publisher.gesture_enabled else None)
         if args.check:
             return
 
@@ -175,17 +201,19 @@ def run(args, emit):
             stamp_ms = max(last_ms + 1, int(captured * 1000))
             last_ms = stamp_ms
             publisher.submission = (stamp_ms, captured, bgr, camera_session)
-            publisher._landmarker.detect_async(mp.Image(image_format=mp.ImageFormat.SRGB,
+            submit = publisher._landmarker.recognize_async if publisher.gesture_enabled else publisher._landmarker.detect_async
+            submit(mp.Image(image_format=mp.ImageFormat.SRGB,
                                                         data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)), stamp_ms)
             try:
-                captured, bgr, points, confidence, landmarks, result_session = publisher.results.get(timeout=1)
+                (captured, bgr, points, confidence, landmarks, result_session,
+                 world_landmarks, image_landmarks, gesture, gesture_score, detected) = publisher.results.get(timeout=1)
             except queue.Empty:
                 emit(kind='status', message='Upstream tracking timeout; target output paused')
                 continue
             if result_session != camera_session:
                 continue
             targets = None
-            message = 'Requested hand not detected; following paused'
+            message = '等待单手骨架（画面只放一只手）：' + detected
             if points is not None:
                 result = retargeter.retarget(TargetPose(points, source='mediapipe'))
                 if result is None:
@@ -195,17 +223,21 @@ def run(args, emit):
                     targets = {joint: float(values[joint]) for joint in joints}
                     if not all(np.isfinite(value) for value in targets.values()):
                         raise ValueError('Upstream retargeter produced non-finite angles')
-                    message = 'Full URDF retargeting / 16 joints'
+                    message = '实时单手跟随 / 16 关节 / 检测：' + detected
                 _draw_hand_landmarks(bgr, landmarks)
             ok, jpeg = cv2.imencode('.jpg', cv2.flip(bgr, 1), [cv2.IMWRITE_JPEG_QUALITY, 65])
             if not ok:
                 raise RuntimeError('Camera image encoding failed')
+            latency_ms = (time.perf_counter() - captured) * 1000
+            message += f' / 处理耗时 {latency_ms:.0f} ms'
             emit(kind='frame', sequence=sequence, captured_s=captured, camera_session=camera_session, side=args.side, unit='deg',
-                 confidence=confidence, targets=targets, jpeg=base64.b64encode(jpeg).decode('ascii'), message=message)
+                 confidence=confidence, targets=targets, jpeg=base64.b64encode(jpeg).decode('ascii'), message=message,
+                 world_landmarks=world_landmarks, image_landmarks=image_landmarks,
+                 gesture=gesture, gesture_score=gesture_score)
             sequence += 1
             if args.image and sequence >= args.frames:
                 return
-            stop.wait(max(0, 0.05 - (time.perf_counter() - captured)))
+            stop.wait(max(0, 1 / 30 - (time.perf_counter() - captured)))
     finally:
         if cap is not None:
             cap.release()

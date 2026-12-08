@@ -1,5 +1,6 @@
 {
   "backend": "rmsprop",
+  "gesture_model_path": ".cache/vision/gesture_recognizer.task",
   "conda_environment": "orca_teleop",
   "joint_adjustments": {},
   "versions": {"orca_core": "0.14.0", "orca_teleop": "0.1.0"},

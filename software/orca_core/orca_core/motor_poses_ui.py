@@ -1,4 +1,5 @@
 """Editor for named motor positions, preserving stored movement speeds."""
+from .utils.ui_language import tr, display_var, DisplayCombobox
 import copy
 from types import SimpleNamespace
 import tkinter as tk
@@ -38,17 +39,17 @@ class MotorPosesPage(ttk.Frame):
         p = px
         row = ttk.Frame(self)
         row.pack(fill='x', pady=(0, p(8)))
-        self.pose_box = ttk.Combobox(row, textvariable=self.pose_choice, state='readonly')
+        self.pose_box = DisplayCombobox(row, textvariable=self.pose_choice, state='readonly')
         self.pose_box.pack(side='left', fill='x', expand=True)
         self.pose_box.bind('<<ComboboxSelected>>', self.load_selected)
-        self.new_button = ttk.Button(row, text='New pose', command=self.new_pose)
+        self.new_button = ttk.Button(row, text=tr('New pose'), command=self.new_pose)
         self.new_button.pack(side='left', padx=p(6))
-        self.capture_button = ttk.Button(row, text='Read current positions', command=self.capture)
+        self.capture_button = ttk.Button(row, text=tr('Read current positions'), command=self.capture)
         self.capture_button.pack(side='left')
-        ttk.Label(self, textvariable=self.startup, style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
+        ttk.Label(self, textvariable=display_var(self.startup), style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
         name_row = ttk.Frame(self)
         name_row.pack(fill='x', pady=(0, p(8)))
-        ttk.Label(name_row, text='Pose name').pack(side='left', padx=(0, p(10)))
+        ttk.Label(name_row, text=tr('Pose name')).pack(side='left', padx=(0, p(10)))
         self.name_entry = ttk.Entry(name_row, textvariable=self.name)
         self.name_entry.pack(fill='x', expand=True)
         self.name_entry.bind('<KeyRelease>', lambda event: self.mark_dirty())
@@ -57,49 +58,49 @@ class MotorPosesPage(ttk.Frame):
         # Keep editing and stop controls visible while the table scrolls.
         dock = ttk.Frame(self, padding=p(8))
         dock.pack(side='bottom', fill='x')
-        ttk.Label(dock, textvariable=self.motor_label).pack(anchor='w', pady=(0, p(6)))
+        ttk.Label(dock, textvariable=display_var(self.motor_label)).pack(anchor='w', pady=(0, p(6)))
         jog = ttk.Frame(dock)
         jog.pack(fill='x', pady=(0, p(6)))
-        self.minus = ttk.Button(jog, text='\u2190 Move', style='Jog.TButton')
-        self.plus = ttk.Button(jog, text='Move \u2192', style='Jog.TButton')
+        self.minus = ttk.Button(jog, text=tr('\u2190 Move'), style='Jog.TButton')
+        self.plus = ttk.Button(jog, text=tr('Move \u2192'), style='Jog.TButton')
         for button, sign in ((self.minus, -1), (self.plus, 1)):
             button.pack(side='left', padx=(0, p(6)))
             button.bind('<ButtonPress-1>', lambda event, s=sign: self.press(s))
             button.bind('<ButtonRelease-1>', lambda event: self.release_arrow())
             button.bind('<Leave>', lambda event: self.release_arrow()
                         if self._held and self._held[1] == 'mouse' else None)
-        ttk.Label(jog, textvariable=self.feedback, wraplength=p(450)).pack(side='left', padx=p(8))
+        ttk.Label(jog, textvariable=display_var(self.feedback), wraplength=p(450)).pack(side='left', padx=p(8))
         editor = ttk.Frame(dock)
         self.editor = editor
         editor.pack(fill='x')
-        ttk.Checkbutton(editor, text='Include motor', variable=self.include, command=self.mark_dirty).pack(side='left')
-        ttk.Label(editor, text='Target (counts)').pack(side='left', padx=(p(12), p(6)))
+        ttk.Checkbutton(editor, text=tr('Include motor'), variable=self.include, command=self.mark_dirty).pack(side='left')
+        ttk.Label(editor, text=tr('Target (counts)')).pack(side='left', padx=(p(12), p(6)))
         entry = ttk.Entry(editor, textvariable=self.position, width=8)
         entry.pack(side='left')
         entry.bind('<KeyRelease>', lambda event: self.mark_dirty())
         entry.bind('<Return>', lambda event: self.apply_motor())
-        ttk.Button(editor, text='Apply motor', command=self.apply_motor).pack(side='left', padx=p(8))
+        ttk.Button(editor, text=tr('Apply motor'), command=self.apply_motor).pack(side='left', padx=p(8))
         actions = ttk.Frame(dock)
         actions.pack(fill='x', pady=p(10))
-        self.save_button = ttk.Button(actions, text='Save pose', command=self.save, style='Primary.TButton')
+        self.save_button = ttk.Button(actions, text=tr('Save pose'), command=self.save, style='Primary.TButton')
         self.save_button.pack(side='left')
-        self.default_button = ttk.Button(actions, text='Use on connection', command=self.make_default)
+        self.default_button = ttk.Button(actions, text=tr('Use on connection'), command=self.make_default)
         self.default_button.pack(side='left', padx=p(8))
-        self.move_button = ttk.Button(actions, text='Move to saved pose', command=self.move)
+        self.move_button = ttk.Button(actions, text=tr('Move to saved pose'), command=self.move)
         self.move_button.pack(side='left')
-        ttk.Button(actions, text='Stop / Release torque', command=self.stop,
+        ttk.Button(actions, text=tr('Stop / Release torque'), command=self.stop,
                    style='Danger.TButton').pack(side='right')
-        self.delete_button = ttk.Button(actions, text='Delete pose', command=self.delete,
+        self.delete_button = ttk.Button(actions, text=tr('Delete pose'), command=self.delete,
                                        style='Danger.TButton')
         self.delete_button.pack(side='right', padx=p(8))
-        ttk.Label(dock, textvariable=self.status, wraplength=p(780)).pack(fill='x')
+        ttk.Label(dock, textvariable=display_var(self.status), wraplength=p(780)).pack(fill='x')
         table_frame = ttk.Frame(self)
         table_frame.pack(fill='both', expand=True)
         self.table = ttk.Treeview(table_frame, columns=('use', 'motor', 'joint', 'target'),
                                  show='headings', selectmode='browse', height=7)
         for key, title, width in (('use', 'Included', 65), ('motor', 'Motor', 55), ('joint', 'Joint', 220),
                                   ('target', 'Target (counts)', 130)):
-            self.table.heading(key, text=title)
+            self.table.heading(key, text=tr(title))
             self.table.column(key, width=p(width), minwidth=p(40), anchor='center')
         self.table.pack(side='left', fill='both', expand=True)
         scroll = ttk.Scrollbar(table_frame, command=self.table.yview)
@@ -210,7 +211,7 @@ class MotorPosesPage(ttk.Frame):
                 self.dirty = True
                 row = list(self.table.item(str(self.current_motor), 'values'))
                 row[0], row[3] = 'Yes', position
-                self.table.item(str(self.current_motor), values=row)
+                self.table.item(str(self.current_motor), values=tr(row))
                 self.feedback.set(f'Position {raw_position} counts / Target {position}'
                                   + (' (limited to saved boundary)' if position != raw_position else '')
                                   + ' / Save pose to keep it')
@@ -288,9 +289,9 @@ class MotorPosesPage(ttk.Frame):
         hand = self.hand()
         for joint, mid in sorted(hand.config.joint_to_motor_map.items(), key=lambda item: item[1]):
             item = self.draft.get(str(mid))
-            self.table.insert('', 'end', iid=str(mid), values=(
+            self.table.insert('', 'end', iid=str(mid), values=tr((
                 'Yes' if item else 'No', mid, JOINT_LABELS.get(joint, joint),
-                item['position_counts'] if item else '--'))
+                item['position_counts'] if item else '--')))
         if self.current_motor is not None:
             self.table.selection_set(str(self.current_motor))
         elif self.table.get_children():
@@ -335,8 +336,8 @@ class MotorPosesPage(ttk.Frame):
                 detail = f'Safe target: {(start + 35) % 4096} to {(start + span - 35) % 4096} along marked travel'
             self.motor_label.set(f'{mid:02d} / {JOINT_LABELS.get(joint, joint)} / {detail}')
             record = next(row for row in motor_records(hand, self.settings_path) if row['motor'] == mid)
-            self.minus.configure(text='\u2190 ' + record['left'])
-            self.plus.configure(text=record['right'] + ' \u2192')
+            self.minus.configure(text=tr('\u2190 ' + record['left']))
+            self.plus.configure(text=tr(record['right'] + ' \u2192'))
             self.minus.configure(style='Jog.TButton')
             self.plus.configure(style='Jog.TButton')
             if event is not None:

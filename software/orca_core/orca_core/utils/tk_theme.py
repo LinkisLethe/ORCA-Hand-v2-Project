@@ -1,4 +1,5 @@
 """Shared visual language for the control desk and its auxiliary windows."""
+import sys
 import tkinter as tk
 from tkinter import ttk
 
@@ -10,7 +11,7 @@ LINE = '#dde5ee'
 ACCENT = '#087f8c'
 LIMIT_BG = '#b93830'
 NAV = '#142237'
-FONT = 'Segoe UI'
+FONT = 'PingFang SC' if sys.platform == 'darwin' else 'Microsoft YaHei UI'
 
 
 def apply_theme(root, px):
@@ -51,7 +52,7 @@ def apply_theme(root, px):
     style.configure('Jog.TButton', font=(FONT, 13, 'bold'), padding=(px(16), px(8)))
     # Movement feedback follows the held arrow, not the mouse hover location.
     style.map('Jog.TButton',
-              background=[('disabled', '#edf1f6'), ('pressed', ACCENT), ('active', SURFACE)],
+              background=[('disabled', '#edf1f6'), ('pressed', '#064651'), ('active', SURFACE)],
               foreground=[('disabled', '#8b98aa'), ('pressed', 'white'), ('active', INK)])
     style.configure('Limit.Jog.TButton', background=LIMIT_BG, foreground='white',
                     bordercolor=LIMIT_BG, focuscolor='white')

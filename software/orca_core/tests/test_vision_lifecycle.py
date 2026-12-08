@@ -79,6 +79,61 @@ def test_gui_lease_expiring_during_arm_never_enables_torque(hand, settings):
         worker.close()
 
 
+@pytest.mark.parametrize('phase', ['arm', 'prepare', 'step'])
+@pytest.mark.parametrize('hardware_fault', [False, True])
+def test_operator_cancel_is_recoverable_but_concurrent_hardware_failure_is_latched(phase, hardware_fault):
+    entered, release = threading.Event(), threading.Event()
+
+    class Bridge:
+        active = False
+        hand = None
+        poll_interval_s = .005
+
+        def checkpoint(self):
+            entered.set()
+            assert release.wait(2)
+            if hardware_fault:
+                raise RuntimeError('motor read failed during stop')
+            self.cancelled()
+
+        def arm(self, hand, frame, cancelled):
+            self.hand, self.cancelled = hand, cancelled
+            if phase == 'arm':
+                self.checkpoint()
+            self.active = True
+
+        def prepare_tracking(self, snapshot, cancelled):
+            if phase == 'prepare':
+                self.checkpoint()
+
+        def step(self, frame):
+            if phase == 'step':
+                self.checkpoint()
+
+        def stop(self):
+            self.active, self.hand = False, None
+
+    worker = FollowWorker(fresh_tracker(), {'command_hz': 20}, bridge=Bridge())
+    try:
+        worker.arm(object())
+        assert entered.wait(1)
+        worker.stop()
+        release.set()
+        wait_until(lambda: not worker.engaged and not worker._stop.is_set())
+        if hardware_fault:
+            assert worker.fault == 'motor read failed during stop'
+            assert worker.control_snapshot() == ('fault', {})
+        else:
+            assert worker.fault is None
+            assert worker.control_snapshot() == ('idle', {})
+            worker.arm(object())
+            wait_until(lambda: worker.bridge.active)
+            assert worker.fault is None
+    finally:
+        release.set()
+        worker.close()
+
+
 def test_arming_remains_engaged_after_request_dequeued(hand, settings):
     entered, release = threading.Event(), threading.Event()
     original = hand.get_joint_position

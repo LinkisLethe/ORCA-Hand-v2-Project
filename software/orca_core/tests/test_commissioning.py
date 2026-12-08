@@ -79,6 +79,15 @@ def recorded_settings(tmp_path, hand):
     root = Path(__file__).resolve().parents[1]
     for name in ('vision_teleop.json', 'servo_debug.json', 'servo_limits.json'):
         (tmp_path / name).write_bytes((root / name).read_bytes())
+    # This fixture has no saved motor poses. Pose-path tests explicitly install
+    # their own operator-selected pair, independent of the workstation config.
+    vision_path = tmp_path / 'vision_teleop.json'
+    vision_config = json.loads(vision_path.read_text(encoding='utf-8'))
+    vision_config.pop('thumb_root_hold', None)
+    vision_config.pop('finger_pose_follow', None)
+    vision_config.pop('thumb_follow_response', None)
+    vision_config.pop('check_motion_direction', None)
+    vision_path.write_text(json.dumps(vision_config), encoding='utf-8')
     # Existing bounded-motion cases use explicit non-wrapping direction records.
     from orca_core.commissioning import recorded_endpoints
     from orca_core.manual_limits import confirm_direction

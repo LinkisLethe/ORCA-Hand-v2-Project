@@ -1,8 +1,52 @@
 # ORCA Core / Right-hand STS3215 control desk
 
+桌面启动入口默认显示中文。选中的关节保持深色，按住鼠标或键盘方向键时，
+对应方向按钮进一步变深；松开恢复，限位提示保持红色。拇指按钮依次为末端屈伸、
+中节屈伸、根部开合、根部屈伸。设置环境变量 `ORCA_LANGUAGE=en` 可切回英文。
+界面翻译保留内部方向标识，不改写已有姿态名称或标定数据。
+
+`configs/sts3215-right/` 已同步这只机械手在 2026-12-08 保存的限位、方向、
+端点记录和四个姿态（Custom center、scissors、paper、rock）。启动姿态保持未选择。
+根目录 `servo_limits.json` 保留原始端点参考；重新标记的端点以
+`commissioning_limits.json` 为准。使用另一只手时需要重新核对实物与标定。
+
 The active desktop targets one right hand: finger motors 2-17 and wrist motor 1.
 All control pages share one serial connection. Connecting checks saved limits and
 moves confirmed joints to a saved pose only when one is selected for connection.
+
+## 摄像头手势识别与学习
+
+“04 手势跟随”的摄像头预览会在检测到的人手周围画框，并在框上方显示手势名称。
+内置 Rock（握拳）、Paper（张手）、Scissors（剪刀）、Point（食指指向）、
+Thumb Up（拇指朝上）和 OK。本地与上游视觉模式均支持；匹配模糊时显示 Unknown，
+连续稳定的结果才显示名称。跟随页的识别标签仅用于画面标注，不会自动执行已存的舵机姿态。
+
+打开“手势学习”页，选择名称或输入新名称，保持右手姿势稳定，点击“学习此手势（3 秒）”。
+采集成功后自动保存；可对同一名称重复采集不同视角，也可删除单个样本。
+采集需要足够的连续有效画面，手部丢失、低置信度或姿势变化过大会取消本次采集。
+样本保存在视觉配置旁的 `vision_gestures.json`，只含骨骼特征，不保存照片。
+无需连接机械手；已有的 scissors、paper、rock 舵机位置不是视觉训练样本，
+如需个性化识别，请在相机前分别做出对应动作并采集。
+
+内置判定使用手指弯曲、伸展和指尖距离；自定义识别比较归一化骨骼特征，
+同时检查最佳匹配与其他名称的差距。遮挡、极端视角及非常相近的手型可能仍显示 Unknown。
+
+## 石头剪刀布小游戏
+
+左侧“06 石头剪刀布”可与灵巧手对战。先连接机械手，在“05 姿态设置”保存
+Rock、Paper、Scissors 三个完整的手指姿态，确认限位及方向仍与保存时一致。
+游戏页会检查三个姿态是否可用；打开页面只开启相机，点击“开始一局”才授权本局出招。
+
+每局开始时灵巧手先随机选择自己的招式，3 秒倒计时剩 1 秒时提前执行保存的姿态。
+倒计时结束后，将右手保持为石头、剪刀或布；相机在接下来的 5 秒内识别稳定手势。
+同时等待机械手完成动作：先到位的关节保留扭矩，整手最多再用 5 秒低速修正，
+连续稳定 0.2 秒后才算动作完成。识别结果和动作都完成后结算比分。
+可随时点击“重新开局”：先停止旧动作，再开始新倒计时；保留已结算比分，旧局不重复计分。
+缺少手部画面时会等待重新入镜。到位偏差导致的失败在确认释放扭矩后保留连接，允许重开。
+相机识别复用“手势学习”中的视觉样本。未识别到有效手势、动作未完成或取消时不计分。
+
+按 Esc、点击停止、离开游戏页或窗口失去焦点都会取消本局；运动复用现有的限位、
+速度、停止及界面心跳检查。游戏不改变已保存的姿态，也不会开启连续视觉跟随。
 
 ## Start
 
@@ -57,15 +101,27 @@ the existing legacy controller. Each motor stops independently at its target;
 initialization finishes for all motors before movement starts.
 Within 35 counts of the target, speeds above 60 drop to 60 counts/s for the final approach.
 Motors already within 3 counts of the
-target stay still. Up to 3 counts of endpoint overrun allows retreat; the existing
-35-count margins remain active. Larger overruns and unconfirmed
-limits/directions are reported and skipped. Recovery never changes calibration files.
+target stay still. Out-of-range feedback allows retreat toward the nearest end
+of the confirmed arc; outward commands stop at the boundary. The existing
+35-count margins remain active. Unconfirmed limits/directions are reported and
+skipped. Recovery never changes calibration files.
 Controls become available after recovery ends. Esc, Stop recovery, changing pages,
 disconnecting, or closing stop recovery; an unresponsive UI also cancels it.
 Open Joint control for manual movement;
 the optional Limit observation button opens read-only feedback separately.
 
 ## Default and special poses
+
+The shared `LegacyLimits` layer clamps valid encoder targets to the confirmed
+travel with its 35-count margin, including arcs crossing encoder zero. Pose
+editing, saved-pose playback, demonstration mappings and visual following use
+these boundaries. Manual steps and holds stop at the boundary and allow inward
+retreat after an overrun. Future desktop control paths should reuse
+`clamp_position` for targets and `position_offset` / `distance_to_limit` for
+feedback instead of adding separate out-of-range rejection rules.
+Demonstration records preserve `observed_position` separately from the bounded
+`position` target; reading and saving never move the motors. Invalid encoder
+data, unconfirmed calibration and collision checks remain separate checks.
 
 Open **05 Pose settings** or **Default & special poses** on Connection.
 

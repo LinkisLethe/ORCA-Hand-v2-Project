@@ -7,6 +7,9 @@ name: robot_project
 #   python scripts/setup_upstream_teleop.py --prefix .conda-teleop
 #   Sources + right-hand URDF: .cache/upstream/ (ignored).
 #   MediaPipe weights are supplied by the isolated upstream installation.
+#   Pretrained gesture names: python scripts/setup_gesture_model.py
+#   .cache/vision/gesture_recognizer.task (Google float16 version 1).
+#   SHA256: 97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482
 # - Collision reference meshes and V1000 STEP/STL + print project:
 #   python scripts/setup_collision_models.py
 #   python scripts/check_collision_models.py

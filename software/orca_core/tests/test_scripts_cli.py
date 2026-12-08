@@ -125,7 +125,7 @@ def test_shared_hand_arguments_are_exposed(rel_path, capsys, monkeypatch):
     assert "--model-name" in help_text
     if "--no-engage-feedback" not in help_text:
         # Omitting it is only allowed when the front-end decides for itself.
-        assert FEEDBACK_PINNED.search((REPO_ROOT / rel_path).read_text()), (
+        assert FEEDBACK_PINNED.search((REPO_ROOT / rel_path).read_text(encoding="utf-8")), (
             f"{rel_path} drops --no-engage-feedback without pinning engage_feedback"
         )
 

@@ -1,5 +1,6 @@
 """Center confirmed joints once on connection through the legacy controller."""
 import time
+from dataclasses import dataclass
 
 from .commissioning import limit_store_path
 from .manual_limits import direction_path
@@ -11,7 +12,7 @@ RECOVERY_SPEED = 180
 
 
 def recovery_target(limits, mid, position):
-    """Return the confirmed travel midpoint for an in-range or nearby position."""
+    """Return the confirmed midpoint; out-of-range feedback retreats inward."""
     if not limits.ready(mid):
         return None
     start, span = limits.arc_for(mid, limits.directions)
@@ -24,20 +25,45 @@ class RecoveryCancelled(Exception):
     pass
 
 
-def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None):
+class PoseTargetNotReached(RuntimeError):
+    """Final pose mismatch; raised only through verified motion cleanup."""
+
+
+@dataclass(frozen=True)
+class PoseMotionResult:
+    success: bool
+    message: str
+
+
+def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None,
+                       *, require_all=False, target_pose=None, source_paths=()):
+    """Execute a bounded pose; strict callers receive a structured outcome.
+
+    ``require_all`` is for game rounds: skipped motors fail preflight, and a
+    cancelled or incompletely reached pose never counts as a successful throw.
+    Existing connection/manual callers retain their string result behavior.
+    """
     limits = LegacyLimits(hand, settings_path)
-    pose_name, custom = resolve_pose(hand, limits, pose_id)
+    def resolve():
+        if target_pose is None:
+            return resolve_pose(hand, limits, pose_id)
+        from .motor_poses import validate_motors
+        name, motors = target_pose
+        return name, validate_motors(hand, limits, motors, check_signature=True)
+    pose_name, custom = resolve()
+    if require_all and (not (pose_id or target_pose) or not custom):
+        raise ValueError('Game movement requires a complete saved pose')
     if custom == {}:
         return 'No startup pose selected / No automatic movement'
     bus = bus_for(hand)
     serial = bus.serial
     timeouts = serial.timeout, getattr(serial, 'write_timeout', None)
     paths = (limit_store_path(hand), direction_path(hand), settings_path,
-             settings_path.with_name('servo_limits.json'), pose_path(hand))
+             settings_path.with_name('servo_limits.json'), pose_path(hand)) + tuple(source_paths)
     def stamp():
         return tuple(p.read_bytes() if p.exists() else None for p in paths)
     original = stamp()
-    pose_name, custom = resolve_pose(hand, limits, pose_id)
+    pose_name, custom = resolve()
     def check():
         if cancelled.is_set() or not ui_alive():
             raise RecoveryCancelled()
@@ -95,6 +121,8 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                         offset = (custom[str(mid)]['position_counts'] - start) % 4096
                         speed = custom[str(mid)]['speed_counts_s']
                     plans.append((mid, (start, span, offset), speed))
+        if require_all and (blocked or len(plans) != len(custom)):
+            raise ValueError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
         if plans:
             hand.motor_client._stop_load_protection()
             report(f'Moving to {pose_name} / Motors move together / Esc to stop')
@@ -103,9 +131,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
             with hand.motor_client._bus_lock:
                 position = bus.read_position(mid)
                 limits.distance_to_limit(position, 1, (start, span))
-                offset = (position - start) % 4096
-                if offset > span and 4096 - offset <= limits.ENDPOINT_TOLERANCE:
-                    offset -= 4096
+                offset = LegacyLimits.position_offset(position, (start, span))
                 if abs(target - offset) <= 3:
                     continue
                 sign = 1 if target > offset else -1
@@ -129,12 +155,13 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                 with hand.motor_client._bus_lock:
                     controller.poll()
                     position = bus.positions[mid]
-                    offset = (position - start) % 4096
-                    if offset > span and 4096 - offset <= limits.ENDPOINT_TOLERANCE:
-                        offset -= 4096
+                    offset = LegacyLimits.position_offset(position, (start, span))
                     if (target - offset) * sign <= 3:
-                        controller.stop()
-                        bus.verify_byte(mid, TORQUE, 0)
+                        if require_all:
+                            controller.halt()  # Hold torque while other fingers finish.
+                        else:
+                            controller.stop()
+                            bus.verify_byte(mid, TORQUE, 0)
                         completed.append(mid)
                         del active[mid]
                         continue
@@ -149,8 +176,49 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                 if now - sample['progress'] > 2 or now - started > 120:
                     raise RuntimeError(f'Motor {mid}: pose movement stalled or timed out')
             cancelled.wait(.005)
+        if require_all:
+            report(f'{pose_name}：等待整手稳定，必要时低速修正…')
+            settle_deadline = time.monotonic() + 5
+            stable_since = None
+            while True:
+                check()
+                errors = []
+                for mid, (start, span, target), _ in plans:
+                    check()
+                    with hand.motor_client._bus_lock:
+                        controller = controllers.get(mid)
+                        if controller is not None:
+                            controller.poll()
+                        position = bus.read_position(mid)
+                        limits.distance_to_limit(position, 1, (start, span))
+                        error = target - LegacyLimits.position_offset(position, (start, span))
+                        if abs(error) <= 8:
+                            if controller is not None:
+                                controller.halt()
+                            continue
+                        errors.append(f'{mid}号：当前{position}，目标{round(start + target) % 4096}，差{abs(error):.0f}计数')
+                        if controller is None:
+                            controller = controllers[mid] = StepController(command_bus, limits)
+                            controller.directions = dict(limits.directions)
+                        sign = 1 if error > 0 else -1
+                        if controller.active and controller.direction != sign:
+                            controller.halt()
+                        if not controller.active:
+                            controller.start([mid], sign, continuous=True, speed=30)
+                now = time.monotonic()
+                if errors:
+                    stable_since = None
+                elif stable_since is None:
+                    stable_since = now
+                elif now - stable_since >= .2:
+                    break
+                if now >= settle_deadline:
+                    detail = '；'.join(errors) or '位置已到达，但尚未连续稳定0.2秒'
+                    raise PoseTargetNotReached('姿态稳定修正超过5秒，未完成：' + detail)
+                cancelled.wait(.02)
     except RecoveryCancelled:
-        return 'Recovery cancelled / Motion stopped'
+        message = 'Recovery cancelled / Motion stopped'
+        return PoseMotionResult(False, message) if require_all else message
     finally:
         with hand.motor_client._bus_lock:
             try:
@@ -174,4 +242,4 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     result = (f'Moved to {pose_name}: ' + ', '.join(map(str, completed))) if completed else f'{pose_name}: No motors moved'
     if blocked:
         result += ' / Skipped motors: ' + '; '.join(blocked)
-    return result
+    return PoseMotionResult(True, result) if require_all else result

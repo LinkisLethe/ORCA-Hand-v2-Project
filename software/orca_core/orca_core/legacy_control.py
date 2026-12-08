@@ -13,9 +13,7 @@ from .commissioning import read_limit_store, recorded_endpoints, limit_store_pat
 
 class LegacyLimits:
     MARGIN = 35
-    # Encoder feedback can rest a few counts beyond a marked endpoint after
-    # torque release. Permit retreat only; the signed distance still blocks
-    # commands farther out, without enlarging the recorded movement interval.
+    # Retained for older callers; feedback overruns now use position_offset.
     ENDPOINT_TOLERANCE = 3
 
     def __init__(self, hand, settings_path):
@@ -57,17 +55,31 @@ class LegacyLimits:
         return start, (endpoints[positive] - start) % 4096
 
     @staticmethod
-    def distance_to_limit(position, direction, arc):
+    def position_offset(position, arc):
+        """Unwrap feedback along the confirmed arc, including either overrun."""
         start, span = arc
+        if type(position) is not int or not 0 <= position < 4096:
+            raise ValueError('Encoder position must be an integer in 0..4095')
+        if not 0 < span < 4096:
+            raise ValueError('Invalid confirmed travel')
         offset = (position - start) % 4096
-        if offset > span:
-            if 4096 - offset <= LegacyLimits.ENDPOINT_TOLERANCE:
-                offset -= 4096
-            elif offset - span > LegacyLimits.ENDPOINT_TOLERANCE:
-                end = (start + span) % 4096
-                interval = f'{start}..4095 or 0..{end} (across zero)' if end < start else f'{start}..{end}'
-                raise ValueError(f'Position {position} counts is outside confirmed travel: {interval}. '
-                                 'Movement blocked. Open Limit calibration to inspect the position and saved endpoints.')
+        if offset > span and 4096 - offset <= offset - span:
+            offset -= 4096
+        return offset
+
+    @staticmethod
+    def clamp_position(position, arc):
+        """Clamp targets to the existing margin, never alter raw feedback."""
+        start, span = arc
+        if span <= 2 * LegacyLimits.MARGIN:
+            raise ValueError('Confirmed travel is too short for margins')
+        offset = LegacyLimits.position_offset(position, arc)
+        return (start + max(LegacyLimits.MARGIN, min(span - LegacyLimits.MARGIN, offset))) % 4096
+
+    @staticmethod
+    def distance_to_limit(position, direction, arc):
+        _, span = arc
+        offset = LegacyLimits.position_offset(position, arc)
         return span - offset if direction > 0 else offset
 
 
@@ -256,7 +268,8 @@ class LegacyJogWorker:
                 with limit_store_path(self.hand).with_name('commissioning_errors.jsonl').open('a', encoding='utf-8') as stream:
                     stream.write(json.dumps(dict(timestamp_utc=datetime.now(timezone.utc).isoformat(),
                         origin='legacy_controller', selected_motors=self.ids, error=str(exc),
-                        positions_counts=dict(self.bus.positions))) + '\n')
+                        positions_counts=dict(self.bus.positions),
+                        motion_fault=self.controller.last_fault)) + '\n')
             except OSError:
                 logging.exception('Could not save legacy failure')
         finally:

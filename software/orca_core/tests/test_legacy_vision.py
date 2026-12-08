@@ -106,6 +106,7 @@ def test_collision_configuration_blocks_arming_before_any_motor_write(hand, reco
 def test_collision_hold_stops_running_motors_before_feedback_check(hand, recorded_settings, monkeypatch):
     from orca_core.vision.collision_guard import CollisionGuard
     bridge, settings, serial = make_bridge(hand, recorded_settings)
+    settings['motor_speed_counts_s'] = 90
     _, maps, _ = build_mappings(hand, settings, recorded_settings)
     guard = Mock()
     guard.maps = maps
@@ -124,6 +125,7 @@ def test_collision_hold_stops_running_motors_before_feedback_check(hand, recorde
         bridge.targets['index_pip'] = 107
         bridge.step(frame(settings))
         assert serial.registers[2][46] != 0
+        assert serial.registers[2][46] & 32767 == 30
         guard.decide.return_value = 0
         bridge.step(frame(settings))
         assert serial.registers[2][46] == 0
@@ -133,17 +135,63 @@ def test_collision_hold_stops_running_motors_before_feedback_check(hand, recorde
         bridge.stop()
 
 
-def test_no_ready_joints_or_outside_arc_send_no_motor_writes(hand, recorded_settings):
+def test_configured_camera_follow_speed_reaches_motor_and_retains_limit_stop(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    settings['motor_speed_counts_s'] = 90
+    try:
+        bridge.arm(hand, frame(settings))
+        assert not serial.writes
+        bridge.targets['index_pip'] = 107
+        bridge.step(frame(settings, {'index_pip': 107}))
+        assert serial.registers[2][46] & 32767 == 90
+        hand.motor_client._pos[2] = 1594 * RAD_PER_COUNT
+        bridge.step(frame(settings, {'index_pip': 107}))
+        assert serial.registers[2][46] == 0
+        assert not bridge.feedback['index_pip']['moving']
+        assert bridge.feedback['index_pip']['target_counts'] == 1594
+    finally:
+        bridge.stop()
+
+
+def test_thumb_and_fingers_use_separate_command_speed_caps(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ('index_pip', 'thumb_mcp'))
+    settings.update(motor_speed_counts_s=180, thumb_motor_speed_counts_s=270)
+    _, maps, _ = build_mappings(hand, settings, recorded_settings)
+    for m in maps.values():
+        hand.motor_client._pos[m.motor] = ((m.start + m.span // 2) % 4096) * RAD_PER_COUNT
+    try:
+        bridge.arm(hand, frame(settings))
+        for j, m in maps.items():
+            bridge.targets[j] = m.high_deg
+        bridge.step(frame(settings))
+        assert serial.registers[2][46] & 32767 == 180
+        assert serial.registers[15][46] & 32767 == 270
+    finally:
+        bridge.stop()
+
+
+@pytest.mark.parametrize('speed', [True, 0, 29, 301, 90.5])
+def test_invalid_follow_speed_is_rejected_before_writes(hand, recorded_settings, speed):
+    bridge, settings, serial = make_bridge(hand, recorded_settings)
+    settings['motor_speed_counts_s'] = speed
+    with pytest.raises(ValueError, match='motor_speed_counts_s'):
+        bridge.arm(hand, frame(settings))
+    assert not serial.writes
+
+
+def test_no_ready_joints_rejected_but_outside_arc_can_arm_without_writes(hand, recorded_settings):
     bridge, settings, serial = make_bridge(hand, recorded_settings, ())
     with pytest.raises(ValueError, match='No visual joints'):
         bridge.arm(hand, frame(settings))
     assert not serial.writes
     select_only(hand, recorded_settings, ('index_pip',))
     hand.motor_client._pos[2] = 4000 * RAD_PER_COUNT
-    with pytest.raises(ValueError, match='outside confirmed travel'):
+    try:
         bridge.arm(hand, frame(settings))
-    assert not serial.writes
-    assert bridge.hand is None
+        assert not serial.writes
+        assert bridge.hand is hand
+    finally:
+        bridge.stop()
 
 
 def test_limit_blocks_outward_command_while_other_motor_moves_and_allows_retreat(hand, recorded_settings):
@@ -199,6 +247,12 @@ def test_cross_zero_tracking_uses_confirmed_arc_not_shortest_encoder_delta(hand,
         assert serial.registers[9][46] == 0
         bridge.targets['middle_pip'] = 107
         bridge.step(frame(settings, {'middle_pip': 107}))
+        assert bridge.feedback['middle_pip']['reversal_wait']
+        assert serial.registers[9][46] == 0
+        deadline = monotonic() + 1
+        while monotonic() < deadline and not serial.registers[9][46]:
+            time.sleep(.005)
+            bridge.step(frame(settings, {'middle_pip': 107}))
         assert serial.registers[9][46] & 32768
     finally:
         bridge.stop()
@@ -216,7 +270,7 @@ def test_upstream_packet_is_smoothed_into_saved_encoder_interval(hand, recorded_
         previous = bridge.targets['index_pip']
         bridge.last_time -= .05
         bridge.step(frame(settings, {'index_pip': 107}, 2))
-        assert previous < bridge.targets['index_pip'] <= previous + 1.5
+        assert previous < bridge.targets['index_pip'] <= previous + settings['max_joint_speed_deg_s'] / settings['command_hz']
         assert 1594 <= bridge.feedback['index_pip']['target_counts'] <= 3061
     finally:
         bridge.stop()
@@ -240,7 +294,7 @@ def test_delayed_initialization_cannot_send_nonzero_speed_after_visual_lease_exp
                 else:
                     bridge._frame = replace(bridge._frame, timestamp=monotonic() - 1)
         bridge.bus.write_byte = interrupted_write
-        with pytest.raises(ValueError, match='stopped|stale'):
+        with pytest.raises(ValueError, match='stopped|过期'):
             bridge.step(frame(settings, {'index_pip': 107}))
         assert not any(address == 46 and value for _, address, value in serial.writes)
     finally:
@@ -274,9 +328,58 @@ def test_worker_releases_torque_on_loss_or_cancel_and_never_auto_restarts(hand, 
             worker.stop()
         wait(lambda: not worker.engaged)
         assert serial.registers[2][46] == serial.registers[2][40] == 0
+        phase, feedback = worker.control_snapshot()
+        assert phase != 'running' and feedback == {}
         count = len(serial.writes)
         worker.heartbeat()
         time.sleep(.08)
         assert len(serial.writes) == count
+        if failure in ('settings', 'ui'):
+            assert worker.fault  # the UI coordinator must not auto-retry this
+        elif failure == 'stale':
+            assert worker.fault is None  # fresh visual input can resume
+            snapshot.side_effect = lambda: (frame(settings, {'index_pip': 107},
+                                                  int(monotonic() * 1000)), 'live')
+            worker.arm(hand)
+            wait(lambda: bool(serial.registers[2][46]))
+            assert worker.engaged
+    finally:
+        worker.close()
+
+
+@pytest.mark.parametrize('guarded', [False, True])
+def test_full_hand_startup_finishes_zero_speed_setup_before_live_commands(hand, recorded_settings, monkeypatch, guarded):
+    joints = ('index_mcp', 'index_pip', 'middle_mcp', 'middle_pip',
+              'ring_mcp', 'ring_pip', 'pinky_mcp', 'pinky_pip')
+    _, settings, serial = make_bridge(hand, recorded_settings, joints)
+    if guarded:
+        from orca_core.vision.collision_guard import CollisionGuard
+        _, maps, _ = build_mappings(hand, settings, recorded_settings)
+        guard = Mock()
+        guard.maps = maps
+        guard.model.check.return_value = SimpleNamespace(safe=True)
+        guard.message = 'Guard ready'
+        guard.decide.return_value = 30
+        def read_pose(bus):
+            positions = {j: bus.read_position(m.motor) for j, m in maps.items()}
+            return positions, {j: m.angle(positions[j]) for j, m in maps.items()}
+        guard.read_pose.side_effect = read_pose
+        monkeypatch.setattr(CollisionGuard, 'create', Mock(return_value=guard))
+    tracker = SimpleNamespace(snapshot=lambda: (
+        frame(settings, dict.fromkeys(joints, 85), int(monotonic() * 1000)), 'live'))
+    worker = LegacyFollowWorker(tracker, settings, recorded_settings, ui_timeout_s=None)
+    try:
+        worker.arm(hand)
+        deadline = monotonic() + 4
+        while monotonic() < deadline:
+            if all(serial.registers[hand.config.joint_to_motor_map[j]][46] for j in joints):
+                break
+            time.sleep(.01)
+        assert worker.bridge.active, worker.snapshot()
+        assert all(serial.registers[hand.config.joint_to_motor_map[j]][46] for j in joints), worker.snapshot()
+        first_speed = next(i for i, (_, address, value) in enumerate(serial.writes) if address == 46 and value)
+        prepared_before_motion = {mid for mid, address, value in serial.writes[:first_speed]
+                                  if address == 40 and value == 1}
+        assert prepared_before_motion == {hand.config.joint_to_motor_map[j] for j in joints}
     finally:
         worker.close()

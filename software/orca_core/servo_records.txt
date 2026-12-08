@@ -1,72 +1,79 @@
-电机实测限位清单
-记录日期：2026-12-06 至 2026-12-07（+08:00）
-共 16 个电机（ID 2–17），32 个方向极限点。ID 1 在本文件中无记录。
-
-一、字段和方向说明
-note 表示：该电机驱动的关节、旋转方向，以及当前位置已经是该方向的极限。
-“向/往”统一写为“向”；关节描述沿用原文，未标注节段的关节不推定为某一具体节段。
-向内/向外/向左/向右均沿用记录时的观察视角；本记录未定义左右手或观察坐标系。
-下表按 position_counts 数值排序；数值低端/高端并不统一对应向内/向外。
-角度为原记录的电机单圈角度，不是关节角度；原数据符合 counts × 360 / 4096（保留三位小数）。
-
-二、按电机 ID 汇总（角度单位：度；位置及端点差单位：counts）
-ID | 关节（原文） | 数值低端 | 低端方向 | 低端角度 | 数值高端 | 高端方向 | 高端角度 | 端点数值差
----|---|---|---|---|---|---|---|---
-2 | 食指指尖 | 1559 | 向内 | 137.021 | 3096 | 向外 | 272.109 | 1537
-3 | 食指 | 615 | 向外 | 54.053 | 3066 | 向内 | 269.473 | 2451
-4 | 食指 | 1278 | 向左 | 112.324 | 1632 | 向右 | 143.438 | 354
-5 | 中指 | 3252 | 向右 | 285.820 | 3729 | 向左 | 327.744 | 477
-6 | 无名指 | 633 | 向右 | 55.635 | 1507 | 向左 | 132.451 | 874
-7 | 无名指 | 817 | 向内 | 71.807 | 3293 | 向外 | 289.424 | 2476
-8 | 无名指指尖 | 1147 | 向内 | 100.811 | 3283 | 向外 | 288.545 | 2136
-9 | 中指指尖 | 51 | 向外 | 4.482 | 2358 | 向内 | 207.246 | 2307
-10 | 中指 | 658 | 向内 | 57.832 | 2276 | 向外 | 200.039 | 1618
-11 | 小拇指指尖 | 1394 | 向外 | 122.520 | 3070 | 向内 | 269.824 | 1676
-12 | 小拇指 | 156 | 向内 | 13.711 | 1533 | 向外 | 134.736 | 1377
-13 | 小拇指 | 1247 | 向左 | 109.600 | 1893 | 向右 | 166.377 | 646
-14 | 大拇指内节 | 2897 | 向右 | 254.619 | 3485 | 向左 | 306.299 | 588
-15 | 大拇指中节 | 2784 | 向内 | 244.688 | 3618 | 向外 | 317.988 | 834
-16 | 大拇指指尖 | 878 | 向内 | 77.168 | 2560 | 向外 | 225.000 | 1682
-17 | 大拇指 | 384 | 向内 | 33.750 | 844 | 向外 | 74.180 | 460
-
-三、后续代码限位处理约定
-1. 使用电机 ID 查找端点，并优先使用整数 counts，避免从已舍入的角度反算限位。
-2. 这些数值是实测极限，尚未设置软限位余量。余量应按电机分别确定，不在本清单中猜测。
-3. 只有确认有效行程不跨单圈零点、控制值与记录使用同一零点及计数坐标后，才能以低端/高端作为连续区间：soft_min = observed_min_counts + margin_low；soft_max = observed_max_counts - margin_high。
-4. 两个端点本身不能证明行程是否跨零；端点数值差仅是相减结果，不代表已确认的实际行程。若跨零，须先转换为连续计数坐标再做限位，不能直接按本表 min/max 裁剪。
-5. 控制命令若使用弧度、关节角度或校准偏移，应先完成坐标转换；重新安装、改零点或校准后需复核端点。
-6. 配套 servo_limits.json 保存结构化端点及原始记录索引；observed_min/max 仅表示实测端点的数值排序，未接入控制程序。
-
-四、原始记录（保留时间、record ID、原始 note，供追溯）
-2026-12-06T21:16:49.031+08:00 | record=c3abeb34d5894ad9b66fbdcae1183a01 | ID=10 | position_counts=658 | single_turn_angle_deg=57.832 | note=中指向内
-2026-12-06T21:19:45.397+08:00 | record=812b1431763f4f2e853961b777e1acd2 | ID=11 | position_counts=1394 | single_turn_angle_deg=122.520 | note=小拇指指尖向外
-2026-12-06T21:21:34.173+08:00 | record=28141af7da564f5bbbef2066dcda31df | ID=12 | position_counts=156 | single_turn_angle_deg=13.711 | note=小拇指向内
-2026-12-06T21:22:34.384+08:00 | record=6426d03bd156489aa85fd3bb38ab8702 | ID=13 | position_counts=1247 | single_turn_angle_deg=109.600 | note=小拇指向左
-2026-12-06T21:27:12.204+08:00 | record=a07127aa806641a5a8a0036ffa09140a | ID=17 | position_counts=384 | single_turn_angle_deg=33.750 | note=大拇指往内
-2026-12-06T21:28:38.686+08:00 | record=42544a10e70b4bbb8b2119d51267c0a8 | ID=16 | position_counts=878 | single_turn_angle_deg=77.168 | note=大拇指指尖向内
-2026-12-06T21:29:38.755+08:00 | record=e55589985fb24320b38b577372b0e52c | ID=15 | position_counts=2784 | single_turn_angle_deg=244.688 | note=大拇指中节向内
-2026-12-06T21:44:42.272+08:00 | record=8c68193b9d114734b1708734b2d78acf | ID=10 | position_counts=2276 | single_turn_angle_deg=200.039 | note=中指向外
-2026-12-06T22:12:34.236+08:00 | record=76b3d96e5c7b42679f9100b1f15f1652 | ID=11 | position_counts=3070 | single_turn_angle_deg=269.824 | note=小拇指指尖向内
-2026-12-06T22:26:29.961+08:00 | record=e1dd2534e49e43aca42ed1936c521b66 | ID=14 | position_counts=3485 | single_turn_angle_deg=306.299 | note=大拇指内节向左
-2026-12-06T22:27:03.135+08:00 | record=07a80fe5936a4b978a7659320931f657 | ID=14 | position_counts=2897 | single_turn_angle_deg=254.619 | note=大拇指内节向右
-2026-12-06T22:29:33.271+08:00 | record=ceb245bcf2564b0ca5a66a5535855730 | ID=12 | position_counts=1533 | single_turn_angle_deg=134.736 | note=小拇指向外
-2026-12-06T22:31:08.519+08:00 | record=fb83ac11f61b469db5079e6438e0e96f | ID=13 | position_counts=1893 | single_turn_angle_deg=166.377 | note=小拇指向右
-2026-12-06T22:34:24.609+08:00 | record=c6103158e3e84b409238f2e80ce8138c | ID=16 | position_counts=2560 | single_turn_angle_deg=225.000 | note=大拇指指尖向外
-2026-12-06T22:35:18.521+08:00 | record=187bac878d754f6287d3b024ca1530da | ID=17 | position_counts=844 | single_turn_angle_deg=74.180 | note=大拇指往外
-2026-12-06T22:44:06.964+08:00 | record=3f667ec354024e4aa521d8a919eeaff2 | ID=15 | position_counts=3618 | single_turn_angle_deg=317.988 | note=大拇指中节向外
-2026-12-06T22:51:37.160+08:00 | record=bd939db0f833470db6656e8f6e2d96c9 | ID=2 | position_counts=1559 | single_turn_angle_deg=137.021 | note=食指指尖向内
-2026-12-06T22:56:16.434+08:00 | record=1bf3ce47bd7943fa9c08ba305e0cc419 | ID=3 | position_counts=3066 | single_turn_angle_deg=269.473 | note=食指向内
-2026-12-06T23:03:59.149+08:00 | record=b5caa7850f7648f6a7922ea18b29b009 | ID=4 | position_counts=1632 | single_turn_angle_deg=143.438 | note=食指往右
-2026-12-06T23:07:31.885+08:00 | record=6be732f0a1094d90b2f44f9d58e48c6f | ID=5 | position_counts=3252 | single_turn_angle_deg=285.820 | note=中指往右
-2026-12-06T23:17:58.749+08:00 | record=3d5d03b096e3452c8b050d372b03de46 | ID=9 | position_counts=2358 | single_turn_angle_deg=207.246 | note=中指指尖向内
-2026-12-06T23:22:29.827+08:00 | record=765b51446aee4f209bfc3ed5c25c92b6 | ID=8 | position_counts=1147 | single_turn_angle_deg=100.811 | note=无名指指尖向内
-2026-12-06T23:27:57.772+08:00 | record=d15409ec8b19491f80668319963eac63 | ID=7 | position_counts=3293 | single_turn_angle_deg=289.424 | note=无名指向外
-2026-12-06T23:29:43.184+08:00 | record=8804342bc045437bae626a9ae548a3ec | ID=6 | position_counts=633 | single_turn_angle_deg=55.635 | note=无名指向右
-2026-12-06T23:52:11.145+08:00 | record=d6f2e8c11149440eb2ffeb918bc74b84 | ID=2 | position_counts=3096 | single_turn_angle_deg=272.109 | note=食指指尖向外
-2026-12-07T00:05:30.175+08:00 | record=9898d95953ce4a4f930091de6441c718 | ID=3 | position_counts=615 | single_turn_angle_deg=54.053 | note=食指向外
-2026-12-07T00:08:38.340+08:00 | record=3338b1b61f904b958ae7e37313adea56 | ID=4 | position_counts=1278 | single_turn_angle_deg=112.324 | note=食指往左
-2026-12-07T00:28:11.179+08:00 | record=9837e16395eb4f1d9c7f97b4b56d32f9 | ID=5 | position_counts=3729 | single_turn_angle_deg=327.744 | note=中指往左
-2026-12-07T00:29:36.749+08:00 | record=f5c46fe19ffa4e68b177dc99fd4c590e | ID=9 | position_counts=51 | single_turn_angle_deg=4.482 | note=中指指尖向外
-2026-12-07T00:31:04.187+08:00 | record=d7c6f32c04db463690568ae26f87881d | ID=8 | position_counts=3283 | single_turn_angle_deg=288.545 | note=无名指指尖向外
-2026-12-07T00:32:39.671+08:00 | record=19564c0d448a4fecaeee2806d6b2e93b | ID=7 | position_counts=817 | single_turn_angle_deg=71.807 | note=无名指向内
-2026-12-07T00:33:28.249+08:00 | record=3b5ba6c2de5342849b7668f352ff970e | ID=6 | position_counts=1507 | single_turn_angle_deg=132.451 | note=无名指向左
+2026-12-07T11:42:54.428118+00:00 | ID=1 | position_counts=3612 | single_turn_angle_deg=317.461 | joint=Wrist · Wrist rotation | note=Outward
+2026-12-07T11:43:18.551751+00:00 | ID=1 | position_counts=1233 | single_turn_angle_deg=108.369 | joint=Wrist · Wrist rotation | note=Inward
+2026-12-07T11:49:25.178917+00:00 | ID=2 | position_counts=1566 | single_turn_angle_deg=137.637 | joint=Index · Tip flexion | note=Inward
+2026-12-07T11:50:26.365106+00:00 | ID=2 | position_counts=3447 | single_turn_angle_deg=302.959 | joint=Index · Tip flexion | note=Outward
+2026-12-07T11:50:31.283172+00:00 | ID=2 | position_counts=3447 | single_turn_angle_deg=302.959 | joint=Index · Tip flexion | note=Outward
+2026-12-07T11:51:41.985561+00:00 | ID=2 | position_counts=3517 | single_turn_angle_deg=309.111 | joint=Index · Tip flexion | note=Outward
+2026-12-07T11:55:53.848165+00:00 | ID=2 | position_counts=1015 | single_turn_angle_deg=89.209 | joint=Index · Tip flexion | note=Inward
+2026-12-07T11:56:48.647422+00:00 | ID=2 | position_counts=1038 | single_turn_angle_deg=91.230 | joint=Index · Tip flexion | note=Inward
+2026-12-07T11:57:28.964622+00:00 | ID=2 | position_counts=3564 | single_turn_angle_deg=313.242 | joint=Index · Tip flexion | note=Outward
+2026-12-07T12:03:44.512916+00:00 | ID=2 | position_counts=750 | single_turn_angle_deg=65.918 | joint=Index · Tip flexion | note=Inward
+2026-12-07T12:10:52.480811+00:00 | ID=2 | position_counts=2883 | single_turn_angle_deg=253.389 | joint=Index · Tip flexion | note=Outward
+2026-12-07T12:14:34.654049+00:00 | ID=3 | position_counts=624 | single_turn_angle_deg=54.844 | joint=Index · Base flexion | note=Outward
+2026-12-07T12:15:56.579145+00:00 | ID=3 | position_counts=2951 | single_turn_angle_deg=259.365 | joint=Index · Base flexion | note=Inward
+2026-12-07T12:18:06.873281+00:00 | ID=4 | position_counts=730 | single_turn_angle_deg=64.160 | joint=Index · Side spread | note=Right
+2026-12-07T12:18:29.608347+00:00 | ID=4 | position_counts=1384 | single_turn_angle_deg=121.641 | joint=Index · Side spread | note=Left
+2026-12-07T12:20:15.646654+00:00 | ID=5 | position_counts=3101 | single_turn_angle_deg=272.549 | joint=Middle · Side spread | note=Right
+2026-12-07T12:20:52.654763+00:00 | ID=5 | position_counts=3691 | single_turn_angle_deg=324.404 | joint=Middle · Side spread | note=Left
+2026-12-07T12:22:29.489277+00:00 | ID=6 | position_counts=962 | single_turn_angle_deg=84.551 | joint=Ring · Side spread | note=Right
+2026-12-07T12:22:48.638766+00:00 | ID=6 | position_counts=1363 | single_turn_angle_deg=119.795 | joint=Ring · Side spread | note=Left
+2026-12-07T12:24:01.340749+00:00 | ID=7 | position_counts=3185 | single_turn_angle_deg=279.932 | joint=Ring · Base flexion | note=Outward
+2026-12-07T12:51:07.774597+00:00 | ID=7 | position_counts=560 | single_turn_angle_deg=49.219 | joint=Ring · Base flexion | note=Inward
+2026-12-07T12:51:27.812959+00:00 | ID=8 | position_counts=1199 | single_turn_angle_deg=105.381 | joint=Ring · Tip flexion | note=Inward
+2026-12-07T12:51:46.758059+00:00 | ID=8 | position_counts=2684 | single_turn_angle_deg=235.898 | joint=Ring · Tip flexion | note=Outward
+2026-12-07T12:52:03.813379+00:00 | ID=8 | position_counts=2783 | single_turn_angle_deg=244.600 | joint=Ring · Tip flexion | note=Outward
+2026-12-07T12:52:36.328238+00:00 | ID=8 | position_counts=1172 | single_turn_angle_deg=103.008 | joint=Ring · Tip flexion | note=Inward
+2026-12-07T12:52:48.376752+00:00 | ID=9 | position_counts=2072 | single_turn_angle_deg=182.109 | joint=Middle · Tip flexion | note=Inward
+2026-12-07T12:53:12.672785+00:00 | ID=9 | position_counts=3372 | single_turn_angle_deg=296.367 | joint=Middle · Tip flexion | note=Outward
+2026-12-07T12:54:47.446040+00:00 | ID=10 | position_counts=1012 | single_turn_angle_deg=88.945 | joint=Middle · Base flexion | note=Inward
+2026-12-07T12:55:16.849943+00:00 | ID=10 | position_counts=2062 | single_turn_angle_deg=181.230 | joint=Middle · Base flexion | note=Outward
+2026-12-07T12:55:38.343646+00:00 | ID=11 | position_counts=1778 | single_turn_angle_deg=156.270 | joint=Little · Tip flexion | note=Outward
+2026-12-07T12:55:56.445608+00:00 | ID=11 | position_counts=3223 | single_turn_angle_deg=283.271 | joint=Little · Tip flexion | note=Inward
+2026-12-07T12:56:32.966971+00:00 | ID=12 | position_counts=236 | single_turn_angle_deg=20.742 | joint=Little · Base flexion | note=Inward
+2026-12-07T12:56:50.767524+00:00 | ID=12 | position_counts=1304 | single_turn_angle_deg=114.609 | joint=Little · Base flexion | note=Outward
+2026-12-07T12:57:13.811791+00:00 | ID=13 | position_counts=1654 | single_turn_angle_deg=145.371 | joint=Little · Side spread | note=Right
+2026-12-07T12:57:31.695454+00:00 | ID=13 | position_counts=1267 | single_turn_angle_deg=111.357 | joint=Little · Side spread | note=Left
+2026-12-07T12:59:25.855874+00:00 | ID=14 | position_counts=2835 | single_turn_angle_deg=249.170 | joint=Thumb · Root spread | note=Outward
+2026-12-07T12:59:39.646039+00:00 | ID=14 | position_counts=3343 | single_turn_angle_deg=293.818 | joint=Thumb · Root spread | note=Inward
+2026-12-07T12:59:54.367495+00:00 | ID=15 | position_counts=2539 | single_turn_angle_deg=223.154 | joint=Thumb · Mid flexion | note=Inward
+2026-12-07T13:00:13.148592+00:00 | ID=15 | position_counts=3894 | single_turn_angle_deg=342.246 | joint=Thumb · Mid flexion | note=Outward
+2026-12-07T13:00:22.541309+00:00 | ID=16 | position_counts=1013 | single_turn_angle_deg=89.033 | joint=Thumb · Tip flexion | note=Inward
+2026-12-07T13:00:37.378867+00:00 | ID=16 | position_counts=2473 | single_turn_angle_deg=217.354 | joint=Thumb · Tip flexion | note=Outward
+2026-12-07T13:00:50.496636+00:00 | ID=17 | position_counts=241 | single_turn_angle_deg=21.182 | joint=Thumb · Root flexion | note=Inward
+2026-12-07T13:01:03.737193+00:00 | ID=17 | position_counts=787 | single_turn_angle_deg=69.170 | joint=Thumb · Root flexion | note=Outward
+2026-12-07T13:01:25.885144+00:00 | ID=1 | position_counts=3643 | single_turn_angle_deg=320.186 | joint=Wrist · Wrist rotation | note=Outward
+2026-12-07T13:01:46.451576+00:00 | ID=1 | position_counts=1191 | single_turn_angle_deg=104.678 | joint=Wrist · Wrist rotation | note=Inward
+2026-12-08T08:16:20.331692+00:00 | ID=10 | position_counts=831 | single_turn_angle_deg=73.037 | joint=Middle · Base flexion | note=Inward
+2026-12-08T08:16:53.130573+00:00 | ID=10 | position_counts=2223 | single_turn_angle_deg=195.381 | joint=Middle · Base flexion | note=Outward
+2026-12-08T08:56:06.765867+00:00 | ID=2 | position_counts=2723 | single_turn_angle_deg=239.326 | joint=Index · Tip flexion | note=Outward
+2026-12-08T08:56:39.318583+00:00 | ID=2 | position_counts=941 | single_turn_angle_deg=82.705 | joint=Index · Tip flexion | note=Inward
+2026-12-08T08:57:23.509221+00:00 | ID=3 | position_counts=3172 | single_turn_angle_deg=278.789 | joint=Index · Base flexion | note=Inward
+2026-12-08T08:58:06.748949+00:00 | ID=3 | position_counts=533 | single_turn_angle_deg=46.846 | joint=Index · Base flexion | note=Outward
+2026-12-08T08:59:54.566662+00:00 | ID=4 | position_counts=850 | single_turn_angle_deg=74.707 | joint=Index · Side spread | note=Right
+2026-12-08T09:01:09.712419+00:00 | ID=4 | position_counts=1326 | single_turn_angle_deg=116.543 | joint=Index · Side spread | note=Left
+2026-12-08T09:03:12.393344+00:00 | ID=5 | position_counts=3137 | single_turn_angle_deg=275.713 | joint=Middle · Side spread | note=Right
+2026-12-08T09:04:41.228443+00:00 | ID=5 | position_counts=3613 | single_turn_angle_deg=317.549 | joint=Middle · Side spread | note=Left
+2026-12-08T09:05:14.117458+00:00 | ID=6 | position_counts=820 | single_turn_angle_deg=72.070 | joint=Ring · Side spread | note=Right
+2026-12-08T09:05:47.136479+00:00 | ID=6 | position_counts=1357 | single_turn_angle_deg=119.268 | joint=Ring · Side spread | note=Left
+2026-12-08T09:06:11.801005+00:00 | ID=7 | position_counts=3287 | single_turn_angle_deg=288.896 | joint=Ring · Base flexion | note=Outward
+2026-12-08T09:06:36.180644+00:00 | ID=7 | position_counts=643 | single_turn_angle_deg=56.514 | joint=Ring · Base flexion | note=Inward
+2026-12-08T09:07:11.139255+00:00 | ID=8 | position_counts=1217 | single_turn_angle_deg=106.963 | joint=Ring · Tip flexion | note=Inward
+2026-12-08T09:07:37.701681+00:00 | ID=8 | position_counts=3196 | single_turn_angle_deg=280.898 | joint=Ring · Tip flexion | note=Outward
+2026-12-08T09:08:22.193409+00:00 | ID=9 | position_counts=3559 | single_turn_angle_deg=312.803 | joint=Middle · Tip flexion | note=Outward
+2026-12-08T09:08:44.725658+00:00 | ID=9 | position_counts=2408 | single_turn_angle_deg=211.641 | joint=Middle · Tip flexion | note=Inward
+2026-12-08T09:09:35.355468+00:00 | ID=10 | position_counts=740 | single_turn_angle_deg=65.039 | joint=Middle · Base flexion | note=Inward
+2026-12-08T09:10:02.134525+00:00 | ID=10 | position_counts=1999 | single_turn_angle_deg=175.693 | joint=Middle · Base flexion | note=Outward
+2026-12-08T09:10:27.219076+00:00 | ID=11 | position_counts=1932 | single_turn_angle_deg=169.805 | joint=Little · Tip flexion | note=Outward
+2026-12-08T09:10:53.347055+00:00 | ID=11 | position_counts=3629 | single_turn_angle_deg=318.955 | joint=Little · Tip flexion | note=Inward
+2026-12-08T09:11:47.732210+00:00 | ID=12 | position_counts=242 | single_turn_angle_deg=21.270 | joint=Little · Base flexion | note=Inward
+2026-12-08T09:13:41.050809+00:00 | ID=12 | position_counts=1525 | single_turn_angle_deg=134.033 | joint=Little · Base flexion | note=Outward
+2026-12-08T09:13:54.435523+00:00 | ID=13 | position_counts=1338 | single_turn_angle_deg=117.598 | joint=Little · Side spread | note=Left
+2026-12-08T09:14:07.067776+00:00 | ID=13 | position_counts=1883 | single_turn_angle_deg=165.498 | joint=Little · Side spread | note=Right
+2026-12-08T09:15:46.265664+00:00 | ID=14 | position_counts=2918 | single_turn_angle_deg=256.465 | joint=Thumb · Root spread | note=Left
+2026-12-08T09:16:08.666289+00:00 | ID=14 | position_counts=3324 | single_turn_angle_deg=292.148 | joint=Thumb · Root spread | note=Right
+2026-12-08T09:16:32.346463+00:00 | ID=15 | position_counts=2689 | single_turn_angle_deg=236.338 | joint=Thumb · Mid flexion | note=Inward
+2026-12-08T09:16:54.049448+00:00 | ID=15 | position_counts=4015 | single_turn_angle_deg=352.881 | joint=Thumb · Mid flexion | note=Outward
+2026-12-08T09:17:51.257172+00:00 | ID=16 | position_counts=2321 | single_turn_angle_deg=203.994 | joint=Thumb · Tip flexion | note=Outward
+2026-12-08T09:18:14.363803+00:00 | ID=16 | position_counts=770 | single_turn_angle_deg=67.676 | joint=Thumb · Tip flexion | note=Inward
+2026-12-08T09:18:24.331814+00:00 | ID=17 | position_counts=899 | single_turn_angle_deg=79.014 | joint=Thumb · Root flexion | note=Outward
+2026-12-08T09:18:45.147317+00:00 | ID=17 | position_counts=384 | single_turn_angle_deg=33.750 | joint=Thumb · Root flexion | note=Inward

@@ -1,4 +1,5 @@
 import math
+import gc
 import threading
 import time
 
@@ -18,6 +19,25 @@ from orca_core.hardware.tactile_client import TactileClient
 
 # Bound at import, so a test that patches time.sleep globally never records the clock's yield.
 _real_sleep = time.sleep
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _collect_destroyed_tk_interpreters():
+    """Reclaim destroyed widget cycles before initializing another Tcl interpreter.
+
+    Conda Tk on Windows can fail to load existing library files if collection
+    finalizes the previous interpreter during initialization of the next one.
+    """
+    import tkinter as tk
+    original = tk.Tk.__init__
+
+    def initialize(window, *args, **kwargs):
+        gc.collect()
+        original(window, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tk.Tk, "__init__", initialize)
+        yield
 
 
 class _VirtualClock:

@@ -1,11 +1,12 @@
 """Non-modal Tk limit-debug window for live STS3215 feedback."""
+from .utils.ui_language import tr, display_var, DisplayCombobox
 import argparse
 from .utils.timing import monotonic
 import tkinter as tk
 from tkinter import ttk
 
 from .limit_debug import DebugSampler, LimitDebugSession
-from .utils.tk_theme import apply_theme, BG, ACCENT
+from .utils.tk_theme import apply_theme, BG
 from .utils.record_labels import direction_label, joint_label
 from .utils.tk_display import display_scale, enable_high_dpi
 
@@ -26,7 +27,7 @@ class LimitDebugWindow:
         self.enabled = tk.BooleanVar(root, value=session.enabled)
         self.status = tk.StringVar(root, value='Debug enabled / Waiting for feedback' if session.enabled else 'Debug off')
         title = 'ORCA / Limit observation' + (' [Test data]' if session.demo else '')
-        root.title(title)
+        root.title(tr(title))
         root.geometry(f'{p(960)}x{p(570)}')
         root.minsize(p(820), p(500))
         apply_theme(root, p)
@@ -35,38 +36,38 @@ class LimitDebugWindow:
         outer.pack(fill='both', expand=True)
         header = ttk.Frame(outer)
         header.pack(fill='x')
-        ttk.Label(header, text='Limit observation', font=('Segoe UI', 18, 'bold')).pack(side='left')
-        self.toggle = ttk.Checkbutton(header, text='Enable alerts and marking', variable=self.enabled,
+        ttk.Label(header, text=tr('Limit observation'), font=('Segoe UI', 18, 'bold')).pack(side='left')
+        self.toggle = ttk.Checkbutton(header, text=tr('Enable alerts and marking'), variable=self.enabled,
                                       command=self._toggle)
         self.toggle.pack(side='right')
         subtitle = ('Test data / No serial connection / Separate test records' if session.demo else
                     'Observe feedback and capture limits. Independent load protection remains active.')
-        ttk.Label(outer, text=subtitle, foreground='#596579').pack(anchor='w', pady=(p(8), p(18)))
+        ttk.Label(outer, text=tr(subtitle), foreground='#596579').pack(anchor='w', pady=(p(8), p(18)))
         columns = ('id', 'joint', 'position', 'current', 'velocity', 'state')
         self.table = ttk.Treeview(outer, columns=columns, show='headings', height=8, selectmode='browse', style='Launch.Treeview')
         for column, label, width in zip(columns,
                 ('Motor ID', 'Joint', 'Position / counts', 'Current / mA', 'Speed / rad/s', 'Status'),
                 (70, 140, 130, 110, 130, 280)):
-            self.table.heading(column, text=label, anchor='center')
+            self.table.heading(column, text=tr(label), anchor='center')
             self.table.column(column, width=p(width), anchor='center')
         self.table.tag_configure('warning', foreground='#9a5700')
         self.table.tag_configure('fault', foreground='#b3261e')
         self.table.pack(fill='both', expand=True)
         entry_frame = ttk.Frame(outer)
         entry_frame.pack(fill='x', pady=(p(18), p(12)))
-        ttk.Label(entry_frame, text='Direction').pack(side='left')
-        self.direction = ttk.Combobox(entry_frame, values=('Inward', 'Outward', 'Left', 'Right', 'Unspecified'),
+        ttk.Label(entry_frame, text=tr('Direction')).pack(side='left')
+        self.direction = DisplayCombobox(entry_frame, values=('Inward', 'Outward', 'Left', 'Right', 'Unspecified'),
                                       state='readonly', width=9)
         self.direction.set('Unspecified')
         self.direction.pack(side='left', padx=(p(8), p(16)))
-        ttk.Label(entry_frame, text='Note').pack(side='left')
+        ttk.Label(entry_frame, text=tr('Note')).pack(side='left')
         self.note = ttk.Entry(entry_frame)
         self.note.pack(side='left', fill='x', expand=True, padx=p(8))
-        self.mark_button = ttk.Button(entry_frame, text='Mark measured limit', command=self._mark_selected, style='Primary.TButton')
+        self.mark_button = ttk.Button(entry_frame, text=tr('Mark measured limit'), command=self._mark_selected, style='Primary.TButton')
         self.mark_button.pack(side='right')
-        ttk.Label(outer, textvariable=self.status, wraplength=p(870)).pack(anchor='w', pady=(p(8), p(6)))
-        ttk.Label(outer, text=f'Record file: {session.records_path}', foreground='#596579', wraplength=p(870)).pack(anchor='w')
-        ttk.Label(outer, text='Alerts indicate proximity to recorded endpoints or rising load, not a verified mechanical stop.',
+        ttk.Label(outer, textvariable=display_var(self.status), wraplength=p(870)).pack(anchor='w', pady=(p(8), p(6)))
+        ttk.Label(outer, text=tr(f'Record file: {session.records_path}'), foreground='#596579', wraplength=p(870)).pack(anchor='w')
+        ttk.Label(outer, text=tr('Alerts indicate proximity to recorded endpoints or rising load, not a verified mechanical stop.'),
                   foreground='#596579').pack(anchor='w', pady=(p(6), 0))
         root.protocol('WM_DELETE_WINDOW', self.close)
         if self.sampler:
@@ -116,14 +117,14 @@ class LimitDebugWindow:
         mid = event['motor_id']
         window = self.popup = tk.Toplevel(self.root)
         self.popup_motor = mid
-        window.title('Debug alert / Approaching a limit' + (' [Test]' if self.session.demo else ''))
+        window.title(tr('Debug alert / Approaching a limit' + (' [Test]' if self.session.demo else '')))
         window.geometry(f'{p(580)}x{p(390)}')
         window.transient(self.root)
         body = ttk.Frame(window, padding=p(24))
         body.pack(fill='both', expand=True)
-        ttk.Label(body, text=f'Motor {mid} / Check whether the limit has been reached',
+        ttk.Label(body, text=tr(f'Motor {mid} / Check whether the limit has been reached'),
                   font=('Segoe UI', 15, 'bold')).pack(anchor='w')
-        ttk.Label(body, text='Reason: ' + ' / '.join(map(direction_label, event['reasons'])),
+        ttk.Label(body, text=tr('Reason: ' + ' / '.join(map(direction_label, event['reasons']))),
                   foreground='#9a5700', wraplength=p(490)).pack(anchor='w', pady=p(10))
         references = self.session.endpoints.get(mid, {}).get('endpoints', [])
         reference_text = []
@@ -132,19 +133,19 @@ class LimitDebugWindow:
             current_text = f'{current:.1f} mA' if current is not None else 'Current not marked'
             source = 'Manual mark' if reference.get('source') == 'operator_mark' else 'Original record'
             reference_text.append(f'{direction_label(reference["direction"])}: {reference["single_turn_angle_deg"]:.2f}° / {current_text} ({source})')
-        ttk.Label(body, text='\n'.join(reference_text), foreground='#596579').pack(anchor='w')
+        ttk.Label(body, text=tr('\n'.join(reference_text)), foreground='#596579').pack(anchor='w')
         self.popup_values = tk.StringVar(window)
-        ttk.Label(body, textvariable=self.popup_values).pack(anchor='w', pady=p(8))
-        ttk.Label(body, text='Save the latest feedback and recent samples to update this reference.\nSoft limits, current cutoffs and fault latches remain unchanged.').pack(anchor='w')
-        direction = ttk.Combobox(body, values=('Inward', 'Outward', 'Left', 'Right', 'Unspecified'),
+        ttk.Label(body, textvariable=display_var(self.popup_values)).pack(anchor='w', pady=p(8))
+        ttk.Label(body, text=tr('Save the latest feedback and recent samples to update this reference.\nSoft limits, current cutoffs and fault latches remain unchanged.')).pack(anchor='w')
+        direction = DisplayCombobox(body, values=('Inward', 'Outward', 'Left', 'Right', 'Unspecified'),
                                  state='readonly', width=12)
         direction.set(direction_label(event['sample']['near_directions'][0]) if event['sample']['near_directions'] else 'Unspecified')
         direction.pack(anchor='w', pady=p(10))
         buttons = ttk.Frame(body)
         buttons.pack(fill='x')
-        ttk.Button(buttons, text='Confirm limit and record',
+        ttk.Button(buttons, text=tr('Confirm limit and record'),
                    command=lambda: self._mark(mid, direction.get(), self.note.get())).pack(side='left')
-        ttk.Button(buttons, text='Dismiss', command=self._dismiss_popup).pack(side='right')
+        ttk.Button(buttons, text=tr('Dismiss'), command=self._dismiss_popup).pack(side='right')
         window.protocol('WM_DELETE_WINDOW', self._dismiss_popup)
         # Non-modal: no wait_window/grab_set; sampling and protection keep running.
 
@@ -164,9 +165,9 @@ class LimitDebugWindow:
                       f'{sample["velocity_rad_s"]:.3f}', reason)
             tags = ('fault',) if sample['fault'] else ('warning',) if reason != 'Observing' else ()
             if self.table.exists(str(mid)):
-                self.table.item(str(mid), values=values, tags=tags)
+                self.table.item(str(mid), values=tr(values), tags=tags)
             else:
-                self.table.insert('', 'end', iid=str(mid), values=values, tags=tags)
+                self.table.insert('', 'end', iid=str(mid), values=tr(values), tags=tags)
         if self.popup is None and self.session.enabled:
             event = self.session.pop_event()
             if event and now - event['sample']['monotonic_s'] <= self.session.settings['max_sample_age_s']:

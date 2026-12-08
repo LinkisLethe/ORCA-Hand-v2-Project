@@ -24,8 +24,7 @@ def test_cross_zero_midpoint_uses_confirmed_arc():
     start, _, target = recovery_target(limits, 1, 1192)
     assert (start + target) % 4096 == 369
     assert recovery_target(limits, 1, 0) == (3643, 1644, 822)
-    with pytest.raises(ValueError):
-        recovery_target(limits, 1, 2047)
+    assert recovery_target(limits, 1, 2047) == (3643, 1644, 822)
 
 
 @pytest.mark.parametrize('kind', ['inside_low', 'inside_high', 'midpoint', 'near', 'far', 'cancelled', 'changed'])
@@ -53,16 +52,14 @@ def test_connection_centers_in_range_and_near_positions_and_releases_torque(hand
             recover_on_connect(hand, recorded_settings, cancel, report, pose_id='midpoint')
     else:
         message = recover_on_connect(hand, recorded_settings, cancel, report, pose_id='midpoint')
-        if kind in ('near', 'inside_low', 'inside_high'):
+        if kind in ('near', 'far', 'inside_low', 'inside_high'):
             assert 'Moved to midpoint: 2' in message
             final = hand.motor_client._pos[2] / RAD_PER_COUNT
             assert abs(final - (start + span / 2) % 4096) <= 4
             assert any(mid == 2 and addr == 46 and value for mid, addr, value in serial.writes)
-        elif kind == 'far':
-            assert 'Skipped motors: 2:' in message
         elif kind == 'cancelled':
             assert 'cancelled' in message
-    if kind not in ('near', 'inside_low', 'inside_high'):
+    if kind not in ('near', 'far', 'inside_low', 'inside_high'):
         assert not serial.writes
     assert serial.registers[2][TORQUE] == 0
     assert serial.timeout == original_timeout

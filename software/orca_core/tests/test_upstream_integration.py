@@ -15,9 +15,10 @@ from orca_core.vision.upstream import PacketDecoder, UpstreamTracker
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_official_image_to_retargeted_angles_across_conda_boundary(tmp_path):
+@pytest.mark.parametrize('image_name,expected_gesture', [('woman_hands.jpg', None), ('thumb_up.jpg', 'Thumb_Up')])
+def test_official_image_to_retargeted_angles_across_conda_boundary(tmp_path, image_name, expected_gesture):
     tracker = UpstreamTracker(load_settings(ROOT / 'vision_teleop.json'), ROOT / 'upstream_teleop.json')
-    image = ROOT / '.cache/vision/woman_hands.jpg'
+    image = ROOT / '.cache/vision' / image_name
     try:
         python = tracker.python_path()
     except (ValueError, FileNotFoundError):
@@ -59,9 +60,14 @@ def test_official_image_to_retargeted_angles_across_conda_boundary(tmp_path):
         assert ready['versions']['orca_core'] == '0.14.0'
         assert Path(ready['prefix']).resolve() == python.parent.resolve()
         assert frames == 40
-        assert valid, log_path.read_text(encoding='utf-8')
-        assert len(valid[-1].targets) == 16
-        assert valid[-1].rgb.shape[2] == 3
+        if image_name == 'woman_hands.jpg':
+            assert not valid, 'Two visible hands must pause single-hand following'
+        else:
+            assert valid, log_path.read_text(encoding='utf-8')
+            assert len(valid[-1].targets) == 16
+            assert valid[-1].rgb.shape[2] == 3
+        if expected_gesture:
+            assert any(sample.gesture == expected_gesture and sample.gesture_score >= .6 for sample in valid)
         print(f'Official upstream integration: {frames} frames, {len(valid)} fresh 16-joint targets')
     finally:
         if process.poll() is None:
@@ -74,7 +80,7 @@ def test_official_image_to_retargeted_angles_across_conda_boundary(tmp_path):
 
 def test_tracker_stop_closes_real_upstream_worker(monkeypatch):
     tracker = UpstreamTracker(load_settings(ROOT / 'vision_teleop.json'), ROOT / 'upstream_teleop.json')
-    image = ROOT / '.cache/vision/woman_hands.jpg'
+    image = ROOT / '.cache/vision/thumb_up.jpg'
     try:
         tracker.python_path()
     except (ValueError, FileNotFoundError):

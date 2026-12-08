@@ -40,12 +40,22 @@ def joint_angles(world):
 def load_settings(path):
     path = Path(path).resolve()
     settings = json.loads(path.read_text(encoding='utf-8'))
+    if type(settings.get('auto_follow', False)) is not bool:
+        raise ValueError('auto_follow must be boolean')
+    if type(settings.get('check_motion_direction', True)) is not bool:
+        raise ValueError('check_motion_direction must be boolean')
     for key in ('frame_timeout_s', 'smoothing_s', 'max_joint_speed_deg_s', 'command_hz'):
         value = settings[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             raise ValueError(f'{key} must be a finite positive number')
     if not 1 <= settings['command_hz'] <= 50:
         raise ValueError('command_hz must be between 1 and 50')
+    speed = settings.get('motor_speed_counts_s')
+    if speed is not None and (type(speed) is not int or not 30 <= speed <= 300):
+        raise ValueError('motor_speed_counts_s must be an integer between 30 and 300')
+    thumb_speed = settings.get('thumb_motor_speed_counts_s', speed)
+    if thumb_speed is not None and (type(thumb_speed) is not int or not 30 <= thumb_speed <= 300):
+        raise ValueError('thumb_motor_speed_counts_s must be an integer between 30 and 300')
     if isinstance(settings['min_confidence'], bool) or not 0.5 <= settings['min_confidence'] <= 1:
         raise ValueError('min_confidence must be between 0.5 and 1')
     supported = {'thumb_mcp', 'thumb_dip'} | {f'{finger}_{joint}' for finger in FINGER_BASES for joint in ('mcp', 'pip')}
@@ -81,6 +91,31 @@ class Frame:
     side: str
     confidence: float
     message: str
+    # Raw MediaPipe world coordinates, independent of motor mapping. Image
+    # coordinates match the mirrored preview, in normalized image units.
+    world_landmarks: tuple | None = None
+    image_landmarks: tuple | None = None
+    gesture: str | None = None
+    gesture_score: float = 0.0
+
+
+def validated_landmarks(world, image):
+    """Discard malformed optional recognition data without affecting tracking.
+
+    A hand at the image edge may have slightly offscreen landmarks. Preserve
+    those coordinates; the preview clamps its bounding box to the image.
+    """
+    try:
+        world, image = np.asarray(world), np.asarray(image)
+        if (world.shape != (21, 3) or image.shape != (21, 2)
+                or world.dtype.kind not in 'iuf' or image.dtype.kind not in 'iuf'
+                or not np.isfinite(world).all() or not np.isfinite(image).all()
+                or np.max(np.abs(world)) > 10 or np.min(image) < -1 or np.max(image) > 2):
+            return None, None
+        return (tuple(tuple(float(v) for v in row) for row in world),
+                tuple(tuple(float(v) for v in row) for row in image))
+    except (TypeError, ValueError, OverflowError):
+        return None, None
 
 
 def select_hand(result, side, confidence):
@@ -165,10 +200,13 @@ class CameraTracker:
                     result = detector.detect_for_video(image, last_ms)
                     match = select_hand(result, side, self.settings['min_confidence'])
                     targets, score = None, 0.0
+                    world_landmarks, image_landmarks = None, None
                     message = 'Waiting for one confidently identified hand'
                     if match is not None:
                         selected, score = match
                         world = [[p.x, p.y, p.z] for p in result.hand_world_landmarks[selected]]
+                        world_landmarks, image_landmarks = validated_landmarks(
+                            world, [[1.0 - p.x, p.y] for p in result.hand_landmarks[selected]])
                         try:
                             targets = map_angles(joint_angles(world), self.settings)
                             message = 'Tracking / Angles are geometric estimates'
@@ -181,7 +219,8 @@ class CameraTracker:
                         for point in points:
                             cv2.circle(rgb, point, 4, (255, 190, 60), -1, cv2.LINE_AA)
                     sequence += 1
-                    frame = Frame(sequence, stamp, cv2.flip(rgb, 1), targets, side, score, message)
+                    frame = Frame(sequence, stamp, cv2.flip(rgb, 1), targets, side, score, message,
+                                  world_landmarks, image_landmarks)
                     with self._lock:
                         if not self._stop.is_set():
                             self._frame, self._status = frame, message

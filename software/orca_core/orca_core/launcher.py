@@ -1,7 +1,9 @@
 """Desktop home for hardware connections and bounded startup recovery."""
+from .utils.ui_language import tr, display_var
 import argparse
 import json
 import logging
+import os
 from pathlib import Path
 import threading
 import time
@@ -13,12 +15,13 @@ from .limit_debug_ui import LimitDebugWindow
 from .utils.tk_display import display_scale, enable_high_dpi
 from .utils.tk_theme import apply_theme, BG, INK, MUTED, ACCENT, FONT
 from .utils.record_labels import direction_label, joint_label
+from .rps_motion import GamePoseTasks
 
 
 DEFAULT_HAND_CONFIG = Path(__file__).resolve().parents[1] / 'configs' / 'sts3215-right' / 'config.yaml'
 
 
-class ConnectionController:
+class ConnectionController(GamePoseTasks):
     """Own one connection and optional bounded recovery; workers never call Tk."""
 
     def __init__(self, factory=None, recovery_settings=None, ui_timeout=None):
@@ -128,6 +131,20 @@ class ConnectionController:
             ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
             pose_id=pose_id), 'Starting selected pose...')
 
+    def return_natural_open(self, vision_path):
+        from .connect_recovery import recover_on_connect
+        from .vision.recovery import natural_open_target
+        from .vision.tracking import load_settings
+        from .vision.demonstration import store_path
+        def move(hand):
+            target = natural_open_target(hand, load_settings(vision_path), vision_path)
+            result = recover_on_connect(hand, self.recovery_settings, self._recovery_cancel,
+                self._report_recovery, ui_alive=lambda: self._ui_timeout is None or
+                time.monotonic() - self._heartbeat <= self._ui_timeout,
+                require_all=True, target_pose=target, source_paths=(vision_path, store_path(vision_path)))
+            return ('已返回自然张开；实时跟随保持关闭。' if result.success else result.message)
+        self._begin_pose_task(move, '正在返回自然张开…')
+
     def _begin_pose_task(self, task, message):
         with self._lock:
             if self.state != 'connected' or self.recovery_settings is None:
@@ -225,6 +242,7 @@ class LauncherWindow:
             recovery_settings=self.settings_path.parent / 'vision_teleop.json', ui_timeout=.75)
         self.panel = None
         self.vision_page = None
+        self.game_page = None
         self._vision_tracker = None
         self._vision_preload_after = None
         self._auto_connect_after = None
@@ -247,34 +265,35 @@ class LauncherWindow:
         self.protection = tk.StringVar(root, value='Pending calibration')
         self.summary = tk.StringVar(root, value='Loading references...')
         self.debug_status = tk.StringVar(root)
-        root.title('ORCA Core / Control Desk')
+        root.title(tr('ORCA Core / Control Desk'))
         width = min(p(1180), round(root.winfo_screenwidth() * 0.95))
         height = min(p(800), round(root.winfo_screenheight() * 0.9))
         root.geometry(f'{width}x{height}')
-        root.minsize(min(p(940), width), min(p(640), height))
+        root.minsize(min(p(940), width), min(p(700), height))
         root.configure(bg=self.BG)
         apply_theme(root, p)
         sidebar = tk.Frame(root, bg='#122238', width=p(188))
         sidebar.pack(side='left', fill='y')
         sidebar.pack_propagate(False)
-        tk.Label(sidebar, text='ORCA', fg='white', bg='#122238',
-                 font=('Segoe UI', 25, 'bold')).pack(anchor='w', padx=p(28), pady=(p(34), 0))
-        tk.Label(sidebar, text='CORE  /  RIGHT HAND', fg='#94a8c2', bg='#122238',
-                 font=('Segoe UI', 8)).pack(anchor='w', padx=p(28), pady=(p(2), p(34)))
+        tk.Label(sidebar, text=tr('ORCA'), fg='white', bg='#122238',
+                 font=(FONT, 25, 'bold')).pack(anchor='w', padx=p(28), pady=(p(34), 0))
+        tk.Label(sidebar, text=tr('CORE  /  RIGHT HAND'), fg='#94a8c2', bg='#122238',
+                 font=(FONT, 8)).pack(anchor='w', padx=p(28), pady=(p(2), p(34)))
         self._nav(sidebar, 'home', '01   Connection', self.show_home)
         self._nav(sidebar, 'joints', '02   Joint control', self.show_joints)
         self._nav(sidebar, 'references', '03   Limit references', self.show_references)
         self._nav(sidebar, 'vision', '04   Hand tracking', self.show_vision)
         self._nav(sidebar, 'poses', '05   Pose settings', self.show_poses)
+        self._nav(sidebar, 'game', '06   Rock Paper Scissors', self.show_game)
         sidebar_footer = tk.Frame(sidebar, bg='#122238')
         sidebar_footer.pack(side='bottom', fill='x', padx=p(18), pady=p(24))
         self.sidebar_status_label = tk.Label(
-            sidebar_footer, textvariable=self.debug_status, fg='#f1c86e', bg='#122238',
-            width=1, wraplength=p(140), anchor='nw', justify='left', font=('Segoe UI', 9))
+            sidebar_footer, textvariable=display_var(self.debug_status), fg='#f1c86e', bg='#122238',
+            width=1, wraplength=p(140), anchor='nw', justify='left', font=(FONT, 9))
         self.sidebar_status_label.pack(fill='x', pady=(0, p(20)))
         self.sidebar_device_label = tk.Label(
-            sidebar_footer, text='STS3215\nRIGHT HAND / 17 AXES', fg='#b7c6db', bg='#122238',
-            width=1, wraplength=p(140), anchor='nw', justify='left', font=('Segoe UI', 9))
+            sidebar_footer, text=tr('STS3215\nRIGHT HAND / 17 AXES'), fg='#b7c6db', bg='#122238',
+            width=1, wraplength=p(140), anchor='nw', justify='left', font=(FONT, 9))
         self.sidebar_device_label.pack(fill='x')
         for label in (self.sidebar_status_label, self.sidebar_device_label):
             label.bind('<Configure>', self._wrap_sidebar_label)
@@ -282,8 +301,8 @@ class LauncherWindow:
         workspace.pack(side='left', fill='both', expand=True, padx=p(24), pady=p(22))
         footer = tk.Frame(workspace, bg=self.BG)
         footer.pack(side='bottom', fill='x', pady=(p(16), 0))
-        tk.Label(footer, textvariable=self.status, bg=self.BG, fg=self.MUTED,
-                 font=('Segoe UI', 10), wraplength=p(760), justify='left').pack(anchor='w')
+        tk.Label(footer, textvariable=display_var(self.status), bg=self.BG, fg=self.MUTED,
+                 font=(FONT, 10), wraplength=p(760), justify='left').pack(anchor='w')
         self._label(footer, 'Connection moves to the default pose. Configure it in Pose settings. Esc stops movement.',
                     color=self.MUTED, size=9).pack(anchor='w', pady=(p(8), 0))
         self.page_host = tk.Frame(workspace, bg=self.BG)
@@ -300,46 +319,46 @@ class LauncherWindow:
             card.grid(row=0, column=index, sticky='nsew', padx=(0, p(10)) if index < 2 else 0)
             stats.columnconfigure(index, weight=1, uniform='stats')
             self._label(card, title, color=self.MUTED, bg='white', size=9).pack(anchor='w')
-            tk.Label(card, textvariable=variable, bg='white', fg=self.INK,
-                     font=('Segoe UI', 11, 'bold'), wraplength=p(215), justify='left').pack(anchor='w', pady=(p(6), 0))
+            tk.Label(card, textvariable=display_var(variable), bg='white', fg=self.INK,
+                     font=(FONT, 11, 'bold'), wraplength=p(215), justify='left').pack(anchor='w', pady=(p(6), 0))
         content = tk.Frame(body, bg='white', padx=p(24), pady=p(20))
         content.pack(fill='x')
         heading = tk.Frame(content, bg='white')
         heading.pack(fill='x')
         self._label(heading, 'Device connection', size=14, bold=True, bg='white').pack(side='left')
-        self.advanced_button = ttk.Button(heading, text='Advanced settings', command=self._toggle_advanced)
+        self.advanced_button = ttk.Button(heading, text=tr('Advanced settings'), command=self._toggle_advanced)
         self.advanced_button.pack(side='right')
-        ttk.Button(heading, text='Default & special poses', command=self.show_poses,
+        ttk.Button(heading, text=tr('Default & special poses'), command=self.show_poses,
                    style='Launch.TButton').pack(side='right', padx=p(8))
         self.config_summary = tk.StringVar(root, 'Configuration: STS3215 right hand / Automatic port')
         self.config_path.trace_add('write', self._update_config_summary)
-        tk.Label(content, textvariable=self.config_summary, bg='white', fg=self.MUTED,
+        tk.Label(content, textvariable=display_var(self.config_summary), bg='white', fg=self.MUTED,
                  anchor='w', justify='left', wraplength=p(650), font=(FONT, 9)).pack(fill='x', pady=(p(8), p(14)))
         self.advanced_settings = tk.Frame(content, bg='white')
         self._label(self.advanced_settings, 'Hand configuration', bg='white', bold=True).pack(anchor='w', pady=(0, p(7)))
         paths = tk.Frame(self.advanced_settings, bg='white')
         paths.pack(fill='x')
         self.config_entry = ttk.Entry(paths, textvariable=self.config_path, style='Launch.TEntry',
-                                      font=('Segoe UI', 10))
+                                      font=(FONT, 10))
         self.config_entry.pack(side='left', fill='x', expand=True, padx=(0, p(8)))
-        self.browse_button = ttk.Button(paths, text='Browse...', command=self._browse, style='Launch.TButton')
+        self.browse_button = ttk.Button(paths, text=tr('Browse...'), command=self._browse, style='Launch.TButton')
         self.browse_button.pack(side='right')
         self._label(self.advanced_settings, 'Leave blank for the STS3215 right hand, or choose your own config.yaml.',
                     bg='white', color=self.MUTED, size=9).pack(anchor='w', pady=(p(6), p(12)))
-        self.monitor_note = tk.Label(content, text='Saved limits are checked automatically during motion. No monitoring switch is required.',
+        self.monitor_note = tk.Label(content, text=tr('Saved limits are checked automatically during motion. No monitoring switch is required.'),
                                      bg='white', fg=self.MUTED, anchor='w', wraplength=p(650))
         self.monitor_note.pack(anchor='w')
         actions = tk.Frame(content, bg='white')
         actions.pack(fill='x', pady=(p(18), 0))
-        self.start_button = ttk.Button(actions, text='Connect device  →', style='Primary.TButton', command=self.start)
+        self.start_button = ttk.Button(actions, text=tr('Connect device  →'), style='Primary.TButton', command=self.start)
         self.start_button.pack(side='left')
-        self.check_button = ttk.Button(actions, text='Setup details', style='Launch.TButton', command=self.show_readiness)
+        self.check_button = ttk.Button(actions, text=tr('Setup details'), style='Launch.TButton', command=self.show_readiness)
         self.check_button.pack(side='left', padx=p(8))
-        self.observation_button = ttk.Button(actions, text='Limit observation', style='Launch.TButton', command=self.open_observation)
+        self.observation_button = ttk.Button(actions, text=tr('Limit observation'), style='Launch.TButton', command=self.open_observation)
         self.observation_button.pack(side='left')
-        self.disconnect_button = ttk.Button(actions, text='Disconnect', style='Launch.TButton', command=self.disconnect)
+        self.disconnect_button = ttk.Button(actions, text=tr('Disconnect'), style='Launch.TButton', command=self.disconnect)
         self.disconnect_button.pack(side='right')
-        self.recovery_stop_button = ttk.Button(content, text='Stop recovery / Release torque',
+        self.recovery_stop_button = ttk.Button(content, text=tr('Stop recovery / Release torque'),
                                                style='Danger.TButton', command=self.controller.stop_recovery)
         self._recovery_escape = root.bind('<Escape>', lambda event: self.controller.stop_recovery(), add='+')
         try:
@@ -369,7 +388,8 @@ class LauncherWindow:
 
     def _preload_vision(self):
         self._vision_preload_after = None
-        if self._closed or self.vision_page is not None:
+        if (self._closed or self.vision_page is not None or self.game_page is not None
+                or self._vision_tracker is not None):
             return
         try:
             from .vision.tracking import load_settings
@@ -392,10 +412,10 @@ class LauncherWindow:
     def _toggle_advanced(self):
         if self.advanced_settings.winfo_manager():
             self.advanced_settings.pack_forget()
-            self.advanced_button.configure(text='Advanced settings')
+            self.advanced_button.configure(text=tr('Advanced settings'))
         else:
             self.advanced_settings.pack(fill='x', before=self.monitor_note)
-            self.advanced_button.configure(text='Hide advanced settings')
+            self.advanced_button.configure(text=tr('Hide advanced settings'))
 
     def _wrap_sidebar_label(self, event):
         # Wrap to allocated space, rather than clipping a centered natural width.
@@ -404,27 +424,29 @@ class LauncherWindow:
             event.widget.configure(wraplength=width)
 
     def _label(self, parent, text, *, size=10, color=None, bg=None, bold=False):
-        return tk.Label(parent, text=text, bg=bg or self.BG, fg=color or self.INK,
+        return tk.Label(parent, text=tr(text), bg=bg or self.BG, fg=color or self.INK,
                         justify='left', wraplength=self.px(660), anchor='w',
-                        font=('Segoe UI', size, 'bold' if bold else 'normal'))
+                        font=(FONT, size, 'bold' if bold else 'normal'))
 
     def _nav(self, parent, key, text, command):
-        button = tk.Button(parent, text=text, command=command, anchor='w', relief='flat', borderwidth=0,
+        button = tk.Button(parent, text=tr(text), command=command, anchor='w', relief='flat', borderwidth=0,
                            bg='#122238', fg='#b7c6db', cursor='hand2',
                            activebackground='#24445b', activeforeground='white', padx=self.px(16), pady=self.px(12),
-                           font=('Segoe UI', 10))
+                           font=(FONT, 10))
         button.pack(fill='x', padx=self.px(12), pady=self.px(4))
         self.nav_buttons[key] = button
 
     def _show_page(self, key):
         if key != self.active_page and self.controller.snapshot()[0] == 'recovering':
             self.controller.stop_recovery()
-        if key in ('joints', 'commissioning', 'poses') and self.panel is not None and not self.panel._closed:
+        if key in ('joints', 'commissioning', 'poses', 'game') and self.panel is not None and not self.panel._closed:
             self.panel.close()
         if self.active_page == 'commissioning' and key != 'commissioning' and self.commissioning_page:
             self.commissioning_page.release_hand()
         if self.active_page == 'vision' and key != 'vision' and self.vision_page:
             self.vision_page.release_hand()
+        if self.active_page == 'game' and key != 'game' and self.game_page:
+            self.game_page.release_hand()
         if self.active_page == 'joints' and key != 'joints' and self.joint_page:
             self.joint_page.release_hand()
         if self.active_page == 'poses' and key != 'poses' and self.pose_page:
@@ -476,7 +498,7 @@ class LauncherWindow:
             content = str(exc)
         self._text_page('readiness', 'Setup details', 'Saved endpoint readiness / ' + state,
                         content, refresh=self.show_readiness)
-        ttk.Button(self.pages['readiness'], text='Back to connection', command=self.show_home,
+        ttk.Button(self.pages['readiness'], text=tr('Back to connection'), command=self.show_home,
                    style='Launch.TButton').pack(anchor='w', pady=self.px(6))
 
     def show_joints(self):
@@ -530,7 +552,10 @@ class LauncherWindow:
                 from .vision.ui import VisionPage
                 page = self._new_page('vision', 'Hand tracking', 'Track your right hand. Follow with marked joints using the existing motor controller and limits.')
                 self.vision_page = VisionPage(page, self.settings_path.parent / 'vision_teleop.json',
-                                              self.controller.snapshot, self.px, tracker=self._vision_tracker)
+                                              self.controller.snapshot, self.px, tracker=self._vision_tracker,
+                                              manual_callback=self.show_joints,
+                                              return_callback=self.controller.return_natural_open,
+                                              return_stop=self.controller.stop_recovery)
                 self._vision_tracker = None
                 self.vision_page.pack(fill='both', expand=True)
             else:
@@ -538,6 +563,33 @@ class LauncherWindow:
             self.vision_page.on_show()
         except Exception as exc:
             self.status.set(f'Cannot open tracking: {exc}')
+
+    def _shared_vision_tracker(self):
+        """The game and tracking pages take turns using one camera owner."""
+        if self.vision_page is not None:
+            return self.vision_page.tracker
+        if self._vision_tracker is None:
+            from .vision.tracking import load_settings
+            from .vision.upstream import create_tracker
+            path = self.settings_path.parent / 'vision_teleop.json'
+            self._vision_tracker = create_tracker(load_settings(path), path)
+        return self._vision_tracker
+
+    def show_game(self):
+        try:
+            if self.game_page is None:
+                from .vision.rps_ui import RPSPage
+                page = self._new_page('game', 'Rock Paper Scissors',
+                                      'Show your hand to the camera and challenge the robot with saved poses.')
+                self.game_page = RPSPage(page, self.settings_path.parent / 'vision_teleop.json',
+                                         self.controller, self._shared_vision_tracker, self.px,
+                                         is_visible=lambda: self.active_page == 'game')
+                self.game_page.pack(fill='both', expand=True)
+            else:
+                self._show_page('game')
+            self.game_page.on_show()
+        except Exception as exc:
+            self.status.set(f'Cannot open game: {exc}')
 
     def _browse(self):
         if self.controller.snapshot()[0] not in ('disconnected', 'error'):
@@ -602,6 +654,12 @@ class LauncherWindow:
 
     def disconnect(self):
         self._cancel_auto_connect()
+        if self.game_page:
+            try:
+                self.game_page.release_hand()
+            except Exception as exc:
+                self.status.set(str(exc))
+                return
         if self.pose_page:
             try:
                 self.pose_page.release_hand()
@@ -643,7 +701,7 @@ class LauncherWindow:
         self.config_entry.configure(state='normal' if editable else 'disabled')
         self.browse_button.configure(state='normal' if editable else 'disabled')
         self.start_button.configure(state='disabled' if busy or state == 'connected' or self.session is None else 'normal')
-        self.start_button.configure(text='Retry connection' if state == 'error' else 'Connect device  \u2192')
+        self.start_button.configure(text=tr('Retry connection' if state == 'error' else 'Connect device  \u2192'))
         self.observation_button.configure(state='normal' if state == 'connected' else 'disabled')
         self.disconnect_button.configure(state='normal' if state in ('connected', 'recovering') else 'disabled')
         if state == 'recovering':
@@ -719,13 +777,13 @@ class LauncherWindow:
             if pending:
                 self._label(page, 'Recorded limits loaded / Joint control uses each motor independently; current position is checked before movement.',
                             color=self.MUTED, size=10).pack(anchor='w', pady=(0, self.px(8)))
-            ttk.Button(page, text='Refresh', command=self.show_references, style='Launch.TButton').pack(anchor='e', pady=(0, self.px(12)))
+            ttk.Button(page, text=tr('Refresh'), command=self.show_references, style='Launch.TButton').pack(anchor='e', pady=(0, self.px(12)))
             table = tk.Frame(page, bg='white')
             table.pack(fill='both', expand=True)
             tree = ttk.Treeview(table, columns=('id', 'joint', 'direction', 'angle', 'current', 'source', 'limits'),
                                 show='headings', style='Launch.Treeview')
             for key, title, width in zip(tree['columns'], ('Motor', 'Joint', 'Direction', 'Servo shaft angle', 'Marked current', 'Source', 'Control limits (counts)'), (60, 150, 70, 110, 110, 140, 190)):
-                tree.heading(key, text=title, anchor='center')
+                tree.heading(key, text=tr(title), anchor='center')
                 tree.column(key, width=self.px(width), minwidth=self.px(width),
                             anchor='center', stretch=key not in ('id', 'direction'))
             scrollbar = ttk.Scrollbar(table, orient='vertical', command=tree.yview)
@@ -744,10 +802,10 @@ class LauncherWindow:
                     interval += ' / Recorded' if mid not in imported.get('verified_motor_ids', []) else ' / Verified'
                 for endpoint in entry['endpoints']:
                     current = endpoint.get('current_at_mark_ma')
-                    tree.insert('', 'end', values=(mid, joint_label(entry['joint_description']), direction_label(endpoint['direction']),
+                    tree.insert('', 'end', values=tr((mid, joint_label(entry['joint_description']), direction_label(endpoint['direction']),
                                 f'{endpoint["single_turn_angle_deg"]:.3f}°',
                                 f'{current:.1f} mA' if current is not None else 'Not marked',
-                                'Manual mark' if endpoint.get('source') == 'operator_mark' else 'Original record', interval))
+                                'Manual mark' if endpoint.get('source') == 'operator_mark' else 'Original record', interval)))
         except Exception as exc:
             self.status.set(f'Cannot read references: {exc}')
 
@@ -755,12 +813,12 @@ class LauncherWindow:
         from tkinter.scrolledtext import ScrolledText
         page = self._new_page(key, title, description)
         if refresh:
-            ttk.Button(page, text='Refresh records', command=refresh, style='Launch.TButton').pack(anchor='e', pady=(0, self.px(12)))
-        text = ScrolledText(page, wrap='word', font=('Segoe UI', 11),
+            ttk.Button(page, text=tr('Refresh records'), command=refresh, style='Launch.TButton').pack(anchor='e', pady=(0, self.px(12)))
+        text = ScrolledText(page, wrap='word', font=(FONT, 11),
                             padx=self.px(20), pady=self.px(20), background='white', foreground=self.INK,
                             relief='flat', borderwidth=0, spacing1=self.px(5), spacing3=self.px(8))
         text.pack(fill='both', expand=True)
-        text.insert('1.0', content)
+        text.insert('1.0', tr(content))
         text.configure(state='disabled')
 
     def close(self):
@@ -770,16 +828,22 @@ class LauncherWindow:
         self._cancel_auto_connect()
         if self._vision_preload_after:
             self.root.after_cancel(self._vision_preload_after)
-        if self._vision_tracker is not None:
-            try:
-                self._vision_tracker.stop()
-            except Exception:
-                logging.getLogger(__name__).exception('Vision preload cleanup failed')
         if self._after:
             self.root.after_cancel(self._after)
         # One failed cleanup must not leave the other workers or the window alive.
         try:
-            for component in (self.pose_page, self.commissioning_page, self.joint_page, self.vision_page, self.panel, self.controller):
+            for component in (self.game_page, self.pose_page, self.commissioning_page, self.joint_page, self.vision_page):
+                if component is not None:
+                    try:
+                        component.close()
+                    except Exception:
+                        logging.getLogger(__name__).exception('Application cleanup failed')
+            if self._vision_tracker is not None:
+                try:
+                    self._vision_tracker.stop()
+                except Exception:
+                    logging.getLogger(__name__).exception('Vision preload cleanup failed')
+            for component in (self.panel, self.controller):
                 if component is not None:
                     try:
                         component.close()
@@ -793,6 +857,7 @@ def main():
     parser = argparse.ArgumentParser(description='ORCA Core Control Desk')
     parser.add_argument('--debug-settings', default='servo_debug.json')
     args = parser.parse_args()
+    os.environ.setdefault('ORCA_LANGUAGE', 'zh_CN')
     enable_high_dpi()
     root = tk.Tk()
     window = LauncherWindow(root, args.debug_settings)

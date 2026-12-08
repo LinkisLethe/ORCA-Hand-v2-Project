@@ -9,6 +9,20 @@ models and bridge support the right hand only.
 
 ## Workflow
 
+The tracking preview now uses Google's pretrained MediaPipe Gesture Recognizer
+bundle for both landmarks and gesture classes. No user training samples are
+required. Labels include Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up,
+Victory and ILoveYou. The UI shows Chinese labels and model confidence at 0.6 or
+higher; unsupported poses (including OK in this stock model) show 未识别. Hand
+loss and stale frames clear labels. These labels are display-only; continuous
+motor following still uses the 16 retargeted angles and existing motor limits.
+
+`python scripts/setup_gesture_model.py` restores the version-1 model at
+`.cache/vision/gesture_recognizer.task`, with pinned SHA256
+`97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482`.
+The upstream installer also restores it automatically when configured.
+Source: https://developers.google.com/edge/mediapipe/solutions/vision/gesture_recognizer
+
 1. Open **Hand tracking** to start the camera automatically. The application
    preloads the official models in a separate process after startup, without
    opening a camera. Page entry sends the selected camera index to that process.
@@ -187,13 +201,37 @@ Do not infer Left/Right signs for spread joints from their motor numbers.
 ```
 
 Targets start at the measured motor position mapped back into the model range.
-They update at 20 Hz with 0.15-second smoothing and a model-angle rate limit of
-30 degrees/s. Each selected motor uses an original `StepController` on the shared
-bus. Nonzero commands use the original speed 60, acceleration 30 and initialization
-order; near-limit slowdown remains 30 counts/s. An 11-count target deadband avoids
+They update at 20 Hz with 0.08-second smoothing and a model-angle rate limit of
+45 degrees/s. Each selected motor uses an original `StepController` on the shared
+bus. `motor_speed_counts_s` selects the four-finger command speed (currently 180;
+valid integer range 30–300). Configurations omitting it retain 60 for endpoint
+mapping and 30 for demonstration mapping. `thumb_motor_speed_counts_s` selects
+the thumb command cap (currently 270), defaulting to the main cap if omitted.
+`thumb_follow_response` increases learned motor-target displacement around the
+saved `Naturally open` reference: currently 2.0 for `thumb_mcp` and 2.5 for
+`thumb_dip`. Gains must be finite and between 1 and 3. This changes the thumb's
+response away from that reference, including other demonstrated poses, but does
+not modify saved examples, physical endpoints, speed caps, or the coupled root
+path. Outputs still clamp to the original 35-count endpoint margins. Omit this
+setting to retain the original response. A unique valid natural-open example is
+required when the gain is enabled.
+Acceleration remains 30;
+the collision guard retains its lower cap, and near-limit slowdown remains
+30 counts/s. An 11-count target deadband avoids
 hunting. Each motor halts at its target or its existing boundary independently;
 reversing away from a boundary is allowed. Cross-zero arcs retain their confirmed
 direction; the adapter never substitutes the shortest encoder path.
+Before reversing a previously driven joint, the adapter holds zero speed until
+fresh encoder feedback stays within a 3-count range for at least 100 ms. This
+also applies after a target-deadband stop. The nonblocking wait affects only that
+joint, appears as “等待换向停稳”, and retains the original unexpected-direction
+fault threshold, frame lease and limit checks. First motion and same-direction
+motion have no extra settling delay.
+The workstation now sets `check_motion_direction: false` for camera following,
+at the operator's request. Opposite encoder displacement no longer raises the
+unexpected-direction fault in that mode. Saved limits, visual leases, manual
+stop and reversal settling remain active. Omission defaults to `true`; manual
+joint control and saved-pose movement retain their existing direction checks.
 
 The old current/rise/stall profile and position-mode gates are not used by this
 desktop path. `legacy_motion.py` and `legacy_control.py` remain unchanged. The
@@ -212,12 +250,141 @@ for 0.35 seconds or a controller error stop following and release controlled tor
 Changes to endpoint or mapping files during following also stop it; re-enable to
 load the updated records. The connection page automatically shows saved limit
 readiness, without opening a second serial sampler.
-Re-arm manually to resume. UI unresponsiveness stops following even if the tracker
+The current `auto_follow: false` requires the user to turn following on.
+With `auto_follow: true`, the first visit to Hand tracking requests automatic following;
+later visits respect a manual stop.
+The button can also request following before a hand is visible; it waits for
+fresh valid targets and starts after 150 ms of readiness. A lost/stale hand
+releases controlled torque and automatically resumes after reacquisition.
+Only Stop/Esc or cancelling confirmation turns the switch off. Leaving the page
+or stopping the camera suspends motor motion while preserving that selection;
+returning to tracking resumes when ready. Hardware/control faults also preserve
+the selection but latch motion off, requiring an explicit off/on retry. They are
+never retried in a loop. The switch starts off after restarting the application.
+Normal cancellation during startup, preparation or movement is not a hardware
+fault. Actual faults remain latched even when the page releases its worker.
+The readiness or fault reason appears above the camera so it remains visible
+when the window is too short to display the bottom status area.
+UI unresponsiveness stops following even if the tracker
 continues producing images. Closing or CLI Ctrl+C cleans up tracking and the camera.
 Windows Job Objects contain descendants after a forced exit, but forced termination
 cannot guarantee torque-release commands reach hardware.
 
 ## Installation and diagnostics
+
+### Live single-hand tracking
+
+The upstream worker accepts exactly one detected hand and preserves the raw
+world landmarks even when the model's Left/Right classification changes during
+a turn. The UI identifies this as single-hand control of the right robot hand;
+keep only the intended hand in view. Two detected hands pause output. Detection,
+presence and tracking thresholds use 0.5; the configured classification confidence
+still gates accepted output. Palm/back label changes do not relabel or mirror
+world coordinates. This does not reconstruct fully occluded fingers.
+
+The pipeline submits up to 30 camera frames/s, reports processing time, and keeps
+the existing 20 Hz motor target loop. Frame timestamps are never refreshed to
+hide latency. `python scripts/check_live_tracking.py` runs a guided 60-second
+camera-only check and writes local timing/target statistics to
+`.cache/live_tracking_report.json`; it does not open a serial port.
+
+### Learn from saved demonstrations
+
+The current `thumb_root_hold.pose_ids` references the saved motor poses `paper`
+and `rock`. This constrains only thumb CMC (motor 17) and abduction (motor 14).
+Their targets share one interpolation parameter: paper `(864, 3127)` to rock
+`(783, 3222)` in `(17, 14)` order. Four-finger flexion targets, normalized against
+their saved paper/rock encoder positions, determine that parameter. It is
+smoothed and rate-limited once for both roots. Independent root combinations
+inside the two separate ranges are not allowed. Visual root angles cannot
+override the constraint; the other 14 joints retain visual following.
+
+Feedback must be within the existing 11-count deadband of a common paired target;
+the two allowed parameter intervals are intersected rather than testing a
+least-squares projection. If no common paired target qualifies, other joints halt until the roots
+return. Limits, pose signatures and pose-file changes remain checked. This uses
+the operator's tested paper/rock posture corridor, not a geometric proof that
+all possible distal-finger combinations are collision-free. No saved poses or
+endpoint calibrations are modified by enabling it.
+
+The demonstration tab displays the current learning mode without mode-switch
+buttons. The selected method is `pose_learning_v2` in
+`vision_demonstrations.json`. Existing paired visual angles
+and encoder positions are the training data; no gesture labels or new recordings
+are required. The model uses the whole visual pose to distinguish poses that have
+similar angles at one joint. Version 2 continuously maps flexion angles along the
+confirmed Inward/Outward arc; spread slopes are fitted from paired data with
+regularization. Demonstrations supply a local residual correction. It normalizes
+each feature by its recorded range, with a 15-degree floor and an observed-noise
+floor, then uses inverse fourth-power distance weighting for the residual. Identical visual
+poses with different robot targets are averaged, not rejected.
+
+`finger_pose_follow.pose_ids` selects an open and a closed saved motor pose for
+independent four-finger flexion. When enabled, these eight MCP/PIP targets
+override the whole-pose residual model: each joint's own 3D skeletal bend maps
+continuously between its recorded open/closed encoder positions. MCP estimation
+projects out lateral spread; PIP uses adjacent phalanges. The neutral zone is
+8 degrees, with full closure at 85 degrees MCP / 90 degrees PIP. These are
+initial visual ranges, not measurements of the user's finger motion. A point
+pose can therefore combine the index's paper positions with the other fingers'
+rock positions without whole-hand interpolation pulling the index off target.
+Claw poses can still bend PIP independently of MCP. Abduction, distal thumb
+control and the paired thumb-root constraint retain their existing mappings.
+Missing/invalid skeletal data pauses following; it does not silently switch
+back to the previous whole-pose targets. Saved-pose calibration signatures,
+wrapped encoder arcs, margins, smoothing, speed limits and cancellation remain
+enforced. Editing either reference pose requires restarting following. This
+mode cannot be combined with measured collision-angle mapping.
+
+Learned targets can go beyond recorded demonstrations, within the existing
+35-count limit margins. Independent four-finger targets stay between the
+selected open/closed motor positions.
+Unrecorded and unrecognized gestures still generate continuous skeletal targets;
+gesture names never gate motion. A few examples cannot guarantee accurate
+reproduction of arbitrary unseen finger combinations. This is paired motion
+learning, separate from the pretrained gesture-name display. The learned mode
+uses servo degrees internally for smoothing/rate limiting, with unchanged motor
+speed caps and fresh-feedback startup. The wrist remains manual.
+
+Saving/deleting a demonstration updates the model on the next follow start.
+Changed limits, directions or visual configuration still invalidate affected
+records. Editing the data during following stops it, requiring manual re-arm.
+Setting `enabled` to false in the demonstration store disables learned following
+without deleting examples.
+
+`python scripts/learn_demonstrations.py` evaluates the current data offline and
+writes `vision_demonstration_learning_report.json`. Training error measures
+reproduction only; `prototype_leave_one_out_mae_counts` evaluates the old
+prototype interpolation, not v2 generalization or real hardware accuracy.
+`--apply` backs up the original store once, then
+selects learned following. Neither command opens the serial port or starts motion.
+The model is deterministically rebuilt from the source records, so there is no
+separate weight file that can silently go stale. The older monotonic mapping is
+retained for existing stores without a method and the two-pose direction utility.
+Version 1 stores also retain their original interpolation until migrated with
+`scripts/learn_demonstrations.py --apply`.
+
+Before live motion, the follow worker initializes every selected motor at zero
+speed, then reads fresh encoder feedback and the latest camera frame. Slow
+initialization cannot consume a stale frame's motion lease. The UI separates
+starting/running/stopping, displays measured encoder position versus target,
+and `.cache/vision_follow_live.json` provides a local diagnostic snapshot.
+Its `motor_faults` records include command direction, starting encoder position,
+observed position, displacement, elapsed time and speed for direction failures.
+These readings can help distinguish startup from reversal; a small reverse
+reading alone does not establish whether the cause is inertia, tendon coupling
+or a hardware fault.
+
+To calibrate spread directions, save two paired demonstrations named `手指并拢`
+and `手指张开`. For each, capture the human right hand, manually match the robot
+pose, then read and save its encoders. Include the thumb's inward/outward spread.
+Run `python scripts/calibrate_visual_spread.py` to preview all five mappings, then
+add `--apply` to save them to `vision_legacy_mapping.json`. Only those two named
+poses are used; other demonstrations remain unchanged. The script requires valid
+pairs for all five spread joints before writing anything and never connects to
+hardware. Reload settings with demonstration-store `enabled` set to false
+to combine the five measured spread mappings with the eleven flexion mappings.
+Enable following explicitly on the tracking tab after reviewing the ready joints.
 
 `orca_environment.local.json` holds `conda_prefix` and `teleop_conda_prefix`.
 Source revisions are pinned in `upstream_teleop.json`; third-party dependencies are

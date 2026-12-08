@@ -1,4 +1,5 @@
 """A compact select, move, label, and mark workflow for motor limits."""
+from .utils.ui_language import tr, display_var, DisplayCombobox
 import queue
 import threading
 from pathlib import Path
@@ -54,40 +55,40 @@ class CommissioningPage(ttk.Frame):
         dock.pack(side='bottom', fill='x', pady=(p(10), 0))
         actions = tk.Frame(dock, bg=SURFACE)
         actions.pack(fill='x')
-        self.minus = ttk.Button(actions, text='\u2190 Move', style='Jog.TButton', command=lambda: self.step(-1))
+        self.minus = ttk.Button(actions, text=tr('\u2190 Move'), style='Jog.TButton', command=lambda: self.step(-1))
         self.minus.pack(side='left', padx=(0, p(8)))
-        self.plus = ttk.Button(actions, text='Move \u2192', style='Jog.TButton', command=lambda: self.step(1))
+        self.plus = ttk.Button(actions, text=tr('Move \u2192'), style='Jog.TButton', command=lambda: self.step(1))
         self.plus.pack(side='left')
         for button, sign in ((self.minus, -1), (self.plus, 1)):
             button.bind('<ButtonPress-1>', lambda event, value=sign: self.press(value))
             button.bind('<ButtonRelease-1>', lambda event: self.release_arrow())
             button.bind('<Leave>', lambda event: self.release_arrow() if self._held and self._held[1] == 'mouse' else None)
-        self.stop_button = ttk.Button(actions, text='Stop / Release torque', style='Danger.TButton', command=self.stop)
+        self.stop_button = ttk.Button(actions, text=tr('Stop / Release torque'), style='Danger.TButton', command=self.stop)
         self.stop_button.pack(side='right')
-        tk.Label(dock, textvariable=self.feedback, bg=SURFACE, fg=MUTED, anchor='w',
+        tk.Label(dock, textvariable=display_var(self.feedback), bg=SURFACE, fg=MUTED, anchor='w',
                  font=(FONT, 10)).pack(fill='x', pady=p(8))
         form = tk.Frame(dock, bg=SURFACE)
         form.pack(fill='x')
         for column, (label, variable) in enumerate((('Joint name', self.mark_joint), ('Movement direction', self.mark_direction))):
             form.columnconfigure(column, weight=1, uniform='mark')
-            tk.Label(form, text=label, bg=SURFACE, fg=INK, anchor='w').grid(row=0, column=column, sticky='w')
+            tk.Label(form, text=tr(label), bg=SURFACE, fg=INK, anchor='w').grid(row=0, column=column, sticky='w')
             if column == 0:
                 self.joint_entry = ttk.Entry(form, textvariable=variable)
                 entry = self.joint_entry
             else:
-                self.direction_entry = ttk.Combobox(form, textvariable=variable,
+                self.direction_entry = DisplayCombobox(form, textvariable=variable,
                     values=['Inward', 'Outward', 'Left', 'Right', 'Clockwise', 'Counterclockwise'])
                 entry = self.direction_entry
             entry.grid(row=1, column=column, sticky='ew', padx=(0, p(10) if column == 0 else 0), pady=p(4))
-        self.mark_button = ttk.Button(dock, text='Mark current limit', style='Primary.TButton', command=self.mark_current)
+        self.mark_button = ttk.Button(dock, text=tr('Mark current limit'), style='Primary.TButton', command=self.mark_current)
         self.mark_button.pack(anchor='w', pady=p(6))
-        tk.Label(dock, textvariable=self.status, bg=SURFACE, fg=ACCENT, anchor='w',
+        tk.Label(dock, textvariable=display_var(self.status), bg=SURFACE, fg=ACCENT, anchor='w',
                  justify='left', wraplength=p(750)).pack(fill='x', pady=(p(4), 0))
 
         toolbar = ttk.Frame(self)
         toolbar.pack(fill='x', pady=(0, p(8)))
-        ttk.Label(toolbar, text='Motor', font=(FONT, 11, 'bold')).pack(side='left', padx=(0, p(10)))
-        self.joint_box = ttk.Combobox(toolbar, textvariable=self.joint_name, state='readonly', width=45)
+        ttk.Label(toolbar, text=tr('Motor'), font=(FONT, 11, 'bold')).pack(side='left', padx=(0, p(10)))
+        self.joint_box = DisplayCombobox(toolbar, textvariable=self.joint_name, state='readonly', width=45)
         self.joint_box.pack(side='left', fill='x', expand=True)
         self.joint_box.bind('<<ComboboxSelected>>', self.select_joint)
         self.direction_entry.bind('<<ComboboxSelected>>', lambda event: self.schedule_control_focus())
@@ -95,14 +96,14 @@ class CommissioningPage(ttk.Frame):
             editor.bind('<Return>', lambda event: self.schedule_control_focus())
         for editor in (self.joint_box, self.joint_entry, self.direction_entry):
             editor.bind('<FocusIn>', lambda event: self.release_arrow(), add='+')
-        ttk.Label(self, text='1 Select motor    2 Move with arrows    3 Label and mark both ends    4 Joint control unlocks',
+        ttk.Label(self, text=tr('1 Select motor    2 Move with arrows    3 Label and mark both ends    4 Joint control unlocks'),
                   style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
         records_frame = ttk.Frame(self)
         records_frame.pack(fill='both', expand=True)
         self.records_table = ttk.Treeview(records_frame, columns=('motor', 'joint', 'left', 'right', 'state'), show='headings', height=4)
         for key, title, width in (('motor', 'Motor', 45), ('joint', 'Joint', 195), ('left', '\u2190 Limit', 140),
                                    ('right', 'Limit \u2192', 140), ('state', 'Record', 90)):
-            self.records_table.heading(key, text=title)
+            self.records_table.heading(key, text=tr(title))
             self.records_table.column(key, width=p(width), minwidth=p(40), anchor='center')
         self.records_table.pack(side='left', fill='both', expand=True)
         scrollbar = ttk.Scrollbar(records_frame, command=self.records_table.yview)
@@ -155,12 +156,12 @@ class CommissioningPage(ttk.Frame):
                             else 'Missing left mark' if 'upper' in pending_sides
                             else 'Missing right mark' if pending_sides
                             else 'Marked' if row['saved'] else 'Recorded' if row['endpoints'] else 'Not measured / Locked')
-            self.records_table.insert('', 'end', iid=row['joint'], values=(row['motor'], row['label'],
+            self.records_table.insert('', 'end', iid=row['joint'], values=tr((row['motor'], row['label'],
                 f"{row['left']} / {row['lower']}" if row['lower'] is not None else 'Not marked',
                 f"{row['right']} / {row['upper']}" if row['upper'] is not None else 'Not marked',
-                record_state))
-        self.minus.configure(text='\u2190 ' + self.direction_name(-1))
-        self.plus.configure(text=self.direction_name(1) + ' \u2192')
+                record_state)))
+        self.minus.configure(text=tr('\u2190 ' + self.direction_name(-1)))
+        self.plus.configure(text=tr(self.direction_name(1) + ' \u2192'))
         if state == 'connected' and selected and not self.worker and not self._probe_pending:
             self.request_feedback()
 
@@ -182,9 +183,9 @@ class CommissioningPage(ttk.Frame):
             self._last_sign = None
             self.mark_joint.set(row.get('label', JOINT_LABELS[joint]))
             self.mark_direction.set('')
-            self.minus.configure(text='\u2190 ' + self.direction_name(-1))
-            self.plus.configure(text=self.direction_name(1) + ' \u2192')
-            self.mark_button.configure(text='Mark current limit')
+            self.minus.configure(text=tr('\u2190 ' + self.direction_name(-1)))
+            self.plus.configure(text=tr(self.direction_name(1) + ' \u2192'))
+            self.mark_button.configure(text=tr('Mark current limit'))
             self.request_feedback()
             self.schedule_control_focus()
         except Exception as exc:
@@ -220,7 +221,7 @@ class CommissioningPage(ttk.Frame):
             self.mark_direction.set(label)
         elif previous_sign != sign:
             self.mark_direction.set('')
-        self.mark_button.configure(text='Mark \u2190 limit' if sign < 0 else 'Mark \u2192 limit')
+        self.mark_button.configure(text=tr('Mark \u2190 limit' if sign < 0 else 'Mark \u2192 limit'))
         self.request_action('step', sign)
 
     def press(self, sign, source='mouse'):

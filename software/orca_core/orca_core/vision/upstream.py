@@ -11,7 +11,7 @@ import sys
 import threading
 import uuid
 
-from .tracking import Frame, map_angles
+from .tracking import Frame, map_angles, validated_landmarks
 from ..utils.timing import monotonic
 from ..utils.process_lifetime import contain_process_tree
 
@@ -74,7 +74,14 @@ class PacketDecoder:
                     raise ValueError('Upstream image dimensions mismatch')
                 rgb = np.array(image.convert('RGB'))
         message = str(packet.get('message', 'Upstream retargeting running'))[:500]
-        return Frame(seq, stamp, rgb, targets, self.side, confidence, message), message
+        world, image_points = None, None
+        if confidence >= self.settings['min_confidence']:
+            world, image_points = validated_landmarks(
+                packet.get('world_landmarks'), packet.get('image_landmarks'))
+        from .pretrained_gestures import validated_gesture
+        gesture, gesture_score = validated_gesture(packet.get('gesture'), packet.get('gesture_score')) if world is not None else (None, 0.0)
+        return Frame(seq, stamp, rgb, targets, self.side, confidence, message,
+                     world, image_points, gesture, gesture_score), message
 
 
 class UpstreamTracker:

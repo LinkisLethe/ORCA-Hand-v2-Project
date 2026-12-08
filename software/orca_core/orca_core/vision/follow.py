@@ -19,6 +19,14 @@ def read_fresh_joint_positions(hand):
             return positions
 
 
+class TrackingUnavailable(ValueError):
+    """Fresh visual tracking may recover; hardware/control faults may not."""
+
+
+class FollowCancelled(ValueError):
+    """An explicit stop or page pause cancelled a pending control operation."""
+
+
 class FollowBridge:
     """All methods run on one worker; UI never writes to the motor bus."""
 
@@ -35,9 +43,9 @@ class FollowBridge:
 
     def validate_frame(self, frame, now):
         if frame is None or frame.targets is None or not 0 <= now - frame.timestamp <= self.settings['frame_timeout_s']:
-            raise ValueError('Hand lost or frame stale; following stopped. Re-arm manually to resume.')
+            raise TrackingUnavailable('手部丢失或画面过期；已停止，等待新画面')
         if not math.isfinite(frame.confidence) or frame.confidence < self.settings['min_confidence'] or frame.side not in ('Left', 'Right') or (self.side is not None and frame.side != self.side):
-            raise ValueError('Hand identity or confidence changed; following stopped')
+            raise TrackingUnavailable('手部识别置信度不足或身份变化；已停止，等待新画面')
         if set(frame.targets) != set(self.settings['joint_mapping']) or not all(math.isfinite(v) for v in frame.targets.values()):
             raise ValueError('Invalid visual target angles')
 
@@ -169,12 +177,21 @@ class FollowWorker:
         self._ui_heartbeat = monotonic()
         self._arming = False
         self._status = 'View only / No motor commands'
+        self._feedback = {}
+        self.fault = None
         self._thread = threading.Thread(target=self._run, daemon=True, name='orca-vision-follow')
         self._thread.start()
 
     def snapshot(self):
         with self._lock:
             return self._status
+
+    def control_snapshot(self):
+        with self._lock:
+            phase = ('stopping' if self._stop.is_set() else 'fault' if self.fault else
+                     'starting' if self._arming else 'running' if self.bridge.active else 'idle')
+            return phase, ({j: dict(v) for j, v in self._feedback.items()}
+                           if self.bridge.active and phase == 'running' else {})
 
     def arm(self, hand):
         with self._lock:
@@ -185,6 +202,7 @@ class FollowWorker:
             if self._stop.is_set():
                 raise ValueError('Releasing torque; wait before arming again')
             self._arming = True
+            self.fault = None
             try:
                 self._requests.put_nowait(hand)
             except Exception:
@@ -208,8 +226,10 @@ class FollowWorker:
             raise ValueError('UI heartbeat timeout; following stopped. Re-arm manually.')
 
     def _arm_cancelled(self):
+        if self._stop.is_set() or self._exit.is_set():
+            raise FollowCancelled('Following stopped by operator / Torque release requested')
         self._check_ui_lease()
-        return self._stop.is_set() or self._exit.is_set()
+        return False
 
     def stop(self):
         self._stop.set()
@@ -223,6 +243,8 @@ class FollowWorker:
     def _set_status(self, message):
         with self._lock:
             self._status = message
+            self._feedback = ({j: dict(v) for j, v in getattr(self.bridge, 'feedback', {}).items()}
+                              if self.bridge.active else {})
 
     def _run(self):
         try:
@@ -246,6 +268,8 @@ class FollowWorker:
                             self._check_ui_lease()
                             frame, _ = self.tracker.snapshot()
                             self.bridge.arm(hand, frame, cancelled=self._arm_cancelled)
+                            if hasattr(self.bridge, 'prepare_tracking'):
+                                self.bridge.prepare_tracking(self.tracker.snapshot, self._arm_cancelled)
                             self._check_ui_lease()
                         finally:
                             with self._lock:
@@ -258,10 +282,13 @@ class FollowWorker:
                         if hasattr(self.bridge, 'status'):
                             self._set_status(self.bridge.status)
                 except Exception as exc:
+                    self.fault = None if isinstance(exc, (TrackingUnavailable, FollowCancelled)) else str(exc)
                     self._set_status(str(exc))
                     try:
                         self.bridge.stop()
+                        self._set_status(str(exc))
                     except Exception as stop_error:
+                        self.fault = f'{exc}; {stop_error}'
                         self._set_status(f'{exc}; {stop_error}')
                         self._stop.set()
         finally:

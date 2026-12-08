@@ -52,16 +52,10 @@ def validate_motors(hand, limits, motors, *, check_signature=False):
         if type(speed) is not int or not 30 <= speed <= 300:
             raise ValueError(f'Motor {mid}: speed must be an integer in 30..300 counts/s')
         start, span = limits.arc_for(mid, limits.directions)
-        offset = (position - start) % 4096
-        tolerance = limits.ENDPOINT_TOLERANCE
-        if not limits.MARGIN - tolerance <= offset <= span - limits.MARGIN + tolerance:
-            raise ValueError(f'Motor {mid}: target must remain inside its marked travel with 35-count clearance')
         signature = calibration_signature(hand, limits, mid)
         if check_signature and entry.get('calibration') != signature:
             raise ValueError(f'Motor {mid}: calibration changed; review and save this pose again')
-        # Small feedback overruns use the existing boundary in both saved poses
-        # and commands; the recorded endpoints and motion margin never expand.
-        position = (start + max(limits.MARGIN, min(span - limits.MARGIN, offset))) % 4096
+        position = LegacyLimits.clamp_position(position, (start, span))
         result[key] = dict(position_counts=position, speed_counts_s=speed, calibration=signature)
     return result
 

@@ -15,7 +15,7 @@ JOINT_GROUPS = (
     ('Middle', (('middle_pip', 'Tip flexion'), ('middle_mcp', 'Base flexion'), ('middle_abd', 'Side spread'))),
     ('Index', (('index_pip', 'Tip flexion'), ('index_mcp', 'Base flexion'), ('index_abd', 'Side spread'))),
     ('Thumb', (('thumb_dip', 'Tip flexion'), ('thumb_mcp', 'Mid flexion'),
-                ('thumb_cmc', 'Root flexion'), ('thumb_abd', 'Root spread'))),
+                ('thumb_abd', 'Root spread'), ('thumb_cmc', 'Root flexion'))),
     ('Wrist', (('wrist', 'Wrist rotation'),)),
 )
 JOINT_LABELS = {joint: f'{finger} · {name}' for finger, joints in JOINT_GROUPS for joint, name in joints}

@@ -32,6 +32,74 @@ def test_valid_upstream_frame_preserves_degrees_and_capture_age():
     assert sample.targets == {joint: 20 for joint in FINGER_JOINTS}
     assert sample.side == 'Right'
     assert 'wrist' not in sample.targets
+    assert sample.world_landmarks is None and sample.image_landmarks is None
+
+
+def test_selected_hand_landmarks_round_trip_in_mirrored_preview_coordinates():
+    worker = runpy.run_path(str(ROOT / 'scripts/upstream_teleop_worker.py'))
+    left = [SimpleNamespace(category_name='Left', score=0.99)]
+    right = [SimpleNamespace(category_name='Right', score=0.9)]
+    world = [SimpleNamespace(x=i / 1000, y=-i / 2000, z=i / 3000) for i in range(21)]
+    image = [SimpleNamespace(x=0.2 + i / 100, y=0.3 + i / 100) for i in range(21)]
+    result = SimpleNamespace(handedness=[left, right], hand_landmarks=[[], image],
+                             hand_world_landmarks=[[], world], gestures=[
+                                 [SimpleNamespace(category_name='Closed_Fist', score=.99)],
+                                 [SimpleNamespace(category_name='Victory', score=.93)]])
+    selected = worker['select_result'](result, 'right', 0.7)
+    data = packet()
+    data['world_landmarks'], data['image_landmarks'] = worker['gesture_landmarks'](selected)
+    data['gesture'] = selected.gestures[0][0].category_name
+    data['gesture_score'] = selected.gestures[0][0].score
+    # Visual recognition remains available while retargeter scale calibrates.
+    data['targets'] = None
+    sample, _ = decoder().decode(json.loads(json.dumps(data)), now=10.1)
+    assert sample.world_landmarks[20] == (0.02, -0.01, 20 / 3000)
+    assert sample.gesture == 'Victory' and sample.gesture_score == .93
+    assert sample.image_landmarks[0] == (0.8, 0.3)
+    assert sample.image_landmarks[20] == pytest.approx((0.6, 0.5))
+    world[20].x = 100
+    assert sample.world_landmarks[20][0] == 0.02
+
+
+@pytest.mark.parametrize('field,value', [
+    ('world_landmarks', [[0, 0, 0]] * 20),
+    ('world_landmarks', [[float('nan'), 0, 0]] * 21),
+    ('world_landmarks', [[float('inf'), 0, 0]] * 21),
+    ('world_landmarks', [['0', '0', '0']] * 21),
+    ('image_landmarks', [[0, 0, 0]] * 21),
+    ('image_landmarks', [[100, 0]] * 21),
+    ('image_landmarks', None),
+])
+def test_bad_optional_landmarks_do_not_interrupt_valid_following(field, value):
+    data = packet()
+    data.update(world_landmarks=[[0.01, 0.02, 0.03]] * 21,
+                image_landmarks=[[0.2, 0.3]] * 21)
+    data[field] = value
+    sample, _ = decoder().decode(data, now=10.1)
+    assert sample.world_landmarks is None and sample.image_landmarks is None
+    assert sample.targets == data['targets']
+
+
+def test_low_confidence_clears_optional_landmarks_and_offscreen_points_are_preserved():
+    data = packet()
+    data.update(world_landmarks=[[0.01, 0.02, 0.03]] * 21,
+                image_landmarks=[[-0.1, 1.05]] * 21)
+    sample, _ = decoder().decode(data, now=10.1)
+    assert sample.image_landmarks[0] == (-0.1, 1.05)
+    data['confidence'] = 0.1
+    sample, _ = decoder().decode(data, now=10.1)
+    assert sample.world_landmarks is None and sample.image_landmarks is None
+
+
+@pytest.mark.parametrize('gesture,score', [('None', .99), ('OK', .99), ('Victory', .2),
+    ('Victory', float('nan')), ('Victory', True), ('Victory', 1.1), ([], .9)])
+def test_unrecognized_or_invalid_gesture_does_not_block_joint_targets(gesture, score):
+    data = packet()
+    data.update(world_landmarks=[[.01, .02, .03]] * 21, image_landmarks=[[.2, .3]] * 21,
+                gesture=gesture, gesture_score=score)
+    sample, _ = decoder().decode(data, now=10.1)
+    assert sample.gesture is None and sample.gesture_score == 0
+    assert sample.targets == data['targets']
 
 
 @pytest.mark.parametrize('field,value', [
@@ -153,6 +221,19 @@ def test_official_adapter_selects_right_and_rejects_ambiguous_rights():
     assert select(result, 'right', 0.7) is None
     result.handedness = [left, left]
     assert select(result, 'right', 0.7) is None
+
+
+def test_single_hand_keeps_back_of_hand_label_flips_but_never_selects_two_hands():
+    select = runpy.run_path(str(ROOT / 'scripts/upstream_teleop_worker.py'))['select_result']
+    result = SimpleNamespace(handedness=[[SimpleNamespace(category_name='Left', score=.95)]],
+                             hand_landmarks=['back'], hand_world_landmarks=['fresh-back'])
+    assert select(result, 'right', .7, single_hand=True).hand_world_landmarks == ['fresh-back']
+    result.handedness[0][0].category_name = 'Right'
+    assert select(result, 'right', .7, single_hand=True).hand_world_landmarks == ['fresh-back']
+    result.handedness *= 2
+    assert select(result, 'right', .7, single_hand=True) is None
+    result.handedness = []
+    assert select(result, 'right', .7, single_hand=True) is None
 
 
 def test_resume_ignores_inflight_frames_from_previous_camera_session():

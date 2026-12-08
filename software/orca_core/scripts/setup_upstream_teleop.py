@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -64,6 +65,12 @@ def main():
     download_sources(root, config)
     if args.download_only:
         return
+    if config.get('gesture_model_path'):
+        assets = runpy.run_path(str(root / 'orca_core/vision/assets.py'))
+        gesture_model = root / config['gesture_model_path']
+        if (not gesture_model.is_file() or hashlib.sha256(gesture_model.read_bytes()).hexdigest()
+                != assets['GESTURE_MODEL_SHA256']):
+            assets['download_gesture_model'](gesture_model)
     prefix = args.prefix or local.get('teleop_conda_prefix')
     if not prefix:
         parser.error('Pass --prefix for the dedicated Conda environment')

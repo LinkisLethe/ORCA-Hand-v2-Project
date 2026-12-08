@@ -1,4 +1,5 @@
 """Anatomical joint selector embedded in the control desk."""
+from .utils.ui_language import tr, display_var
 import tkinter as tk
 from tkinter import ttk
 import json
@@ -6,7 +7,7 @@ import logging
 from datetime import datetime, timezone
 
 from pathlib import Path
-from .utils.tk_theme import BG, SURFACE, INK, MUTED, LINE, ACCENT, LIMIT_BG, FONT, card, show_pressed_arrow
+from .utils.tk_theme import BG, SURFACE, INK, MUTED, ACCENT, LIMIT_BG, FONT, card, show_pressed_arrow
 from .utils.tk_display import focus_in_window
 
 from .joint_jog import JOINT_GROUPS, JOINT_LABELS
@@ -56,10 +57,10 @@ class JointJogPage(ttk.Frame):
         self.speed_input = ttk.Spinbox(speed_row, from_=30, to=300, increment=10,
                                        textvariable=self.hold_speed, width=5)
         self.speed_input.pack(side='right')
-        tk.Label(speed_row, text='Hold speed (counts/s)', bg=SURFACE, fg=MUTED).pack(side='right', padx=p(6))
-        tk.Label(heading, textvariable=self.selection_text, bg=SURFACE, fg=INK,
+        tk.Label(speed_row, text=tr('Hold speed (counts/s)'), bg=SURFACE, fg=MUTED).pack(side='right', padx=p(6))
+        tk.Label(heading, textvariable=display_var(self.selection_text), bg=SURFACE, fg=INK,
                  font=(FONT, 10, 'bold'), anchor='w', wraplength=p(490)).pack(side='left')
-        self.direction_label = tk.Label(dock, textvariable=self.direction_text, bg=SURFACE, fg=ACCENT,
+        self.direction_label = tk.Label(dock, textvariable=display_var(self.direction_text), bg=SURFACE, fg=ACCENT,
                                        font=(FONT, 13, 'bold'), anchor='w', wraplength=p(740))
         self.direction_label.pack(fill='x', pady=p(10))
         self.direction_frame = ttk.Frame(dock)
@@ -67,7 +68,7 @@ class JointJogPage(ttk.Frame):
                                            show='headings', height=3)
         for column, title, width in (('motor', 'Motor', 45), ('joint', 'Joint', 190), ('left', '←', 95),
                                      ('right', '→', 95), ('motion', 'Motion', 160)):
-            self.direction_table.heading(column, text=title)
+            self.direction_table.heading(column, text=tr(title))
             self.direction_table.column(column, width=p(width), minwidth=p(40), anchor='center')
         self.direction_table.pack(side='left', fill='both', expand=True)
         direction_scroll = ttk.Scrollbar(self.direction_frame, command=self.direction_table.yview)
@@ -75,11 +76,11 @@ class JointJogPage(ttk.Frame):
         self.direction_table.configure(yscrollcommand=direction_scroll.set)
         actions = tk.Frame(dock, bg=SURFACE)
         actions.pack(fill='x')
-        self.minus = ttk.Button(actions, text='←', style='Jog.TButton')
+        self.minus = ttk.Button(actions, text=tr('←'), style='Jog.TButton')
         self.minus.pack(side='left', padx=(0, p(6)))
-        self.plus = ttk.Button(actions, text='→', style='Jog.TButton')
+        self.plus = ttk.Button(actions, text=tr('→'), style='Jog.TButton')
         self.plus.pack(side='left')
-        self.stop_button = ttk.Button(actions, text='Stop / Release torque', command=self.stop,
+        self.stop_button = ttk.Button(actions, text=tr('Stop / Release torque'), command=self.stop,
                                       style='Danger.TButton')
         self.stop_button.pack(side='right')
         for button, sign in ((self.minus, -1), (self.plus, 1)):
@@ -88,23 +89,23 @@ class JointJogPage(ttk.Frame):
             button.bind('<Leave>', lambda event: self.release() if self._input_source == 'mouse' else None)
         status_row = tk.Frame(dock, bg=SURFACE)
         status_row.pack(fill='x', pady=(p(10), 0))
-        self.copy_button = ttk.Button(status_row, text='Copy status', command=self.copy_status)
+        self.copy_button = ttk.Button(status_row, text=tr('Copy status'), command=self.copy_status)
         self.copy_button.pack(side='right', padx=(p(8), 0))
-        tk.Label(status_row, textvariable=self.status, bg=SURFACE, fg=ACCENT, anchor='w',
+        tk.Label(status_row, textvariable=display_var(self.status), bg=SURFACE, fg=ACCENT, anchor='w',
                  wraplength=p(620), justify='left').pack(side='left', fill='x', expand=True)
-        tk.Label(dock, textvariable=self.targets_text, bg=SURFACE, fg=MUTED,
+        tk.Label(dock, textvariable=display_var(self.targets_text), bg=SURFACE, fg=MUTED,
                  wraplength=p(760), justify='left', font=(FONT, 9)).pack(anchor='w')
 
         toolbar = ttk.Frame(self)
         toolbar.pack(fill='x', pady=(0, p(10)))
-        ttk.Label(toolbar, text='RIGHT HAND / SELECT JOINTS', style='Muted.TLabel',
+        ttk.Label(toolbar, text=tr('RIGHT HAND / SELECT JOINTS'), style='Muted.TLabel',
                   font=(FONT, 9, 'bold')).pack(side='left')
-        self.commission_button = ttk.Button(toolbar, text='Limit calibration', command=show_commissioning)
+        self.commission_button = ttk.Button(toolbar, text=tr('Limit calibration'), command=show_commissioning)
         if show_commissioning is not None:
             self.commission_button.pack(side='left', padx=p(4))
-        self.none_button = ttk.Button(toolbar, text='Clear', command=lambda: self.select_all(False))
+        self.none_button = ttk.Button(toolbar, text=tr('Clear'), command=lambda: self.select_all(False))
         self.none_button.pack(side='right')
-        self.all_button = ttk.Button(toolbar, text='Select all', command=lambda: self.select_all(True))
+        self.all_button = ttk.Button(toolbar, text=tr('Select all'), command=lambda: self.select_all(True))
         self.all_button.pack(side='right', padx=p(6))
         viewport = ttk.Frame(self)
         viewport.pack(fill='both', expand=True)
@@ -128,18 +129,18 @@ class JointJogPage(ttk.Frame):
                        columnspan=5 if wrist else 1, sticky='nsew',
                        padx=(0, p(6)), pady=(p(10) if wrist else 0, 0))
             if wrist:
-                tk.Label(panel, text='WRIST', bg=SURFACE, fg=INK,
+                tk.Label(panel, text=tr('WRIST'), bg=SURFACE, fg=INK,
                          font=(FONT, 10, 'bold')).pack(side='left', padx=(0, p(16)))
             else:
-                tk.Label(panel, text=f'{col + 1:02d}', bg=SURFACE, fg=ACCENT,
+                tk.Label(panel, text=tr(f'{col + 1:02d}'), bg=SURFACE, fg=ACCENT,
                          font=(FONT, 9, 'bold')).pack(anchor='w')
-                tk.Label(panel, text=finger, bg=SURFACE, fg=INK,
+                tk.Label(panel, text=tr(finger), bg=SURFACE, fg=INK,
                          font=(FONT, 12, 'bold')).pack(anchor='w', pady=(p(2), p(10)))
             for joint, name in joints:
                 variable = tk.BooleanVar(self, False)
                 self.selections[joint] = variable
-                button = tk.Checkbutton(panel, text=name, variable=variable, indicatoron=False,
-                    selectcolor='#dceff1', relief='flat', offrelief='flat', overrelief='flat',
+                button = tk.Checkbutton(panel, text=tr(name), variable=variable, indicatoron=False,
+                    selectcolor=ACCENT, relief='flat', offrelief='flat', overrelief='flat',
                     bg='#f1f5f9', fg=INK, activebackground='#e4eef2', activeforeground=ACCENT,
                     disabledforeground='#8c9bad', borderwidth=0, highlightthickness=1,
                     highlightbackground=SURFACE, highlightcolor=ACCENT, cursor='hand2',
@@ -147,11 +148,11 @@ class JointJogPage(ttk.Frame):
                 button.pack(side='left' if wrist else 'top', fill='x', pady=p(3))
                 self.buttons[joint] = button
             if wrist:
-                tk.Label(panel, text='180° MAX', bg=SURFACE, fg=MUTED,
+                tk.Label(panel, text=tr('180° MAX'), bg=SURFACE, fg=MUTED,
                          font=(FONT, 9, 'bold')).pack(side='right')
-        ttk.Label(content, textvariable=self.wrist_status, style='Muted.TLabel',
+        ttk.Label(content, textvariable=display_var(self.wrist_status), style='Muted.TLabel',
                   wraplength=p(730)).pack(anchor='w', pady=(p(10), p(5)))
-        ttk.Label(content, text='Tap for a small step (11 counts). Hold to move; release to stop. Esc releases torque.',
+        ttk.Label(content, text=tr('Tap for a small step (11 counts). Hold to move; release to stop. Esc releases torque.'),
                   style='Muted.TLabel', wraplength=p(730)).pack(anchor='w', pady=(0, p(6)))
         self.top = self.winfo_toplevel()
         for sequence, callback in (('<KeyPress-Left>', lambda e: self.key_press(e, -1)),
@@ -237,7 +238,7 @@ class JointJogPage(ttk.Frame):
                 self._record_signature = signature
                 wrist_ready = 'wrist' in self._available
                 self.wrist_status.set('Wrist / Motor 1 / Maximum 180 degrees / ' + ('Ready' if wrist_ready else 'Locked: mark both endpoints in Limit calibration'))
-                self.buttons['wrist'].configure(text='Wrist rotation' if wrist_ready else 'Wrist rotation / Locked')
+                self.buttons['wrist'].configure(text=tr('Wrist rotation' if wrist_ready else 'Wrist rotation / Locked'))
             return self._available
         except Exception as exc:
             self._error = str(exc)
@@ -258,11 +259,11 @@ class JointJogPage(ttk.Frame):
         for joint, button in self.buttons.items():
             limited = joint in self._limit_hits
             button.configure(bg=LIMIT_BG if limited else '#f1f5f9',
-                             selectcolor=LIMIT_BG if limited else '#dceff1',
-                             activebackground=LIMIT_BG if limited else '#e4eef2',
-                             fg='white' if limited else INK,
-                             activeforeground='white' if limited else ACCENT,
-                             disabledforeground='white' if limited else '#8c9bad')
+                             selectcolor=LIMIT_BG if limited else ACCENT,
+                             activebackground=LIMIT_BG if limited else ACCENT if joint in selected else '#e4eef2',
+                             fg='white' if limited or joint in selected else INK,
+                             activeforeground='white' if limited or joint in selected else ACCENT,
+                             disabledforeground='white' if limited or joint in selected else '#8c9bad')
         for button, sign in ((self.minus, -1), (self.plus, 1)):
             button.configure(style='Limit.Jog.TButton' if sign in self._limit_hits.values()
                              else 'Jog.TButton')
@@ -293,9 +294,9 @@ class JointJogPage(ttk.Frame):
             current = self.direction_table.get_children()
             for index, row in enumerate(rows):
                 if index < len(current):
-                    self.direction_table.item(current[index], values=row)
+                    self.direction_table.item(current[index], values=tr(row))
                 else:
-                    self.direction_table.insert('', 'end', values=row)
+                    self.direction_table.insert('', 'end', values=tr(row))
             for item in current[len(rows):]:
                 self.direction_table.delete(item)
         else:
@@ -304,8 +305,8 @@ class JointJogPage(ttk.Frame):
                 self.direction_label.pack(fill='x', pady=10, before=self.minus.master)
             self.direction_text.set(f'\u2190 {rows[0][2]}     |     {rows[0][3]} \u2192     /     {rows[0][4]}' if rows
                                     else 'Select a joint to see its movement directions')
-        self.minus.configure(text='\u2190 ' + (rows[0][2] if len(rows) == 1 else 'Selected'))
-        self.plus.configure(text=(rows[0][3] if len(rows) == 1 else 'Selected') + ' \u2192')
+        self.minus.configure(text=tr('\u2190 ' + (rows[0][2] if len(rows) == 1 else 'Selected')))
+        self.plus.configure(text=tr((rows[0][3] if len(rows) == 1 else 'Selected') + ' \u2192'))
 
     def press(self, sign, source='mouse'):
         if self._held is not None:

@@ -137,14 +137,14 @@ def test_arm_seeds_current_pose_and_follow_obeys_speed_and_rom(hand, settings):
     assert hand.events == ['disable', 'enable']
     now = bridge.last_time + 0.05
     bridge.step(frame(1000, stamp=now), now=now)
-    assert 20 < hand.commands[-1]['index_mcp'] <= 21.50001
+    assert 20 < hand.commands[-1]['index_mcp'] <= 20 + settings['max_joint_speed_deg_s'] / settings['command_hz'] + .00001
     previous_count = len(hand.commands)
     bridge.step(frame(1000, stamp=now), now=now + 0.01)
     assert len(hand.commands) == previous_count
     # A long processing pause cannot increase the permitted step size.
     now += 10
     bridge.step(frame(1000, sequence=2, stamp=now), now=now)
-    assert hand.commands[-1]['index_mcp'] <= 23.00001
+    assert hand.commands[-1]['index_mcp'] <= 20 + 2 * settings['max_joint_speed_deg_s'] / settings['command_hz'] + .00001
     bridge.stop()
     assert not hand.motor_client._torque_enabled[2]
 

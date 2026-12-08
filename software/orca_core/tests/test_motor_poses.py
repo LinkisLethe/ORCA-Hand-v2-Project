@@ -150,7 +150,7 @@ def test_named_pose_and_default_persist_without_changing_calibration(hand, recor
 
 
 @pytest.mark.parametrize('field,value', [('position_counts', -1), ('position_counts', 4096),
-    ('position_counts', 1559), ('position_counts', True), ('speed_counts_s', 29),
+    ('position_counts', True), ('speed_counts_s', 29),
     ('speed_counts_s', 301), ('speed_counts_s', 60.5)])
 def test_invalid_parameters_never_save(hand, recorded_settings, field, value):
     motors = {'2': midpoint_motors(hand, recorded_settings)['2']}
@@ -177,8 +177,8 @@ def test_cross_zero_targets_follow_marked_arc(hand, recorded_settings):
     limits.endpoints = {1: {'Outward': 3643, 'Inward': 1191}}
     limits.arc_for.return_value = (3643, 1644)
     assert validate_motors(hand, limits, {'1': dict(position_counts=0, speed_counts_s=180)})
-    with pytest.raises(ValueError, match='clearance'):
-        validate_motors(hand, limits, {'1': dict(position_counts=2000, speed_counts_s=180)})
+    result = validate_motors(hand, limits, {'1': dict(position_counts=2000, speed_counts_s=180)})
+    assert result['1']['position_counts'] == 1156
 
 
 def test_capture_reads_positions_without_any_register_write(hand, recorded_settings):
@@ -216,9 +216,9 @@ def test_invalid_saved_pose_cannot_send_motion(hand, recorded_settings):
     serial = attach_serial(hand)
     key = save_pose(hand, recorded_settings, None, 'Center', {'2': midpoint_motors(hand, recorded_settings)['2']})
     data = read_poses(hand)
-    data['poses'][key]['motors']['2']['position_counts'] = 4095
+    data['poses'][key]['motors']['2']['position_counts'] = 4096
     pose_path(hand).write_text(json.dumps(data))
-    with pytest.raises(ValueError, match='clearance'):
+    with pytest.raises(ValueError, match='0..4095'):
         recover_on_connect(hand, recorded_settings, threading.Event(), Mock(), pose_id=key)
     assert not serial.writes
 
@@ -400,8 +400,8 @@ def test_recorded_feedback_tolerance_never_expands_command_limits(hand, recorded
     assert read_poses(hand)['poses'][key]['motors']['2']['position_counts'] == edge % 4096
     assert resolve_pose(hand, limits, key)[1]['2']['position_counts'] == edge % 4096
     motors['2']['position_counts'] = (edge + side * 4) % 4096
-    with pytest.raises(ValueError, match='clearance'):
-        save_pose(hand, recorded_settings, key, 'paper', motors)
+    save_pose(hand, recorded_settings, key, 'paper', motors)
+    assert resolve_pose(hand, limits, key)[1]['2']['position_counts'] == edge % 4096
 
 
 def test_captured_feedback_updates_selected_paper_then_saves(pose_editor, hand):
@@ -441,7 +441,7 @@ def test_jog_blocks_small_overrun_and_fills_existing_boundary(pose_editor, hand,
     assert (int(page.position.get()) - boundary) * sign < 0
 
 
-def test_capture_clamps_minor_overrun_and_rejects_larger_without_replacing_draft(pose_editor, hand):
+def test_capture_clamps_all_overruns(pose_editor, hand):
     page, _ = pose_editor
     captured = midpoint_motors(hand, page.settings_path)
     captured['2']['position_counts'] = 3064
@@ -454,7 +454,7 @@ def test_capture_clamps_minor_overrun_and_rejects_larger_without_replacing_draft
     page.capture()
     page.refresh()
     assert page.draft['2']['position_counts'] == 3061
-    assert 'Capture not applied' in page.status.get()
+    assert '3065 -> 3061' in page.status.get()
 
 
 def test_apply_motor_clamps_minor_overrun(pose_editor):

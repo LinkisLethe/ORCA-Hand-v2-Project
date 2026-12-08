@@ -35,30 +35,30 @@
     "2": {
       "joint": "index_pip",
       "endpoints": {
-        "lower": {
-          "position_counts": 750,
-          "current_ma": 13.0,
+        "upper": {
+          "position_counts": 2723,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:03:44.512916+00:00",
+          "timestamp_utc": "2026-12-08T08:56:06.765867+00:00",
           "joint_description": "Index \u00b7 Tip flexion",
-          "direction": "Inward",
+          "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         },
-        "upper": {
-          "position_counts": 2883,
-          "current_ma": 6.5,
+        "lower": {
+          "position_counts": 941,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:10:52.480811+00:00",
+          "timestamp_utc": "2026-12-08T08:56:39.318583+00:00",
           "joint_description": "Index \u00b7 Tip flexion",
-          "direction": "Outward",
+          "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        750,
-        2883
+        941,
+        2723
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -66,30 +66,30 @@
     "3": {
       "joint": "index_mcp",
       "endpoints": {
-        "upper": {
-          "position_counts": 624,
-          "current_ma": 0.0,
+        "lower": {
+          "position_counts": 3172,
+          "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:14:34.654049+00:00",
+          "timestamp_utc": "2026-12-08T08:57:23.509221+00:00",
           "joint_description": "Index \u00b7 Base flexion",
-          "direction": "Outward",
+          "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         },
-        "lower": {
-          "position_counts": 2951,
-          "current_ma": 6.5,
+        "upper": {
+          "position_counts": 533,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:15:56.579145+00:00",
+          "timestamp_utc": "2026-12-08T08:58:06.748949+00:00",
           "joint_description": "Index \u00b7 Base flexion",
-          "direction": "Inward",
+          "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        2951,
-        624
+        3172,
+        533
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -98,20 +98,20 @@
       "joint": "index_abd",
       "endpoints": {
         "lower": {
-          "position_counts": 730,
-          "current_ma": 6.5,
+          "position_counts": 850,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:18:06.873281+00:00",
+          "timestamp_utc": "2026-12-08T08:59:54.566662+00:00",
           "joint_description": "Index \u00b7 Side spread",
           "direction": "Right",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 1384,
-          "current_ma": 19.5,
+          "position_counts": 1326,
+          "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:18:29.608347+00:00",
+          "timestamp_utc": "2026-12-08T09:01:09.712419+00:00",
           "joint_description": "Index \u00b7 Side spread",
           "direction": "Left",
           "source": "operator_mark",
@@ -119,8 +119,8 @@
         }
       },
       "observed_counts": [
-        730,
-        1384
+        850,
+        1326
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -129,20 +129,20 @@
       "joint": "middle_abd",
       "endpoints": {
         "lower": {
-          "position_counts": 3101,
-          "current_ma": 6.5,
+          "position_counts": 3137,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:20:15.646654+00:00",
+          "timestamp_utc": "2026-12-08T09:03:12.393344+00:00",
           "joint_description": "Middle \u00b7 Side spread",
           "direction": "Right",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 3691,
-          "current_ma": 13.0,
+          "position_counts": 3613,
+          "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:20:52.654763+00:00",
+          "timestamp_utc": "2026-12-08T09:04:41.228443+00:00",
           "joint_description": "Middle \u00b7 Side spread",
           "direction": "Left",
           "source": "operator_mark",
@@ -150,8 +150,8 @@
         }
       },
       "observed_counts": [
-        3101,
-        3691
+        3137,
+        3613
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -160,20 +160,20 @@
       "joint": "ring_abd",
       "endpoints": {
         "lower": {
-          "position_counts": 962,
+          "position_counts": 820,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:22:29.489277+00:00",
+          "timestamp_utc": "2026-12-08T09:05:14.117458+00:00",
           "joint_description": "Ring \u00b7 Side spread",
           "direction": "Right",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 1363,
-          "current_ma": 6.5,
+          "position_counts": 1357,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:22:48.638766+00:00",
+          "timestamp_utc": "2026-12-08T09:05:47.136479+00:00",
           "joint_description": "Ring \u00b7 Side spread",
           "direction": "Left",
           "source": "operator_mark",
@@ -181,8 +181,8 @@
         }
       },
       "observed_counts": [
-        962,
-        1363
+        820,
+        1357
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -191,20 +191,20 @@
       "joint": "ring_mcp",
       "endpoints": {
         "lower": {
-          "position_counts": 3185,
+          "position_counts": 3287,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:24:01.340749+00:00",
+          "timestamp_utc": "2026-12-08T09:06:11.801005+00:00",
           "joint_description": "Ring \u00b7 Base flexion",
           "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 560,
-          "current_ma": 0.0,
+          "position_counts": 643,
+          "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:51:07.774597+00:00",
+          "timestamp_utc": "2026-12-08T09:06:36.180644+00:00",
           "joint_description": "Ring \u00b7 Base flexion",
           "direction": "Inward",
           "source": "operator_mark",
@@ -212,8 +212,8 @@
         }
       },
       "observed_counts": [
-        3185,
-        560
+        3287,
+        643
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -221,30 +221,30 @@
     "8": {
       "joint": "ring_pip",
       "endpoints": {
-        "upper": {
-          "position_counts": 2783,
+        "lower": {
+          "position_counts": 1217,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:52:03.813379+00:00",
+          "timestamp_utc": "2026-12-08T09:07:11.139255+00:00",
           "joint_description": "Ring \u00b7 Tip flexion",
-          "direction": "Outward",
+          "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         },
-        "lower": {
-          "position_counts": 1172,
+        "upper": {
+          "position_counts": 3196,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:52:36.328238+00:00",
+          "timestamp_utc": "2026-12-08T09:07:37.701681+00:00",
           "joint_description": "Ring \u00b7 Tip flexion",
-          "direction": "Inward",
+          "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        1172,
-        2783
+        1217,
+        3196
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -252,30 +252,30 @@
     "9": {
       "joint": "middle_pip",
       "endpoints": {
-        "lower": {
-          "position_counts": 2072,
+        "upper": {
+          "position_counts": 3559,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:52:48.376752+00:00",
+          "timestamp_utc": "2026-12-08T09:08:22.193409+00:00",
           "joint_description": "Middle \u00b7 Tip flexion",
-          "direction": "Inward",
+          "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         },
-        "upper": {
-          "position_counts": 3372,
-          "current_ma": 6.5,
+        "lower": {
+          "position_counts": 2408,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:53:12.672785+00:00",
+          "timestamp_utc": "2026-12-08T09:08:44.725658+00:00",
           "joint_description": "Middle \u00b7 Tip flexion",
-          "direction": "Outward",
+          "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        2072,
-        3372
+        2408,
+        3559
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -284,20 +284,20 @@
       "joint": "middle_mcp",
       "endpoints": {
         "lower": {
-          "position_counts": 1012,
+          "position_counts": 740,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:54:47.446040+00:00",
+          "timestamp_utc": "2026-12-08T09:09:35.355468+00:00",
           "joint_description": "Middle \u00b7 Base flexion",
           "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 2062,
-          "current_ma": 6.5,
+          "position_counts": 1999,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:55:16.849943+00:00",
+          "timestamp_utc": "2026-12-08T09:10:02.134525+00:00",
           "joint_description": "Middle \u00b7 Base flexion",
           "direction": "Outward",
           "source": "operator_mark",
@@ -305,8 +305,8 @@
         }
       },
       "observed_counts": [
-        1012,
-        2062
+        740,
+        1999
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -315,20 +315,20 @@
       "joint": "pinky_pip",
       "endpoints": {
         "lower": {
-          "position_counts": 1778,
+          "position_counts": 1932,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:55:38.343646+00:00",
+          "timestamp_utc": "2026-12-08T09:10:27.219076+00:00",
           "joint_description": "Little \u00b7 Tip flexion",
           "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 3223,
+          "position_counts": 3629,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:55:56.445608+00:00",
+          "timestamp_utc": "2026-12-08T09:10:53.347055+00:00",
           "joint_description": "Little \u00b7 Tip flexion",
           "direction": "Inward",
           "source": "operator_mark",
@@ -336,8 +336,8 @@
         }
       },
       "observed_counts": [
-        1778,
-        3223
+        1932,
+        3629
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -346,20 +346,20 @@
       "joint": "pinky_mcp",
       "endpoints": {
         "lower": {
-          "position_counts": 236,
+          "position_counts": 242,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:56:32.966971+00:00",
+          "timestamp_utc": "2026-12-08T09:11:47.732210+00:00",
           "joint_description": "Little \u00b7 Base flexion",
           "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 1304,
+          "position_counts": 1525,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:56:50.767524+00:00",
+          "timestamp_utc": "2026-12-08T09:13:41.050809+00:00",
           "joint_description": "Little \u00b7 Base flexion",
           "direction": "Outward",
           "source": "operator_mark",
@@ -367,8 +367,8 @@
         }
       },
       "observed_counts": [
-        236,
-        1304
+        242,
+        1525
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -376,30 +376,30 @@
     "13": {
       "joint": "pinky_abd",
       "endpoints": {
-        "upper": {
-          "position_counts": 1654,
-          "current_ma": 6.5,
+        "lower": {
+          "position_counts": 1338,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:57:13.811791+00:00",
+          "timestamp_utc": "2026-12-08T09:13:54.435523+00:00",
           "joint_description": "Little \u00b7 Side spread",
-          "direction": "Right",
+          "direction": "Left",
           "source": "operator_mark",
           "note": ""
         },
-        "lower": {
-          "position_counts": 1267,
-          "current_ma": 0.0,
+        "upper": {
+          "position_counts": 1883,
+          "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:57:31.695454+00:00",
+          "timestamp_utc": "2026-12-08T09:14:07.067776+00:00",
           "joint_description": "Little \u00b7 Side spread",
-          "direction": "Left",
+          "direction": "Right",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        1267,
-        1654
+        1338,
+        1883
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -408,29 +408,29 @@
       "joint": "thumb_abd",
       "endpoints": {
         "lower": {
-          "position_counts": 2835,
-          "current_ma": 0.0,
+          "position_counts": 2918,
+          "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:59:25.855874+00:00",
+          "timestamp_utc": "2026-12-08T09:15:46.265664+00:00",
           "joint_description": "Thumb \u00b7 Root spread",
-          "direction": "Outward",
+          "direction": "Left",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 3343,
-          "current_ma": 0.0,
+          "position_counts": 3324,
+          "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:59:39.646039+00:00",
+          "timestamp_utc": "2026-12-08T09:16:08.666289+00:00",
           "joint_description": "Thumb \u00b7 Root spread",
-          "direction": "Inward",
+          "direction": "Right",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        2835,
-        3343
+        2918,
+        3324
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -439,20 +439,20 @@
       "joint": "thumb_mcp",
       "endpoints": {
         "lower": {
-          "position_counts": 2539,
+          "position_counts": 2689,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T12:59:54.367495+00:00",
+          "timestamp_utc": "2026-12-08T09:16:32.346463+00:00",
           "joint_description": "Thumb \u00b7 Mid flexion",
           "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 3894,
+          "position_counts": 4015,
           "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T13:00:13.148592+00:00",
+          "timestamp_utc": "2026-12-08T09:16:54.049448+00:00",
           "joint_description": "Thumb \u00b7 Mid flexion",
           "direction": "Outward",
           "source": "operator_mark",
@@ -460,8 +460,8 @@
         }
       },
       "observed_counts": [
-        2539,
-        3894
+        2689,
+        4015
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -469,30 +469,30 @@
     "16": {
       "joint": "thumb_dip",
       "endpoints": {
-        "lower": {
-          "position_counts": 1013,
+        "upper": {
+          "position_counts": 2321,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T13:00:22.541309+00:00",
+          "timestamp_utc": "2026-12-08T09:17:51.257172+00:00",
           "joint_description": "Thumb \u00b7 Tip flexion",
-          "direction": "Inward",
+          "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         },
-        "upper": {
-          "position_counts": 2473,
+        "lower": {
+          "position_counts": 770,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T13:00:37.378867+00:00",
+          "timestamp_utc": "2026-12-08T09:18:14.363803+00:00",
           "joint_description": "Thumb \u00b7 Tip flexion",
-          "direction": "Outward",
+          "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        1013,
-        2473
+        770,
+        2321
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
@@ -500,30 +500,30 @@
     "17": {
       "joint": "thumb_cmc",
       "endpoints": {
-        "lower": {
-          "position_counts": 241,
+        "upper": {
+          "position_counts": 899,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T13:00:50.496636+00:00",
+          "timestamp_utc": "2026-12-08T09:18:24.331814+00:00",
           "joint_description": "Thumb \u00b7 Root flexion",
-          "direction": "Inward",
+          "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         },
-        "upper": {
-          "position_counts": 787,
+        "lower": {
+          "position_counts": 384,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-07T13:01:03.737193+00:00",
+          "timestamp_utc": "2026-12-08T09:18:45.147317+00:00",
           "joint_description": "Thumb \u00b7 Root flexion",
-          "direction": "Outward",
+          "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        241,
-        787
+        384,
+        899
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true

@@ -9,113 +9,113 @@
   "2": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Inward": 750,
-      "Outward": 2883
+      "Outward": 2723,
+      "Inward": 941
     }
   },
   "3": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Outward": 624,
-      "Inward": 2951
+      "Inward": 3172,
+      "Outward": 533
     }
   },
   "4": {
     "positive_direction": "Left",
     "endpoints": {
-      "Right": 730,
-      "Left": 1384
+      "Right": 850,
+      "Left": 1326
     }
   },
   "5": {
     "positive_direction": "Left",
     "endpoints": {
-      "Right": 3101,
-      "Left": 3691
+      "Right": 3137,
+      "Left": 3613
     }
   },
   "6": {
     "positive_direction": "Left",
     "endpoints": {
-      "Right": 962,
-      "Left": 1363
+      "Right": 820,
+      "Left": 1357
     }
   },
   "7": {
     "positive_direction": "Inward",
     "endpoints": {
-      "Outward": 3185,
-      "Inward": 560
+      "Outward": 3287,
+      "Inward": 643
     }
   },
   "8": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Outward": 2783,
-      "Inward": 1172
+      "Inward": 1217,
+      "Outward": 3196
     }
   },
   "9": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Inward": 2072,
-      "Outward": 3372
+      "Outward": 3559,
+      "Inward": 2408
     }
   },
   "10": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Inward": 1012,
-      "Outward": 2062
+      "Inward": 740,
+      "Outward": 1999
     }
   },
   "11": {
     "positive_direction": "Inward",
     "endpoints": {
-      "Outward": 1778,
-      "Inward": 3223
+      "Outward": 1932,
+      "Inward": 3629
     }
   },
   "12": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Inward": 236,
-      "Outward": 1304
+      "Inward": 242,
+      "Outward": 1525
     }
   },
   "13": {
     "positive_direction": "Right",
     "endpoints": {
-      "Right": 1654,
-      "Left": 1267
+      "Left": 1338,
+      "Right": 1883
     }
   },
   "14": {
-    "positive_direction": "Inward",
+    "positive_direction": "Right",
     "endpoints": {
-      "Outward": 2835,
-      "Inward": 3343
+      "Left": 2918,
+      "Right": 3324
     }
   },
   "15": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Inward": 2539,
-      "Outward": 3894
+      "Inward": 2689,
+      "Outward": 4015
     }
   },
   "16": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Inward": 1013,
-      "Outward": 2473
+      "Outward": 2321,
+      "Inward": 770
     }
   },
   "17": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Inward": 241,
-      "Outward": 787
+      "Outward": 899,
+      "Inward": 384
     }
   }
 }

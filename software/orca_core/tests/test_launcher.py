@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from orca_core.launcher import ConnectionController, LauncherWindow, DEFAULT_HAND_CONFIG
+from orca_core.utils.tk_theme import ACCENT
 from orca_core.hardware.motor_factory import create_mock_motor_client
 from tests.test_limit_debug import settings_path
 
@@ -323,6 +324,10 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
     (launcher.settings_path.parent / source.name).write_bytes(source.read_bytes())
     launcher.show_vision()
     page = launcher.vision_page
+    # This test supplies endpoint records only, not the workstation's saved poses.
+    page.tracker.settings.pop('thumb_root_hold', None)
+    page._mapping_next_refresh = 0
+    page.refresh_mappings()
     assert page._mapping_ready
     assert page._mapping_rows['index_pip'] == '2 / Ready'
     assert 'direction_at_max' in page._mapping_rows['index_abd']
@@ -330,12 +335,13 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
     monkeypatch.setattr(ui, 'LegacyFollowWorker', factory)
     page.confirmed.set(True)
     page.arm()
+    page._start_follow()  # The UI normally starts after fresh-frame readiness.
     factory.assert_called_once_with(page.tracker, page.tracker.settings, page.settings_path, ui_timeout_s=.35)
     factory.return_value.arm.assert_called_once_with(raw_hand)
 
 
 def test_joint_controls_are_named_and_embedded_without_hardware(launcher):
-    assert set(launcher.nav_buttons) == {'home', 'joints', 'references', 'vision', 'poses'}
+    assert set(launcher.nav_buttons) == {'home', 'joints', 'references', 'vision', 'poses', 'game'}
     launcher.show_joints()
     page = launcher.joint_page
     assert launcher.active_page == 'joints'
@@ -736,7 +742,7 @@ def test_keyboard_arrow_display_matches_key_even_when_mouse_is_over_other_button
     assert pressed.instate(['pressed'])
     assert other.instate(['!pressed'])
     style = ttk.Style(page)
-    assert style.lookup('Jog.TButton', 'background', ('pressed',)) == ACCENT
+    assert style.lookup('Jog.TButton', 'background', ('pressed',)) == '#064651'
     assert style.lookup('Jog.TButton', 'background', ('active',)) == SURFACE
     # A refresh must not move the pressed indication to the disabled arrow.
     page.refresh()
@@ -860,7 +866,7 @@ def test_wrist_card_unlocks_only_after_both_marks_are_saved(launcher, raw_hand):
     page.release()
     wait(page.worker, lambda: page.worker.snapshot()[1])
     page.refresh()
-    assert page.buttons['wrist']['selectcolor'] == '#dceff1'
+    assert page.buttons['wrist']['selectcolor'] == ACCENT
     assert str(page.plus['style']) == 'Jog.TButton'
 
 
@@ -886,7 +892,7 @@ def test_limit_colors_only_affected_joint_and_arrow_while_other_joint_moves(laun
     assert page.buttons['index_pip']['bg'] == LIMIT_BG
     assert page.buttons['index_pip']['selectcolor'] == LIMIT_BG
     assert page.buttons['index_pip']['disabledforeground'] == 'white'
-    assert page.buttons['index_mcp']['selectcolor'] == '#dceff1'
+    assert page.buttons['index_mcp']['selectcolor'] == ACCENT
     blocked, retreat = (page.plus, page.minus) if sign > 0 else (page.minus, page.plus)
     assert str(blocked['style']) == 'Limit.Jog.TButton'
     assert str(retreat['style']) == 'Jog.TButton'

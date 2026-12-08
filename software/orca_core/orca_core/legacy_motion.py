@@ -1,7 +1,7 @@
 """Working legacy controller, extracted from Desktop/robo test/test.py.
 
-Only dependency binding changed: serial transport and endpoint settings are injected.
-Motion ordering, stopping behavior and register packets retain the original logic.
+Serial transport and endpoint settings are injected. Position baselines are
+sampled after mode/torque initialization, before nonzero commands.
 """
 import struct
 import time
@@ -147,9 +147,10 @@ def position_delta(previous, current):
 
 class StepController:
 
-    def __init__(self, bus, limits):
+    def __init__(self, bus, limits, *, check_direction=True):
         self.bus = bus
         self.limits = limits
+        self.check_direction = check_direction
         self.modified = set()
         self.prepared = set()
         self.active = {}
@@ -161,6 +162,8 @@ class StepController:
         self.speed = SPEED
         self.limited = set()
         self.slowed = set()
+        self.start_positions = {}
+        self.last_fault = None
 
     def prepare(self, ids):
         for motor_id in ids:
@@ -178,6 +181,7 @@ class StepController:
             self.prepared.add(motor_id)
 
     def start(self, ids, direction, continuous=False, speed=None):
+        self.last_fault = None
         self.continuous = continuous
         self.speed = SPEED if speed is None else speed
         self.limited.clear()
@@ -189,6 +193,16 @@ class StepController:
                 self.limited.add(motor_id)
         ids = [motor_id for motor_id in ids if motor_id not in self.limited]
         self.prepare(ids)
+        # Mode changes and torque engagement can shift a tendon-loaded joint.
+        # That displacement preceded our command, so it is not evidence of
+        # reversed motion. Recheck limits at the new baseline before starting.
+        for motor_id in ids:
+            positions[motor_id] = self.bus.read_position(motor_id)
+            arc = self.limits.arc_for(motor_id, self.directions)
+            if arc is not None and self.limits.distance_to_limit(positions[motor_id], direction, arc) <= self.limits.MARGIN:
+                self.limited.add(motor_id)
+        ids = [motor_id for motor_id in ids if motor_id not in self.limited]
+        self.start_positions = {motor_id: positions[motor_id] for motor_id in ids}
         self.active = {motor_id: [positions[motor_id], 0] for motor_id in ids}
         self.last_step = {motor_id: 0 for motor_id in positions}
         self.direction = direction
@@ -209,8 +223,15 @@ class StepController:
             state[1] += position_delta(state[0], position)
             state[0] = position
             self.last_step[motor_id] = state[1]
-            if state[1] * self.direction < -3:
-                raise RuntimeError(f'ID {motor_id}: Unexpected movement direction')
+            if self.check_direction and state[1] * self.direction < -3:
+                self.last_fault = dict(motor=motor_id, command_direction=self.direction,
+                    start_position=self.start_positions[motor_id], position=position,
+                    delta_counts=state[1], elapsed_s=time.monotonic() - self.started,
+                    speed_command=self.speed)
+                self.halt()
+                raise RuntimeError(f'ID {motor_id}: Unexpected movement direction '
+                    f'(command {self.direction:+d}, encoder {self.start_positions[motor_id]} -> {position}, '
+                    f'delta {state[1]:+d} counts); stopped')
             arc = self.limits.arc_for(motor_id, self.directions)
             if arc is not None:
                 distance = self.limits.distance_to_limit(position, self.direction, arc)

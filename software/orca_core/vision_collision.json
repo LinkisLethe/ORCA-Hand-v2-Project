@@ -1,5 +1,5 @@
 {
-  "enabled": true,
+  "enabled": false,
   "hardware_match_verified": false,
   "cad_axis_lines_verified": true,
   "v1000_solid_coverage_verified": true,

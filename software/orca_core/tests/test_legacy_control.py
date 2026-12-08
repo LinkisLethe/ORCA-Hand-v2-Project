@@ -32,8 +32,77 @@ def test_wrist_cross_zero_interval_accepts_both_sides(position):
     assert LegacyLimits.distance_to_limit(position, 1, arc) >= 0
 
 
+def motion_with_torque_shift(position_after_prepare):
+    port = SerialServo()
+    bus = LegacyBus(port)
+    limits = Mock(MARGIN=35)
+    limits.arc_for.return_value = (1000, 2000)
+    limits.distance_to_limit = LegacyLimits.distance_to_limit
+    controller = StepController(bus, limits)
+    prepare = controller.prepare
+    def shifted(ids):
+        prepare(ids)
+        port.registers[13][56] = position_after_prepare
+    controller.prepare = shifted
+    return controller, port
+
+
+def test_torque_engagement_displacement_is_not_commanded_reverse_motion():
+    controller, port = motion_with_torque_shift(1990)
+    try:
+        controller.start([13], 1)
+        assert controller.start_positions[13] == 1990
+        assert controller.poll()
+        assert controller.last_step[13] == 1
+        assert controller.last_fault is None
+    finally:
+        controller.stop()
+
+
+def test_limit_is_rechecked_after_torque_engagement():
+    controller, port = motion_with_torque_shift(2980)
+    try:
+        controller.start([13], 1)
+        assert not controller.active
+        assert controller.limited == {13}
+        assert not any(addr == 46 and value for _, addr, value in port.writes)
+    finally:
+        controller.stop()
+
+
+def test_real_reverse_motion_stops_and_preserves_diagnostics():
+    controller, port = motion_with_torque_shift(2000)
+    try:
+        controller.start([13], 1)
+        port.registers[13][56] = 1990
+        with pytest.raises(RuntimeError, match='command \\+1, encoder 2000 -> 1991'):
+            controller.poll()
+        assert port.registers[13][46] == 0
+        assert not controller.active
+        assert controller.last_fault['delta_counts'] == -9
+        assert controller.last_fault['motor'] == 13
+    finally:
+        controller.stop()
+
+
+@pytest.mark.parametrize('arc', [(3643, 1644), (1000, 1200), (0, 1500)])
+def test_clamp_every_encoder_value_is_bounded_and_idempotent(arc):
+    start, span = arc
+    for position in range(4096):
+        target = LegacyLimits.clamp_position(position, arc)
+        assert 35 <= (target - start) % 4096 <= span - 35
+        assert LegacyLimits.clamp_position(target, arc) == target
+        if 35 <= (position - start) % 4096 <= span - 35:
+            assert target == position
+
+
+@pytest.mark.parametrize('position,target', [(990, 1035), (2210, 2165), (0, 1035), (3000, 2165)])
+def test_clamp_uses_nearest_end_of_confirmed_arc(position, target):
+    assert LegacyLimits.clamp_position(position, (1000, 1200)) == target
+
+
 @pytest.mark.parametrize('position', [1195, 2047, 3639])
-def test_wrist_outside_interval_explains_position_and_blocks_before_writes(position):
+def test_wrist_outside_interval_blocks_outward_and_allows_retreat(position):
     serial = SerialServo()
     serial.registers[1][56] = position
     limits = Mock()
@@ -41,16 +110,17 @@ def test_wrist_outside_interval_explains_position_and_blocks_before_writes(posit
     limits.arc_for.return_value = (3643, (1191 - 3643) % 4096)
     limits.distance_to_limit = LegacyLimits.distance_to_limit
     controller = StepController(LegacyBus(serial), limits)
-    for sign in (-1, 1):
-        with pytest.raises(ValueError) as error:
-            controller.start([1], sign)
-        assert f'Position {position} counts' in str(error.value)
-        assert '3643..4095 or 0..1191 (across zero)' in str(error.value)
-        assert not serial.writes
+    outward = -1 if position == 3639 else 1
+    controller.start([1], outward)
+    assert not serial.writes
+    assert controller.limited == {1}
+    controller.start([1], -outward)
+    assert 1 in controller.active
+    controller.stop()
 
 
 @pytest.mark.parametrize('start,span', [(3643, 1644), (1000, 1200), (0, 1500)])
-@pytest.mark.parametrize('overshoot', [1, 3])
+@pytest.mark.parametrize('overshoot', [1, 3, 50, 500])
 @pytest.mark.parametrize('side', [-1, 1])
 def test_small_endpoint_overshoot_blocks_outward_but_allows_retreat(start, span, overshoot, side):
     position = (start - overshoot if side < 0 else start + span + overshoot) % 4096

@@ -6,7 +6,7 @@
       "name": "Custom center",
       "motors": {
         "1": {
-          "position_counts": 562,
+          "position_counts": 664,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "wrist",
@@ -18,25 +18,25 @@
           }
         },
         "2": {
-          "position_counts": 1816,
+          "position_counts": 1818,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_pip",
             "endpoints": {
-              "Inward": 750,
-              "Outward": 2883
+              "Outward": 2723,
+              "Inward": 941
             },
             "positive_direction": "Outward"
           }
         },
         "3": {
-          "position_counts": 3836,
+          "position_counts": 3707,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_mcp",
             "endpoints": {
-              "Outward": 624,
-              "Inward": 2951
+              "Inward": 3172,
+              "Outward": 533
             },
             "positive_direction": "Outward"
           }
@@ -47,164 +47,164 @@
           "calibration": {
             "joint": "index_abd",
             "endpoints": {
-              "Right": 730,
-              "Left": 1384
+              "Right": 850,
+              "Left": 1326
             },
             "positive_direction": "Left"
           }
         },
         "5": {
-          "position_counts": 3396,
+          "position_counts": 3349,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_abd",
             "endpoints": {
-              "Right": 3101,
-              "Left": 3691
+              "Right": 3137,
+              "Left": 3613
             },
             "positive_direction": "Left"
           }
         },
         "6": {
-          "position_counts": 1162,
+          "position_counts": 1098,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_abd",
             "endpoints": {
-              "Right": 962,
-              "Left": 1363
+              "Right": 820,
+              "Left": 1357
             },
             "positive_direction": "Left"
           }
         },
         "7": {
-          "position_counts": 3920,
+          "position_counts": 123,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_mcp",
             "endpoints": {
-              "Outward": 3185,
-              "Inward": 560
+              "Outward": 3287,
+              "Inward": 643
             },
             "positive_direction": "Inward"
           }
         },
         "8": {
-          "position_counts": 1978,
+          "position_counts": 2247,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_pip",
             "endpoints": {
-              "Outward": 2783,
-              "Inward": 1172
+              "Inward": 1217,
+              "Outward": 3196
             },
             "positive_direction": "Outward"
           }
         },
         "9": {
-          "position_counts": 2722,
+          "position_counts": 3161,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_pip",
             "endpoints": {
-              "Inward": 2072,
-              "Outward": 3372
+              "Outward": 3559,
+              "Inward": 2408
             },
             "positive_direction": "Outward"
           }
         },
         "10": {
-          "position_counts": 1537,
+          "position_counts": 1394,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_mcp",
             "endpoints": {
-              "Inward": 1012,
-              "Outward": 2062
+              "Inward": 740,
+              "Outward": 1999
             },
             "positive_direction": "Outward"
           }
         },
         "11": {
-          "position_counts": 2500,
+          "position_counts": 2695,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_pip",
             "endpoints": {
-              "Outward": 1778,
-              "Inward": 3223
+              "Outward": 1932,
+              "Inward": 3629
             },
             "positive_direction": "Inward"
           }
         },
         "12": {
-          "position_counts": 770,
+          "position_counts": 851,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_mcp",
             "endpoints": {
-              "Inward": 236,
-              "Outward": 1304
+              "Inward": 242,
+              "Outward": 1525
             },
             "positive_direction": "Outward"
           }
         },
         "13": {
-          "position_counts": 1460,
+          "position_counts": 1638,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_abd",
             "endpoints": {
-              "Right": 1654,
-              "Left": 1267
+              "Left": 1338,
+              "Right": 1883
             },
             "positive_direction": "Right"
           }
         },
         "14": {
-          "position_counts": 3089,
+          "position_counts": 3079,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_abd",
             "endpoints": {
-              "Outward": 2835,
-              "Inward": 3343
+              "Left": 2918,
+              "Right": 3324
             },
-            "positive_direction": "Inward"
+            "positive_direction": "Right"
           }
         },
         "15": {
-          "position_counts": 3216,
+          "position_counts": 3461,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_mcp",
             "endpoints": {
-              "Inward": 2539,
-              "Outward": 3894
+              "Inward": 2689,
+              "Outward": 4015
             },
             "positive_direction": "Outward"
           }
         },
         "16": {
-          "position_counts": 1743,
+          "position_counts": 1478,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_dip",
             "endpoints": {
-              "Inward": 1013,
-              "Outward": 2473
+              "Outward": 2321,
+              "Inward": 770
             },
             "positive_direction": "Outward"
           }
         },
         "17": {
-          "position_counts": 693,
+          "position_counts": 656,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_cmc",
             "endpoints": {
-              "Inward": 241,
-              "Outward": 787
+              "Outward": 899,
+              "Inward": 384
             },
             "positive_direction": "Outward"
           }
@@ -215,7 +215,7 @@
       "name": "scissors",
       "motors": {
         "1": {
-          "position_counts": 549,
+          "position_counts": 665,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "wrist",
@@ -227,193 +227,193 @@
           }
         },
         "2": {
-          "position_counts": 1949,
+          "position_counts": 2075,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_pip",
             "endpoints": {
-              "Inward": 750,
-              "Outward": 2883
+              "Outward": 2723,
+              "Inward": 941
             },
             "positive_direction": "Outward"
           }
         },
         "3": {
-          "position_counts": 254,
+          "position_counts": 159,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_mcp",
             "endpoints": {
-              "Outward": 624,
-              "Inward": 2951
+              "Inward": 3172,
+              "Outward": 533
             },
             "positive_direction": "Outward"
           }
         },
         "4": {
-          "position_counts": 1111,
+          "position_counts": 1058,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_abd",
             "endpoints": {
-              "Right": 730,
-              "Left": 1384
+              "Right": 850,
+              "Left": 1326
             },
             "positive_direction": "Left"
           }
         },
         "5": {
-          "position_counts": 3406,
+          "position_counts": 3418,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_abd",
             "endpoints": {
-              "Right": 3101,
-              "Left": 3691
+              "Right": 3137,
+              "Left": 3613
             },
             "positive_direction": "Left"
           }
         },
         "6": {
-          "position_counts": 1105,
+          "position_counts": 1071,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_abd",
             "endpoints": {
-              "Right": 962,
-              "Left": 1363
+              "Right": 820,
+              "Left": 1357
             },
             "positive_direction": "Left"
           }
         },
         "7": {
-          "position_counts": 3701,
+          "position_counts": 603,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_mcp",
             "endpoints": {
-              "Outward": 3185,
-              "Inward": 560
+              "Outward": 3287,
+              "Inward": 643
             },
             "positive_direction": "Inward"
           }
         },
         "8": {
-          "position_counts": 2027,
+          "position_counts": 1400,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_pip",
             "endpoints": {
-              "Outward": 2783,
-              "Inward": 1172
+              "Inward": 1217,
+              "Outward": 3196
             },
             "positive_direction": "Outward"
           }
         },
         "9": {
-          "position_counts": 3061,
+          "position_counts": 3386,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_pip",
             "endpoints": {
-              "Inward": 2072,
-              "Outward": 3372
+              "Outward": 3559,
+              "Inward": 2408
             },
             "positive_direction": "Outward"
           }
         },
         "10": {
-          "position_counts": 1966,
+          "position_counts": 1797,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_mcp",
             "endpoints": {
-              "Inward": 1012,
-              "Outward": 2062
+              "Inward": 740,
+              "Outward": 1999
             },
             "positive_direction": "Outward"
           }
         },
         "11": {
-          "position_counts": 2320,
+          "position_counts": 3531,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_pip",
             "endpoints": {
-              "Outward": 1778,
-              "Inward": 3223
+              "Outward": 1932,
+              "Inward": 3629
             },
             "positive_direction": "Inward"
           }
         },
         "12": {
-          "position_counts": 1193,
+          "position_counts": 292,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_mcp",
             "endpoints": {
-              "Inward": 236,
-              "Outward": 1304
+              "Inward": 242,
+              "Outward": 1525
             },
             "positive_direction": "Outward"
           }
         },
         "13": {
-          "position_counts": 1619,
+          "position_counts": 1637,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_abd",
             "endpoints": {
-              "Right": 1654,
-              "Left": 1267
+              "Left": 1338,
+              "Right": 1883
             },
             "positive_direction": "Right"
           }
         },
         "14": {
-          "position_counts": 2902,
+          "position_counts": 3220,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_abd",
             "endpoints": {
-              "Outward": 2835,
-              "Inward": 3343
+              "Left": 2918,
+              "Right": 3324
             },
-            "positive_direction": "Inward"
+            "positive_direction": "Right"
           }
         },
         "15": {
-          "position_counts": 3282,
+          "position_counts": 3125,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_mcp",
             "endpoints": {
-              "Inward": 2539,
-              "Outward": 3894
+              "Inward": 2689,
+              "Outward": 4015
             },
             "positive_direction": "Outward"
           }
         },
         "16": {
-          "position_counts": 1977,
+          "position_counts": 1118,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_dip",
             "endpoints": {
-              "Inward": 1013,
-              "Outward": 2473
+              "Outward": 2321,
+              "Inward": 770
             },
             "positive_direction": "Outward"
           }
         },
         "17": {
-          "position_counts": 436,
+          "position_counts": 781,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_cmc",
             "endpoints": {
-              "Inward": 241,
-              "Outward": 787
+              "Outward": 899,
+              "Inward": 384
             },
             "positive_direction": "Outward"
           }
@@ -424,7 +424,7 @@
       "name": "paper",
       "motors": {
         "1": {
-          "position_counts": 565,
+          "position_counts": 664,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "wrist",
@@ -436,193 +436,193 @@
           }
         },
         "2": {
-          "position_counts": 1930,
+          "position_counts": 1885,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_pip",
             "endpoints": {
-              "Inward": 750,
-              "Outward": 2883
+              "Outward": 2723,
+              "Inward": 941
             },
             "positive_direction": "Outward"
           }
         },
         "3": {
-          "position_counts": 115,
+          "position_counts": 4,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_mcp",
             "endpoints": {
-              "Outward": 624,
-              "Inward": 2951
+              "Inward": 3172,
+              "Outward": 533
             },
             "positive_direction": "Outward"
           }
         },
         "4": {
-          "position_counts": 974,
+          "position_counts": 1057,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_abd",
             "endpoints": {
-              "Right": 730,
-              "Left": 1384
+              "Right": 850,
+              "Left": 1326
             },
             "positive_direction": "Left"
           }
         },
         "5": {
-          "position_counts": 3412,
+          "position_counts": 3349,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_abd",
             "endpoints": {
-              "Right": 3101,
-              "Left": 3691
+              "Right": 3137,
+              "Left": 3613
             },
             "positive_direction": "Left"
           }
         },
         "6": {
-          "position_counts": 1214,
+          "position_counts": 1097,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_abd",
             "endpoints": {
-              "Right": 962,
-              "Left": 1363
+              "Right": 820,
+              "Left": 1357
             },
             "positive_direction": "Left"
           }
         },
         "7": {
-          "position_counts": 525,
+          "position_counts": 3822,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_mcp",
             "endpoints": {
-              "Outward": 3185,
-              "Inward": 560
+              "Outward": 3287,
+              "Inward": 643
             },
             "positive_direction": "Inward"
           }
         },
         "8": {
-          "position_counts": 1331,
+          "position_counts": 2414,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_pip",
             "endpoints": {
-              "Outward": 2783,
-              "Inward": 1172
+              "Inward": 1217,
+              "Outward": 3196
             },
             "positive_direction": "Outward"
           }
         },
         "9": {
-          "position_counts": 3073,
+          "position_counts": 3225,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_pip",
             "endpoints": {
-              "Inward": 2072,
-              "Outward": 3372
+              "Outward": 3559,
+              "Inward": 2408
             },
             "positive_direction": "Outward"
           }
         },
         "10": {
-          "position_counts": 1965,
+          "position_counts": 1652,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_mcp",
             "endpoints": {
-              "Inward": 1012,
-              "Outward": 2062
+              "Inward": 740,
+              "Outward": 1999
             },
             "positive_direction": "Outward"
           }
         },
         "11": {
-          "position_counts": 2986,
+          "position_counts": 2604,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_pip",
             "endpoints": {
-              "Outward": 1778,
-              "Inward": 3223
+              "Outward": 1932,
+              "Inward": 3629
             },
             "positive_direction": "Inward"
           }
         },
         "12": {
-          "position_counts": 322,
+          "position_counts": 1242,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_mcp",
             "endpoints": {
-              "Inward": 236,
-              "Outward": 1304
+              "Inward": 242,
+              "Outward": 1525
             },
             "positive_direction": "Outward"
           }
         },
         "13": {
-          "position_counts": 1555,
+          "position_counts": 1638,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_abd",
             "endpoints": {
-              "Right": 1654,
-              "Left": 1267
+              "Left": 1338,
+              "Right": 1883
             },
             "positive_direction": "Right"
           }
         },
         "14": {
-          "position_counts": 3230,
+          "position_counts": 3127,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_abd",
             "endpoints": {
-              "Outward": 2835,
-              "Inward": 3343
+              "Left": 2918,
+              "Right": 3324
             },
-            "positive_direction": "Inward"
+            "positive_direction": "Right"
           }
         },
         "15": {
-          "position_counts": 2626,
+          "position_counts": 3727,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_mcp",
             "endpoints": {
-              "Inward": 2539,
-              "Outward": 3894
+              "Inward": 2689,
+              "Outward": 4015
             },
             "positive_direction": "Outward"
           }
         },
         "16": {
-          "position_counts": 1508,
+          "position_counts": 1563,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_dip",
             "endpoints": {
-              "Inward": 1013,
-              "Outward": 2473
+              "Outward": 2321,
+              "Inward": 770
             },
             "positive_direction": "Outward"
           }
         },
         "17": {
-          "position_counts": 564,
+          "position_counts": 864,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_cmc",
             "endpoints": {
-              "Inward": 241,
-              "Outward": 787
+              "Outward": 899,
+              "Inward": 384
             },
             "positive_direction": "Outward"
           }
@@ -633,7 +633,7 @@
       "name": "rock",
       "motors": {
         "1": {
-          "position_counts": 565,
+          "position_counts": 665,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "wrist",
@@ -645,193 +645,402 @@
           }
         },
         "2": {
-          "position_counts": 1598,
+          "position_counts": 1032,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_pip",
             "endpoints": {
-              "Inward": 750,
-              "Outward": 2883
+              "Outward": 2723,
+              "Inward": 941
             },
             "positive_direction": "Outward"
           }
         },
         "3": {
-          "position_counts": 3455,
+          "position_counts": 3222,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_mcp",
             "endpoints": {
-              "Outward": 624,
-              "Inward": 2951
+              "Inward": 3172,
+              "Outward": 533
             },
             "positive_direction": "Outward"
           }
         },
         "4": {
-          "position_counts": 973,
+          "position_counts": 1057,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "index_abd",
             "endpoints": {
-              "Right": 730,
-              "Left": 1384
+              "Right": 850,
+              "Left": 1326
             },
             "positive_direction": "Left"
           }
         },
         "5": {
-          "position_counts": 3412,
+          "position_counts": 3349,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_abd",
             "endpoints": {
-              "Right": 3101,
-              "Left": 3691
+              "Right": 3137,
+              "Left": 3613
             },
             "positive_direction": "Left"
           }
         },
         "6": {
-          "position_counts": 1230,
+          "position_counts": 1071,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_abd",
             "endpoints": {
-              "Right": 962,
-              "Left": 1363
+              "Right": 820,
+              "Left": 1357
             },
             "positive_direction": "Left"
           }
         },
         "7": {
-          "position_counts": 525,
+          "position_counts": 605,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_mcp",
             "endpoints": {
-              "Outward": 3185,
-              "Inward": 560
+              "Outward": 3287,
+              "Inward": 643
             },
             "positive_direction": "Inward"
           }
         },
         "8": {
-          "position_counts": 1331,
+          "position_counts": 1397,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "ring_pip",
             "endpoints": {
-              "Outward": 2783,
-              "Inward": 1172
+              "Inward": 1217,
+              "Outward": 3196
             },
             "positive_direction": "Outward"
           }
         },
         "9": {
-          "position_counts": 2788,
+          "position_counts": 2454,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_pip",
             "endpoints": {
-              "Inward": 2072,
-              "Outward": 3372
+              "Outward": 3559,
+              "Inward": 2408
             },
             "positive_direction": "Outward"
           }
         },
         "10": {
-          "position_counts": 1088,
+          "position_counts": 791,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "middle_mcp",
             "endpoints": {
-              "Inward": 1012,
-              "Outward": 2062
+              "Inward": 740,
+              "Outward": 1999
             },
             "positive_direction": "Outward"
           }
         },
         "11": {
-          "position_counts": 2961,
+          "position_counts": 3531,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_pip",
             "endpoints": {
-              "Outward": 1778,
-              "Inward": 3223
+              "Outward": 1932,
+              "Inward": 3629
             },
             "positive_direction": "Inward"
           }
         },
         "12": {
-          "position_counts": 322,
+          "position_counts": 289,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_mcp",
             "endpoints": {
-              "Inward": 236,
-              "Outward": 1304
+              "Inward": 242,
+              "Outward": 1525
             },
             "positive_direction": "Outward"
           }
         },
         "13": {
-          "position_counts": 1519,
+          "position_counts": 1638,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "pinky_abd",
             "endpoints": {
-              "Right": 1654,
-              "Left": 1267
+              "Left": 1338,
+              "Right": 1883
             },
             "positive_direction": "Right"
           }
         },
         "14": {
-          "position_counts": 3226,
+          "position_counts": 3222,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_abd",
             "endpoints": {
-              "Outward": 2835,
-              "Inward": 3343
+              "Left": 2918,
+              "Right": 3324
             },
-            "positive_direction": "Inward"
+            "positive_direction": "Right"
           }
         },
         "15": {
-          "position_counts": 2626,
+          "position_counts": 3122,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_mcp",
             "endpoints": {
-              "Inward": 2539,
-              "Outward": 3894
+              "Inward": 2689,
+              "Outward": 4015
             },
             "positive_direction": "Outward"
           }
         },
         "16": {
-          "position_counts": 1508,
+          "position_counts": 1114,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_dip",
             "endpoints": {
-              "Inward": 1013,
-              "Outward": 2473
+              "Outward": 2321,
+              "Inward": 770
             },
             "positive_direction": "Outward"
           }
         },
         "17": {
-          "position_counts": 564,
+          "position_counts": 783,
           "speed_counts_s": 180,
           "calibration": {
             "joint": "thumb_cmc",
             "endpoints": {
-              "Inward": 241,
-              "Outward": 787
+              "Outward": 899,
+              "Inward": 384
+            },
+            "positive_direction": "Outward"
+          }
+        }
+      }
+    },
+    "40643cf5e56c440292434e0806accf8e": {
+      "name": "Pose 1",
+      "motors": {
+        "1": {
+          "position_counts": 664,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "wrist",
+            "endpoints": {
+              "Outward": 3643,
+              "Inward": 1191
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "2": {
+          "position_counts": 1818,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_pip",
+            "endpoints": {
+              "Outward": 2723,
+              "Inward": 941
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "3": {
+          "position_counts": 3708,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_mcp",
+            "endpoints": {
+              "Inward": 3172,
+              "Outward": 533
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "4": {
+          "position_counts": 1058,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "index_abd",
+            "endpoints": {
+              "Right": 850,
+              "Left": 1326
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "5": {
+          "position_counts": 3351,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_abd",
+            "endpoints": {
+              "Right": 3137,
+              "Left": 3613
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "6": {
+          "position_counts": 1100,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_abd",
+            "endpoints": {
+              "Right": 820,
+              "Left": 1357
+            },
+            "positive_direction": "Left"
+          }
+        },
+        "7": {
+          "position_counts": 119,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_mcp",
+            "endpoints": {
+              "Outward": 3287,
+              "Inward": 643
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "8": {
+          "position_counts": 2459,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "ring_pip",
+            "endpoints": {
+              "Inward": 1217,
+              "Outward": 3196
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "9": {
+          "position_counts": 3163,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_pip",
+            "endpoints": {
+              "Outward": 3559,
+              "Inward": 2408
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "10": {
+          "position_counts": 1396,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "middle_mcp",
+            "endpoints": {
+              "Inward": 740,
+              "Outward": 1999
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "11": {
+          "position_counts": 2693,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_pip",
+            "endpoints": {
+              "Outward": 1932,
+              "Inward": 3629
+            },
+            "positive_direction": "Inward"
+          }
+        },
+        "12": {
+          "position_counts": 853,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_mcp",
+            "endpoints": {
+              "Inward": 242,
+              "Outward": 1525
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "13": {
+          "position_counts": 1635,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "pinky_abd",
+            "endpoints": {
+              "Left": 1338,
+              "Right": 1883
+            },
+            "positive_direction": "Right"
+          }
+        },
+        "14": {
+          "position_counts": 3082,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_abd",
+            "endpoints": {
+              "Left": 2918,
+              "Right": 3324
+            },
+            "positive_direction": "Right"
+          }
+        },
+        "15": {
+          "position_counts": 3463,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_mcp",
+            "endpoints": {
+              "Inward": 2689,
+              "Outward": 4015
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "16": {
+          "position_counts": 1481,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_dip",
+            "endpoints": {
+              "Outward": 2321,
+              "Inward": 770
+            },
+            "positive_direction": "Outward"
+          }
+        },
+        "17": {
+          "position_counts": 657,
+          "speed_counts_s": 180,
+          "calibration": {
+            "joint": "thumb_cmc",
+            "endpoints": {
+              "Outward": 899,
+              "Inward": 384
             },
             "positive_direction": "Outward"
           }

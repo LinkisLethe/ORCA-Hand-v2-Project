@@ -72,9 +72,9 @@ def test_readiness_page_is_embedded_and_read_only(launcher):
     assert not any(child.winfo_class() == 'Toplevel' for child in launcher.root.winfo_children())
 
 
-def test_enabled_debug_without_observer_is_visibly_not_running(launcher):
+def test_disconnected_limits_status_only_claims_saved_records(launcher):
     assert launcher.debug_enabled.get()
-    assert 'Not running' in launcher.debug_status.get()
+    assert launcher.debug_status.get() == 'LIMITS / Saved records only'
 
 
 def test_live_connection_cannot_select_an_unapplied_config(launcher, monkeypatch):
