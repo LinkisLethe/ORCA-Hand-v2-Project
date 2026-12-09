@@ -8,7 +8,7 @@ from pathlib import Path
 from ..commissioning import limit_store_path, write_json_atomic
 from ..motion_speed import DEFAULT_ACTION_SPEED, load_action_speed, target_brake_distance
 from ..legacy_control import LegacyLimits, bus_for
-from ..legacy_motion import StepController
+from ..legacy_motion import ACCELERATION, LOCK, MODE, TORQUE, StepController
 from ..manual_limits import direction_path
 from ..utils.timing import monotonic
 from .follow import FollowBridge, FollowWorker, TrackingUnavailable
@@ -132,6 +132,19 @@ class VisualCommandBus:
 
     def __getattr__(self, name):
         return getattr(self.bus, name)
+
+    def set_mode(self, sid, target_mode):
+        # Reacquisition: verify live registers instead of repeating EEPROM setup.
+        if (self.bus.read_byte(sid, TORQUE) == 0
+                and self.bus.read_byte(sid, MODE) == target_mode
+                and self.bus.read_byte(sid, LOCK) == 1):
+            return
+        self.bus.set_mode(sid, target_mode)
+
+    def write_byte(self, sid, address, value):
+        if address == ACCELERATION and self.bus.read_byte(sid, address) == value:
+            return
+        self.bus.write_byte(sid, address, value)
 
     def sync_speed(self, ids, speed):
         if ids and speed:
