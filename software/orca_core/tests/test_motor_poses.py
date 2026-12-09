@@ -35,106 +35,6 @@ def pose_editor(hand, recorded_settings):
     root.destroy()
 
 
-def wait_for_jog(page):
-    deadline = time.monotonic() + 3
-    while page.worker and time.monotonic() < deadline:
-        page.top.update()
-        time.sleep(.01)
-    assert page.worker is None
-
-
-def test_pose_arrows_use_legacy_steps_and_copy_feedback_without_saving(pose_editor, hand):
-    page, _ = pose_editor
-    serial = attach_serial(hand)
-    page.key_press(SimpleNamespace(widget=page.table), 1)
-    assert page.plus.instate(['pressed']) and not page.minus.instate(['pressed'])
-    page.key_release(1)
-    wait_for_jog(page)
-    assert 2007 <= int(page.position.get()) <= 2014
-    assert page.draft['2']['position_counts'] == int(page.position.get())
-    assert page.dirty and not pose_path(hand).exists()
-    assert {mid for mid, _, _ in serial.writes} == {2}
-    assert serial.registers[2][40] == 0
-
-
-def test_pose_arrow_at_limit_stops_and_turns_red(pose_editor, hand):
-    page, _ = pose_editor
-    serial = attach_serial(hand)
-    hand.motor_client._pos[2] = 3061 * RAD_PER_COUNT  # Existing 35-count margin.
-    page.press(1)
-    page.release_arrow()
-    wait_for_jog(page)
-    assert page.plus['style'] == 'Limit.Jog.TButton'
-    assert page.minus['style'] == 'Jog.TButton'
-    assert int(page.position.get()) == 3061
-    assert not any(addr == 46 and value for _, addr, value in serial.writes)
-    assert serial.registers[2][40] == 0
-
-
-def test_hold_repeat_and_release_use_shared_speed(pose_editor, monkeypatch):
-    page, _ = pose_editor
-    worker = Mock(ids=[2], joints=['index_pip'])
-    worker.snapshot.return_value = ('Stopped', True, {'index_pip': {'position_counts': 2100}})
-    factory = Mock(return_value=worker)
-    monkeypatch.setattr('orca_core.motor_poses_ui.LegacyJogWorker', factory)
-    page.speed.set('240')
-    event = SimpleNamespace(widget=page.table)
-    page.key_press(event, -1)
-    page.key_release(-1)
-    page.key_press(event, -1)  # OS auto-repeat must not create another worker/step.
-    assert factory.call_count == 1
-    assert page.minus.instate(['pressed']) and not page.plus.instate(['pressed'])
-    page.after_cancel(page._hold_timer)
-    page.begin_hold()
-    worker.hold.assert_called_once_with(-1)
-    page.release_arrow()
-    worker.halt.assert_called_once()
-    page.release_hand()
-    worker.close.assert_called_once()
-    assert page.position.get() == '2100'
-
-
-@pytest.mark.parametrize('action', ['switch_motor', 'hide', 'escape', 'capture'])
-def test_pose_jog_stops_before_selection_navigation_or_other_bus_use(pose_editor, monkeypatch, action):
-    page, visible = pose_editor
-    worker = Mock(ids=[2], joints=['index_pip'])
-    worker.snapshot.return_value = ('Moving', False, {'index_pip': {'position_counts': 2100}})
-    monkeypatch.setattr('orca_core.motor_poses_ui.LegacyJogWorker', Mock(return_value=worker))
-    page.press(1)
-    if action == 'switch_motor':
-        page.table.selection_set('3')
-        page.select_motor()
-        assert page.current_motor == 3
-        assert page.draft['2']['position_counts'] == 2100
-    elif action == 'hide':
-        visible[0] = False
-        page.refresh()
-    elif action == 'escape':
-        page.escape()
-    else:
-        page.controller.read_pose.side_effect = lambda *_: worker.close.assert_called_once()
-        page.capture()
-        page.controller.read_pose.assert_called_once()
-    worker.close.assert_called_once()
-    assert page.worker is None and page._held is None
-
-
-def test_keyboard_ignores_text_inputs_hidden_page_and_unconfirmed_motors(pose_editor, monkeypatch):
-    from tkinter import ttk
-    page, visible = pose_editor
-    factory = Mock()
-    monkeypatch.setattr('orca_core.motor_poses_ui.LegacyJogWorker', factory)
-    entry = ttk.Entry(page)
-    page.key_press(SimpleNamespace(widget=entry), 1)
-    visible[0] = False
-    page.key_press(SimpleNamespace(widget=page.table), 1)
-    visible[0] = True
-    page.table.selection_set('1')  # Fixture wrist has no limits yet.
-    page.select_motor()
-    page.press(1)
-    factory.assert_not_called()
-
-
 def test_named_pose_and_default_persist_without_changing_calibration(hand, recorded_settings):
     originals = {p: p.read_bytes() for p in recorded_settings.parent.glob('*.json')}
     motors = midpoint_motors(hand, recorded_settings)
@@ -516,7 +416,7 @@ def test_delete_default_then_last_pose_keeps_ui_usable(pose_editor, hand):
     page.delete()
     page.refresh()
     assert read_poses(hand)['poses'] == {}
-    assert page.pose_id is None and page.delete_button.instate(['disabled'])
+    assert page.pose_id is None and page.manage_menu.entrycget(1, 'state') == 'disabled'
     assert len(page.table.get_children()) == 17
     assert not page.pose_box['values']
     assert page.save()  # Creating a new point still works after deleting the last.
@@ -589,26 +489,6 @@ def test_captured_feedback_updates_selected_paper_then_saves(pose_editor, hand):
     assert page.draft['2']['position_counts'] == 2400
     assert read_poses(hand)['poses'][key]['motors']['2']['position_counts'] == 2400
     page.controller.move_pose.assert_not_called()
-
-
-@pytest.mark.parametrize('sign,position,boundary', [(-1,1591,1594),(1,3064,3061)])
-def test_jog_blocks_small_overrun_and_fills_existing_boundary(pose_editor, hand, sign, position, boundary):
-    page, _ = pose_editor
-    serial = attach_serial(hand)
-    hand.motor_client._pos[2] = position * RAD_PER_COUNT
-    page.press(sign)
-    page.release_arrow()
-    wait_for_jog(page)
-    assert not any(addr == 46 and value for _, addr, value in serial.writes)
-    assert int(page.position.get()) == boundary
-    assert page.draft['2']['position_counts'] == boundary
-    assert f'Position {position}' in page.feedback.get()  # Raw feedback is not disguised.
-    assert 'limited to saved boundary' in page.feedback.get()
-    assert (page.plus if sign > 0 else page.minus)['style'] == 'Limit.Jog.TButton'
-    page.press(-sign)  # Retreat remains available.
-    page.release_arrow()
-    wait_for_jog(page)
-    assert (int(page.position.get()) - boundary) * sign < 0
 
 
 def test_one_click_new_pose_omits_out_of_range_measurement(pose_editor, hand):

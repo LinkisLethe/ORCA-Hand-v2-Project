@@ -64,7 +64,6 @@ def test_only_pressed_direction_darkens_and_release_clears_it(chinese_root):
 
 def test_chinese_desk_pages_and_selected_joint_remain_read_only(chinese_root):
     from orca_core.launcher import LauncherWindow, ConnectionController
-    from orca_core.utils.tk_theme import ACCENT
 
     core = Path(__file__).resolve().parents[1]
     factory = Mock(side_effect=AssertionError('Display check must not access hardware'))
@@ -72,22 +71,15 @@ def test_chinese_desk_pages_and_selected_joint_remain_read_only(chinese_root):
                             ConnectionController(factory), preload_vision=False, auto_connect=False)
     try:
         assert window.start_button['text'] == '连接设备  →'
-        assert window.nav_buttons['joints']['text'] == '02   关节控制'
+        assert window.nav_buttons['joints']['text'] == '02   关节与姿态'
         window.show_joints()
         page = window.joint_page
-        assert page.buttons['index_pip']['text'] == '食指 · 末端屈伸'
-        page.selections['index_pip'].set(True)
-        page.update_limit_feedback({})
-        assert page.buttons['index_pip']['selectcolor'] == ACCENT
-        assert page.buttons['index_pip']['fg'] == 'white'
-        page.selections['index_pip'].set(False)
-        page.update_limit_feedback({})
-        assert page.buttons['index_pip']['fg'] != 'white'
+        assert page.labels['index_pip']['text'] == '食指 · 末端屈伸'
         window.show_commissioning()
         assert window.commissioning_page.mark_button['text'] == '标记当前端点'
         assert tuple(window.commissioning_page.direction_entry['values'])[:2] == ('向内', '向外')
-        window.show_poses()
-        assert window.pose_page.move_button['text'] == '执行所选姿态'
+        window.show_joints()
+        assert window.pose_page.save_button['text'] == '保存当前姿态'
         assert window.controller.snapshot()[0] == 'disconnected'
         factory.assert_not_called()
     finally:

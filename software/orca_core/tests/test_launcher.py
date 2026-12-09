@@ -433,15 +433,15 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
 
 
 def test_joint_controls_are_named_and_embedded_without_hardware(launcher):
-    assert set(launcher.nav_buttons) == {'home', 'joints', 'vision', 'poses', 'game'}
+    assert set(launcher.nav_buttons) == {'home', 'joints', 'vision', 'game'}
     launcher.show_joints()
     page = launcher.joint_page
     assert launcher.active_page == 'joints'
-    assert len(page.buttons) == 17
-    assert 'wrist' in page.buttons
-    assert page.worker is None
-    assert all('ID' not in button['text'] for button in page.buttons.values())
-    assert str(page.plus['state']) == 'disabled'
+    assert len(page.labels) == len(page.sliders) == 17
+    assert 'wrist' in page.labels
+    assert all(str(scale.cget('state')) == 'disabled' for scale, *_ in page.sliders.values())
+    assert not hasattr(page, 'selections')
+    assert page.master is launcher.pose_page.master
     launcher.show_home()
     launcher.show_joints()
     assert launcher.joint_page is page
@@ -567,9 +567,9 @@ def test_unlabelled_wrist_direction_must_be_entered_again_after_reversing(launch
 
 def test_pose_settings_opens_all_motors_without_motion_and_leaving_stops(launcher, raw_hand):
     install_manual_hand(launcher, raw_hand)
-    launcher.show_poses()
+    launcher.show_joints()
     launcher.root.update()
-    assert launcher.active_page == 'poses'
+    assert launcher.active_page == 'joints'
     assert len(launcher.pose_page.table.get_children()) == 17
     assert launcher.pose_page.current_motor == 1
     assert not launcher.controller._recovery_cancel.is_set()
@@ -598,74 +598,12 @@ def install_manual_hand(launcher, raw_hand):
     return launcher.settings_path.parent / source.name
 
 
-def test_select_all_skips_only_unmeasured_wrist(launcher, raw_hand):
-    install_manual_hand(launcher, raw_hand)
-    launcher.show_joints()
-    page = launcher.joint_page
-    page.select_all(True)
-    page.refresh()
-    assert len(page.selected()) == 16
-    assert 'wrist' not in page.selected()
-    assert str(page.buttons['wrist']['state']) == 'normal'
-    assert 'Locked' in page.buttons['wrist']['text']
-    assert len(page.direction_table.get_children()) == 16
-    assert page.worker is None
-
-
-def test_unconfirmed_joint_is_selectable_but_cannot_move_or_confirm_here(launcher, raw_hand):
-    from orca_core.manual_limits import direction_path
-    install_manual_hand(launcher, raw_hand)
-    direction_path(raw_hand).unlink()
-    launcher.show_joints()
-    page = launcher.joint_page
-    page.selections['middle_pip'].set(True)
-    page.selection_changed()
-    page.refresh()
-    assert 'Locked' in page.status.get()
-    assert str(page.plus['state']) == 'disabled'
-    assert not hasattr(page, 'confirm_row')
-    page.press(1)
-    assert page.worker is None
-    assert raw_hand.motor_client.port_handler.ser.writes == []
-    page.selections['middle_pip'].set(False)
-    page.selections['wrist'].set(True)
-    page.selection_changed()
-    page.refresh()
-    assert page.selected() == ['wrist']
-    assert str(page.plus['state']) == 'disabled'
-    page.press(1)
-    assert page.worker is None
-    assert raw_hand.motor_client.port_handler.ser.writes == []
-
-
 def test_switching_control_pages_finishes_previous_controller(launcher):
     launcher.show_joints()
     page = launcher.joint_page
     page.release_hand = Mock()
     launcher.show_home()
     page.release_hand.assert_called_once()
-
-
-def test_recorded_joint_moves_from_arrow_without_global_calibration(launcher, raw_hand, monkeypatch):
-    from orca_core import joint_jog_ui
-    install_manual_hand(launcher, raw_hand)
-    assert not raw_hand.is_calibrated()
-    launcher.show_joints()
-    page = launcher.joint_page
-    page.selections['index_pip'].set(True)
-    page.selection_changed()
-    page.refresh()
-    assert str(page.plus['state']) == 'normal'
-    assert 'Inward' in page.direction_text.get()
-    assert 'Outward' in page.direction_text.get()
-    worker = Mock()
-    worker.engaged = True
-    factory = Mock(return_value=worker)
-    monkeypatch.setattr(joint_jog_ui, 'RawJogWorker', factory)
-    page.press(1)
-    factory.assert_called_once_with(raw_hand, page.settings_path, ['index_pip'], 1)
-    page.release_hand()
-    worker.close.assert_called_once()
 
 
 def test_joint_slider_submits_only_on_release_and_keeps_wraparound(launcher, raw_hand, monkeypatch):
@@ -705,29 +643,48 @@ def test_joint_records_refresh_after_label_change(launcher, raw_hand):
     path.write_text(json.dumps({'motors': {'2': {'joint': 'index_pip', 'endpoints': {
         'lower': {'position_counts': 1559, 'direction': 'Fold', 'joint_description': 'Index distal', 'source': 'operator_mark'},
         'upper': {'position_counts': 3096, 'direction': 'Extend', 'source': 'operator_mark'}}}}}), encoding='utf-8')
-    page.selections['index_pip'].set(True)
     page.refresh()
-    assert 'Fold' in page.direction_text.get()
-    assert 'Extend' in page.direction_text.get()
     assert page._records['index_pip']['label'] == 'Index distal'
 
 
-def test_joint_dock_stays_visible_at_minimum_window_size(launcher, raw_hand):
+def test_combined_page_keeps_sliders_and_pose_controls_visible_at_minimum_size(launcher, raw_hand):
     install_manual_hand(launcher, raw_hand)
     launcher.show_joints()
-    page = launcher.joint_page
-    for selection in page.selections.values():
-        selection.set(True)
-    page.selection_changed()
+    joints, poses = launcher.joint_page, launcher.pose_page
     width, height = launcher.root.minsize()
     launcher.root.geometry(f'{width}x{height}')
     launcher.root.deiconify()
     launcher.root.update()
-    for button in (page.minus, page.plus):
-        assert button.winfo_ismapped()
-        assert button.winfo_width() >= button.winfo_reqwidth()
-        assert button.winfo_rooty() + button.winfo_height() <= launcher.root.winfo_rooty() + height
-    assert page.minus.winfo_rootx() + page.minus.winfo_width() <= page.plus.winfo_rootx()
+    assert joints.winfo_ismapped() and poses.winfo_ismapped()
+    assert joints.winfo_rootx() + joints.winfo_width() <= poses.winfo_rootx()
+    assert joints.sliders['thumb_dip'][0].winfo_width() >= launcher.px(75)
+    poses.views.select(poses.edit_view)
+    launcher.root.update()
+    assert poses.save_button.winfo_ismapped()
+    assert poses.save_button.winfo_width() >= poses.save_button.winfo_reqwidth()
+    assert not poses.table.winfo_ismapped()
+    poses.axes_button.invoke()
+    launcher.root.update()
+    assert poses.table.winfo_ismapped()
+    assert launcher.controller.snapshot()[0] == 'connected'
+
+
+def test_combined_page_routes_stop_to_the_active_motion(launcher, raw_hand):
+    install_manual_hand(launcher, raw_hand)
+    launcher.show_joints()
+    joints, poses = launcher.joint_page, launcher.pose_page
+    launcher.controller.state = 'recovering'
+    poses._moving = True
+    try:
+        joints.refresh()
+        poses.refresh()
+        assert poses.save_button.instate(['disabled'])
+        assert all(str(scale.cget('state')) == 'disabled' for scale, *_ in joints.sliders.values())
+        assert joints.escape() is None
+        assert poses.escape() == 'break'
+        assert launcher.controller._recovery_cancel.is_set()
+    finally:
+        launcher.controller.state = 'connected'
 
 
 def test_calibration_motor_table_and_mark_without_motion(launcher, raw_hand, monkeypatch):
@@ -818,29 +775,6 @@ def test_releasing_calibration_slider_during_probe_cancels_movement(launcher, ra
     assert page.worker is None and page._last_sign is None
 
 
-def test_single_direction_banner_becomes_table_for_multiple_joints(launcher, raw_hand):
-    install_manual_hand(launcher, raw_hand)
-    launcher.show_joints()
-    page = launcher.joint_page
-    page.selections['index_pip'].set(True)
-    page.selection_changed()
-    page.refresh()
-    assert page.direction_label.winfo_manager() == 'pack'
-    assert page.minus['text'] == '\u2190 Inward'
-    assert page.plus['text'] == 'Outward \u2192'
-    assert '\u2190 Inward' in page.direction_text.get()
-    assert 'Outward \u2192' in page.direction_text.get()
-    assert not page.direction_frame.winfo_manager()
-    page.selections['index_mcp'].set(True)
-    page.selection_changed()
-    page.refresh()
-    assert not page.direction_label.winfo_manager()
-    assert page.direction_frame.winfo_manager() == 'pack'
-    rows = [page.direction_table.item(item, 'values') for item in page.direction_table.get_children()]
-    assert rows[0][2:4] == ('Inward', 'Outward')
-    assert rows[1][2:4] == ('Outward', 'Inward')
-
-
 def test_shutdown_cleans_connection_even_when_camera_cleanup_fails(launcher):
     vision, joints, controller = Mock(), Mock(), launcher.controller
     launcher.vision_page, launcher.joint_page = vision, joints
@@ -855,64 +789,18 @@ def test_shutdown_cleans_connection_even_when_camera_cleanup_fails(launcher):
     vision.close.assert_called_once()
 
 
-def prepare_arrow_page(launcher, raw_hand, monkeypatch):
-    from orca_core import joint_jog_ui
-    install_manual_hand(launcher, raw_hand)
-    launcher.show_joints()
-    page = launcher.joint_page
-    page.selections['middle_pip'].set(True)
-    page.selection_changed()
-    worker = Mock(engaged=True)
-    worker.snapshot.return_value = ('Moving', False, {})
-    monkeypatch.setattr(joint_jog_ui, 'RawJogWorker', Mock(return_value=worker))
-    return page, worker
-
-
-def test_tap_does_not_queue_a_hold_or_interrupt_its_small_step(launcher, raw_hand, monkeypatch):
-    page, worker = prepare_arrow_page(launcher, raw_hand, monkeypatch)
-    page.press(1)
-    timer = page._hold_after
-    assert timer is not None
-    page.release()
-    assert page._hold_after is None
-    assert timer not in page.tk.call('after', 'info')
-    worker.hold.assert_not_called()
-    worker.stop.assert_not_called()
-
-
-def test_mouse_hold_keeps_release_target_enabled_and_stops_on_release(launcher, raw_hand, monkeypatch):
-    page, worker = prepare_arrow_page(launcher, raw_hand, monkeypatch)
-    page.press(1)
-    page.after_cancel(page._hold_after)
-    page.begin_hold()
-    worker.hold.assert_called_once_with(1)
-    page.refresh()
-    assert str(page.plus['state']) == 'normal'
-    assert str(page.minus['state']) == 'disabled'
-    assert page.plus.instate(['pressed'])
-    assert page.minus.instate(['!pressed'])
-    page.release()
-    worker.halt.assert_called_once()
-    assert page._held is None
-    assert page.plus.instate(['!pressed'])
-
-
-@pytest.mark.parametrize('page_name', ['joints', 'calibration'])
 @pytest.mark.parametrize('sign,key', [(-1, 'Left'), (1, 'Right')])
 def test_keyboard_arrow_display_matches_key_even_when_mouse_is_over_other_button(
-        launcher, raw_hand, monkeypatch, page_name, sign, key):
+        launcher, raw_hand, sign, key):
     from tkinter import ttk
     from orca_core.utils.tk_theme import ACCENT, SURFACE
-    if page_name == 'joints':
-        page, _ = prepare_arrow_page(launcher, raw_hand, monkeypatch)
-    else:
-        install_manual_hand(launcher, raw_hand)
-        launcher.show_commissioning()
-        page = launcher.commissioning_page
-        page.request_feedback = Mock()
-        page.request_action = Mock()
-        page.joint_name.set(next(label for label, joint in page._choices.items() if joint == 'index_pip'))
-        page.select_joint()
+    install_manual_hand(launcher, raw_hand)
+    launcher.show_commissioning()
+    page = launcher.commissioning_page
+    page.request_feedback = Mock()
+    page.request_action = Mock()
+    page.joint_name.set(next(label for label, joint in page._choices.items() if joint == 'index_pip'))
+    page.select_joint()
     launcher.root.deiconify()
     launcher.root.update()
     page.focus_force()
@@ -928,166 +816,42 @@ def test_keyboard_arrow_display_matches_key_even_when_mouse_is_over_other_button
     page.refresh()
     assert pressed.instate(['pressed', '!disabled'])
     assert other.instate(['!pressed'])
-    if page_name == 'calibration':
-        page.request_action.assert_called_once_with('step', sign)
-        assert page._last_sign == sign
+    page.request_action.assert_called_once_with('step', sign)
+    assert page._last_sign == sign
     page.event_generate(f'<KeyRelease-{key}>')
     launcher.root.update_idletasks()
     assert page.minus.instate(['!pressed'])
     assert page.plus.instate(['!pressed'])
 
 
-def test_keyboard_auto_repeat_and_combobox_arrows_do_not_start_extra_moves(launcher, raw_hand, monkeypatch):
-    page, worker = prepare_arrow_page(launcher, raw_hand, monkeypatch)
-    event = Mock()
-    event.widget.winfo_class.return_value = 'TCombobox'
-    page.key_press(event, 1)
-    assert page._held is None
-    event.widget = page.plus
-    page.key_press(event, 1)
-    timer = page._hold_after
-    page.key_release(event, 1)
-    page.key_press(event, 1)
-    assert page._hold_after == timer
-    assert page._release_after is None
-    worker.step.assert_not_called()
-    page.after_cancel(timer)
-    page.begin_hold()
-    page.key_release(event, 1)
-    page.update_idletasks()
-    worker.halt.assert_called_once()
-
-
-def test_rejected_middle_tip_request_is_saved_and_copy_retains_it(launcher, raw_hand, monkeypatch):
-    from orca_core import joint_jog_ui
-    from orca_core.commissioning import limit_store_path
-    page, _ = prepare_arrow_page(launcher, raw_hand, monkeypatch)
-    monkeypatch.setattr(joint_jog_ui, 'RawJogWorker', Mock(side_effect=ValueError('Test rejected motor 9')))
-    page.press(1)
-    report = json.loads(limit_store_path(raw_hand).with_name('commissioning_errors.jsonl').read_text().splitlines()[-1])
-    assert report['selected_motors'] == [9]
-    assert report['error'] == 'Test rejected motor 9'
-    page.selection_changed()
-    page.refresh()
-    assert 'Test rejected motor 9' in page.status.get()
-    page.status.set('Ready')
-    page.copy_status()
-    assert 'Test rejected motor 9' in page.clipboard_get()
-
-
-def test_joint_page_arrows_reach_legacy_serial_for_index_and_middle(launcher, raw_hand):
-    import time
-    from orca_core.manual_limits import confirm_direction
-    from orca_core.commissioning import recorded_endpoints
-    from orca_core.hardware.sts3215_client import RAD_PER_COUNT
-    from orca_core.legacy_control import LegacyJogWorker
-    page_settings = install_manual_hand(launcher, raw_hand)
-    confirm_direction(raw_hand, 9, recorded_endpoints(raw_hand, 'middle_pip', page_settings), 'Outward')
-    raw_hand.motor_client._pos[9] = 3266 * RAD_PER_COUNT
-    raw_hand.motor_client.prepare_manual_velocity = Mock(side_effect=AssertionError('New setup path was called'))
-    launcher.show_joints()
-    page = launcher.joint_page
-    for joint in ('index_pip', 'middle_pip'):
-        page.selections[joint].set(True)
-    page.selection_changed()
-    page.press(1)
-    assert isinstance(page.worker, LegacyJogWorker)
-    page.release()
-    deadline = time.monotonic() + 3
-    while not page.worker.snapshot()[1] and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert page.worker.snapshot()[1], page.worker.snapshot()[0]
-    assert raw_hand.motor_client._pos[2] / RAD_PER_COUNT >= 2011
-    assert raw_hand.motor_client._pos[9] / RAD_PER_COUNT >= 3277
-    page.release_hand()
-    assert not raw_hand.motor_client._torque_enabled[2]
-    assert not raw_hand.motor_client._torque_enabled[9]
-
-
-def test_wrist_card_unlocks_only_after_both_marks_are_saved(launcher, raw_hand):
+def test_wrist_slider_unlocks_only_after_both_marks_are_saved(launcher, raw_hand, monkeypatch):
     from tests.test_legacy_control import wait
     from orca_core.legacy_control import LegacyMarkSession, LegacyMarkWorker
     from orca_core.hardware.sts3215_client import RAD_PER_COUNT
     settings = install_manual_hand(launcher, raw_hand)
+    monkeypatch.setattr(raw_hand.motor_client, 'try_read_position_counts',
+                        lambda mid: 1500 if mid == 1 else None, raising=False)
     launcher.show_joints()
     page = launcher.joint_page
-    page.selections['wrist'].set(True)
-    page.selection_changed()
+    scale = page.sliders['wrist'][0]
+    page._feedback_request.result(timeout=2)
     page.refresh()
-    assert 'Locked' in page.buttons['wrist']['text']
+    assert str(scale.cget('state')) == 'disabled'
     worker = LegacyMarkWorker(LegacyMarkSession(raw_hand, 'wrist', (0, 4095), None, True, settings))
     try:
         raw_hand.motor_client._pos[1] = 1000 * RAD_PER_COUNT
         worker.submit('mark', ('lower', 'Wrist', 'Clockwise', '', None))
         wait(worker, lambda: worker.snapshot()[1])
         page.refresh()
-        assert str(page.plus['state']) == 'disabled'
+        assert str(scale.cget('state')) == 'disabled'
         raw_hand.motor_client._pos[1] = 2000 * RAD_PER_COUNT
         worker.submit('mark', ('upper', 'Wrist', 'Counterclockwise', '', None))
         wait(worker, lambda: worker.snapshot()[1])
     finally:
         worker.close()
     page.refresh()
-    assert str(page.plus['state']) == 'normal'
-    assert page.buttons['wrist']['text'] == '01  Wrist rotation'
-    assert 'Counterclockwise' in page.direction_text.get()
-    # Use the real worker with fake serial to verify wrist limit feedback reaches the UI.
-    from orca_core.utils.tk_theme import LIMIT_BG
-    raw_hand.motor_client._pos[1] = 1965 * RAD_PER_COUNT
-    page.press(1)
-    page.release()
-    wait(page.worker, lambda: page.worker.snapshot()[1])
-    page.refresh()
-    assert page.buttons['wrist']['selectcolor'] == LIMIT_BG
-    assert str(page.plus['style']) == 'Limit.Jog.TButton'
-    assert str(page.minus['style']) == 'Jog.TButton'
-    assert 'Limit reached: Counterclockwise' in page.direction_text.get()
-    page.press(-1)
-    page.release()
-    wait(page.worker, lambda: page.worker.snapshot()[1])
-    page.refresh()
-    assert page.buttons['wrist']['selectcolor'] == ACCENT
-    assert str(page.plus['style']) == 'Jog.TButton'
-
-
-@pytest.mark.parametrize('sign', [-1, 1])
-def test_limit_colors_only_affected_joint_and_arrow_while_other_joint_moves(launcher, raw_hand, sign):
-    from tkinter import ttk
-    from orca_core.utils.tk_theme import LIMIT_BG
-    install_manual_hand(launcher, raw_hand)
-    launcher.show_joints()
-    page = launcher.joint_page
-    for joint in ('index_pip', 'index_mcp'):
-        page.selections[joint].set(True)
-    page.selection_changed()
-    rows = {
-        'index_pip': dict(position_counts=3061, speed_counts_s=0, limit_direction=sign),
-        'index_mcp': dict(position_counts=2000, speed_counts_s=180 * sign, limit_direction=None),
-    }
-    worker = Mock(engaged=True)
-    worker.snapshot.return_value = ('Holding', False, rows)
-    page.worker = worker
-    page._held = sign
-    page.refresh()
-    assert page.buttons['index_pip']['bg'] == LIMIT_BG
-    assert page.buttons['index_pip']['selectcolor'] == LIMIT_BG
-    assert page.buttons['index_pip']['disabledforeground'] == 'white'
-    assert page.buttons['index_mcp']['selectcolor'] == ACCENT
-    blocked, retreat = (page.plus, page.minus) if sign > 0 else (page.minus, page.plus)
-    assert str(blocked['style']) == 'Limit.Jog.TButton'
-    assert str(retreat['style']) == 'Jog.TButton'
-    style = ttk.Style(page)
-    for state in ('active', 'pressed', 'disabled'):
-        assert style.lookup('Limit.Jog.TButton', 'background', (state,)) != '#edf1f6'
-        assert style.lookup('Limit.Jog.TButton', 'foreground', (state,)) == 'white'
-    page.release()
-    worker.snapshot.return_value = ('Stopped / Recorded limit reached', True, rows)
-    page.refresh()
-    assert str(retreat['state']) == 'normal'
-    assert str(blocked['style']) == 'Limit.Jog.TButton'
-    page.select_all(False)
-    assert page.buttons['index_pip']['bg'] == '#f1f5f9'
-    assert str(blocked['style']) == 'Jog.TButton'
+    assert str(scale.cget('state')) == 'normal'
+    assert page.labels['wrist'].cget('text') == '01  Wrist rotation'
 
 
 def test_calibration_lists_saved_motors_offline_but_never_enables_actions(launcher, raw_hand, monkeypatch):

@@ -383,9 +383,8 @@ class LauncherWindow:
         tk.Label(sidebar, text=tr('CORE  /  RIGHT HAND'), fg='#94a8c2', bg='#122238',
                  font=(FONT, 8)).pack(anchor='w', padx=p(28), pady=(p(2), p(34)))
         self._nav(sidebar, 'home', '01   Connection', self.show_home)
-        self._nav(sidebar, 'joints', '02   Joint control', self.show_joints)
+        self._nav(sidebar, 'joints', '02   关节与姿态', self.show_joints)
         self._nav(sidebar, 'vision', '04   Hand tracking', self.show_vision)
-        self._nav(sidebar, 'poses', '05   Pose settings', self.show_poses)
         self._nav(sidebar, 'game', '06   Rock Paper Scissors', self.show_game)
         sidebar_footer = tk.Frame(sidebar, bg='#122238')
         sidebar_footer.pack(side='bottom', fill='x', padx=p(18), pady=p(24))
@@ -558,7 +557,7 @@ class LauncherWindow:
     def _show_page(self, key):
         if key != self.active_page and self.controller.snapshot()[0] == 'recovering':
             self.controller.stop_recovery()
-        if key in ('joints', 'commissioning', 'poses', 'game') and self.panel is not None and not self.panel._closed:
+        if key in ('joints', 'commissioning', 'game') and self.panel is not None and not self.panel._closed:
             self.panel.close()
         if self.active_page == 'commissioning' and key != 'commissioning' and self.commissioning_page:
             self.commissioning_page.release_hand()
@@ -568,8 +567,6 @@ class LauncherWindow:
             self.game_page.release_hand()
         if self.active_page == 'joints' and key != 'joints' and self.joint_page:
             self.joint_page.release_hand()
-        if self.active_page == 'poses' and key != 'poses' and self.pose_page:
-            self.pose_page.release_hand()
         if self.active_page is not None:
             self.pages[self.active_page].pack_forget()
         self.pages[key].pack(fill='both', expand=True)
@@ -589,8 +586,9 @@ class LauncherWindow:
             self.active_page = None
         page = tk.Frame(self.page_host, bg=self.BG)
         self.pages[key] = page
-        self._label(page, title, size=22, bold=True).pack(anchor='w')
-        self._label(page, description, color=self.MUTED).pack(anchor='w', pady=(self.px(7), self.px(20)))
+        self._label(page, title, size=22, bold=True).pack(anchor='w', pady=(0, self.px(12) if not description else 0))
+        if description:
+            self._label(page, description, color=self.MUTED).pack(anchor='w', pady=(self.px(7), self.px(20)))
         self._show_page(key)
         return page
 
@@ -628,13 +626,25 @@ class LauncherWindow:
         try:
             if self.joint_page is None:
                 from .joint_jog_ui import JointJogPage
-                page = self._new_page('joints', 'Joint control', '拖动单个关节到目标计数，或选中关节后使用方向键。')
-                self.joint_page = JointJogPage(page, self.settings_path.parent / 'vision_teleop.json',
-                                                self.controller, self.px,
-                                               lambda: self.active_page == 'joints', self.show_readiness, self.show_commissioning)
-                self.joint_page.pack(fill='both', expand=True)
+                from .motor_poses_ui import MotorPosesPage
+                page = self._new_page('joints', '关节与姿态', '')
+                panels = ttk.Frame(page)
+                panels.pack(fill='both', expand=True)
+                panels.columnconfigure(0, weight=6, uniform='panel')
+                panels.columnconfigure(1, weight=5, uniform='panel')
+                panels.rowconfigure(0, weight=1)
+                settings = self.settings_path.parent / 'vision_teleop.json'
+                visible = lambda: self.active_page == 'joints'
+                self.joint_page = JointJogPage(panels, settings, self.controller, self.px, visible,
+                                               self.show_commissioning)
+                self.joint_page.grid(row=0, column=0, sticky='nsew', padx=(0, self.px(10)))
+                self.pose_page = MotorPosesPage(
+                    panels, settings, self.controller, lambda: self.config_path.get().strip() or DEFAULT_HAND_CONFIG,
+                    self.px, visible)
+                self.pose_page.grid(row=0, column=1, sticky='nsew')
             else:
                 self._show_page('joints')
+                self.pose_page.on_show()
         except Exception as exc:
             self.status.set(f'Cannot open joint control: {exc}')
 
@@ -652,22 +662,6 @@ class LauncherWindow:
                 self._show_page('commissioning')
         except Exception as exc:
             self.status.set(f'Cannot open commissioning: {exc}')
-
-    def show_poses(self):
-        try:
-            if self.pose_page is None:
-                from .motor_poses_ui import MotorPosesPage
-                page = self._new_page('poses', 'Default & special poses',
-                    'Choose your connection pose. Save named target positions for individual motors.')
-                self.pose_page = MotorPosesPage(page, self.settings_path.parent / 'vision_teleop.json',
-                    self.controller, lambda: self.config_path.get().strip() or DEFAULT_HAND_CONFIG, self.px,
-                    lambda: self.active_page == 'poses')
-                self.pose_page.pack(fill='both', expand=True)
-            else:
-                self._show_page('poses')
-                self.pose_page.on_show()
-        except Exception as exc:
-            self.status.set(f'Cannot open pose settings: {exc}')
 
     def show_vision(self):
         try:
@@ -863,12 +857,6 @@ class LauncherWindow:
         if self.game_page:
             try:
                 self.game_page.release_hand()
-            except Exception as exc:
-                self.status.set(str(exc))
-                return
-        if self.pose_page:
-            try:
-                self.pose_page.release_hand()
             except Exception as exc:
                 self.status.set(str(exc))
                 return

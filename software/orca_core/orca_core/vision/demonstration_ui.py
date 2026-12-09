@@ -44,7 +44,7 @@ class DemonstrationPage(ttk.Frame):
             command=lambda: self.set_mode(self.mode_enabled.get()),
         )
         self.mode_switch.pack(side='left', padx=p(16))
-        ttk.Label(self, text='① 保持右手稳定并采集 → ② 手动调整机械手 → ③ 读取位置并保存配对',
+        ttk.Label(self, text='采集右手 → 调整机械手 → 读取并保存',
                   wraplength=p(760)).grid(row=1, column=0, sticky='w')
         form = ttk.Frame(self)
         form.grid(row=2, column=0, sticky='ew', pady=p(8))
@@ -61,7 +61,7 @@ class DemonstrationPage(ttk.Frame):
         self.cancel_button.pack(side='left', padx=p(6))
         actions = ttk.Frame(self)
         actions.grid(row=3, column=0, sticky='ew')
-        self.manual_button = ttk.Button(actions, text='去 01 关节控制调整姿态', command=self.adjust)
+        self.manual_button = ttk.Button(actions, text='调整机械手', command=self.adjust)
         self.manual_button.pack(side='left')
         self.read_button = ttk.Button(actions, text='读取当前舵机位置', command=self.read)
         self.read_button.pack(side='left', padx=p(6))
@@ -99,11 +99,6 @@ class DemonstrationPage(ttk.Frame):
         self.delete_button.pack(side='right', padx=p(6))
         ttk.Label(self, textvariable=self.mode_status, wraplength=p(760)).grid(row=7, column=0, sticky='w', pady=p(6))
         ttk.Label(self, textvariable=self.axis_status, wraplength=p(760)).grid(row=8, column=0, sticky='w')
-        ttk.Label(self, text='通用示范用于学习整手映射。分轴标定分别采集屈伸两端和侧摆两端。\n'
-                  '新示范保存后会在下次开启跟随时加入学习；未示范的动作可能不准确。\n'
-                  '视觉波动和分段变化仅作参考，不阻止采集或保存。\n'
-                  '切换到 01 调整后返回这里，已采集视觉角度会保留；手腕不参与示范跟随。',
-                  wraplength=p(760)).grid(row=9, column=0, sticky='w')
         self.refresh_records()
 
     def idle_hand(self):
@@ -278,12 +273,10 @@ class DemonstrationPage(ttk.Frame):
             self.records.delete(*self.records.get_children())
             for pose in data['poses']:
                 self.records.insert('', 'end', iid=pose['id'], values=(pose['name'], len(pose['joints'])))
-            mode = (f'示范学习（{len(data["poses"])} 组，开启跟随时自动更新）'
-                    if data.get('method') in ('pose_learning_v1', 'pose_learning_v2') else '示范标定（只启用有效标定关节）')
-            self.mode_status.set('当前跟随映射：' + (mode if data['enabled'] else '原限位比例映射'))
+            mode = f'示范映射 · {len(data["poses"])} 组'
+            self.mode_status.set(mode if data['enabled'] else '原限位比例映射')
             samples = load_samples(self.owner.settings_path)
-            self.axis_status.set('分轴采集  ' + '  ·  '.join(
-                f'{label} {"已保存" if slot in samples else "待采集"}' for slot, label in CAPTURE_LABELS.items()))
+            self.axis_status.set(f'分轴采集 {len(samples.keys() & CAPTURE_LABELS.keys())}/{len(CAPTURE_LABELS)}')
         except Exception as exc:
             self.mode_status.set(str(exc))
 
