@@ -761,6 +761,63 @@ def test_calibration_motor_table_and_mark_without_motion(launcher, raw_hand, mon
     assert not any(raw_hand.motor_client._torque_enabled.values())
 
 
+def test_calibration_slider_prefills_directions_and_waits_for_halt_before_reversing(launcher, raw_hand):
+    install_manual_hand(launcher, raw_hand)
+    launcher.show_commissioning()
+    page = launcher.commissioning_page
+    page.joint_name.set(next(label for label, joint in page._choices.items() if joint == 'index_pip'))
+    page.select_joint()
+    finish_position_read(page)
+    page.refresh()
+    worker = Mock()
+    worker.finished_safely = False
+    worker.snapshot.return_value = ('Ready', True, None)
+    page.worker = worker
+
+    page.press_slider()
+    page.slider_changed('-1')
+    page.refresh()
+    worker.hold.assert_called_once_with(-1, 60)
+    assert page.mark_direction.get() == 'Inward'
+    assert page.mark_button.instate(['disabled'])
+    page.mark_current()
+    worker.submit.assert_not_called()
+
+    page.slider_changed('1')
+    worker.halt.assert_called_once()
+    worker.snapshot.return_value = ('Holding', False, None)
+    page.refresh()
+    assert worker.hold.call_count == 1
+    worker.snapshot.return_value = ('Stopped', True, None)
+    page.refresh()
+    assert worker.hold.call_args.args == (1, 60)
+    assert page.mark_direction.get() == 'Outward'
+    page.release_slider()
+    assert worker.halt.call_count == 2
+    assert page.slider.get() == 0
+    worker.submit.assert_not_called()
+
+
+def test_releasing_calibration_slider_during_probe_cancels_movement(launcher, raw_hand, monkeypatch):
+    from orca_core import commissioning_ui
+    install_manual_hand(launcher, raw_hand)
+    launcher.show_commissioning()
+    page = launcher.commissioning_page
+    page.joint_name.set(next(label for label, joint in page._choices.items() if joint == 'index_pip'))
+    page.select_joint()
+    finish_position_read(page)
+    page.refresh()
+    factory = Mock()
+    monkeypatch.setattr(commissioning_ui, 'CommissioningWorker', factory)
+    page.press_slider()
+    page.slider_changed('-1')
+    assert page._probe_pending
+    page.release_slider()
+    finish_position_read(page)
+    factory.assert_not_called()
+    assert page.worker is None and page._last_sign is None
+
+
 def test_single_direction_banner_becomes_table_for_multiple_joints(launcher, raw_hand):
     install_manual_hand(launcher, raw_hand)
     launcher.show_joints()

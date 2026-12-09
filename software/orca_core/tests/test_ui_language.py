@@ -75,7 +75,7 @@ def test_chinese_desk_pages_and_selected_joint_remain_read_only(chinese_root):
         assert window.nav_buttons['joints']['text'] == '02   关节控制'
         window.show_joints()
         page = window.joint_page
-        assert page.buttons['index_pip']['text'] == '末端屈伸'
+        assert page.buttons['index_pip']['text'] == '食指 · 末端屈伸'
         page.selections['index_pip'].set(True)
         page.update_limit_feedback({})
         assert page.buttons['index_pip']['selectcolor'] == ACCENT

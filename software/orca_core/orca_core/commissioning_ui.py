@@ -14,7 +14,8 @@ from .manual_control import motor_records
 from .utils.tk_theme import SURFACE, INK, MUTED, ACCENT, FONT, card, show_pressed_arrow
 from .utils.tk_display import focus_in_window
 from .hand_config import OrcaHandConfig
-from .manual_limits import direction_path
+from .manual_limits import arc_for, direction_path
+from .utils.record_labels import direction_label
 
 
 class CommissioningPage(ttk.Frame):
@@ -36,6 +37,7 @@ class CommissioningPage(ttk.Frame):
         self._generation = 0
         self._table_stamp = None
         self._choices, self._records = {}, {}
+        self._confirmed_directions = {}
         self._last_sign = None
         self._last_worker_message = None
         self._held = None
@@ -43,6 +45,9 @@ class CommissioningPage(ttk.Frame):
         self._hold_timer = None
         self._key_release = None
         self._key_bindings = []
+        self._slider_active = False
+        self._slider_sign = 0
+        self._slider_applied = None
         self.joint_name = tk.StringVar(self)
         self.mark_joint = tk.StringVar(self)
         self.mark_direction = tk.StringVar(self)
@@ -65,6 +70,17 @@ class CommissioningPage(ttk.Frame):
             button.bind('<Leave>', lambda event: self.release_arrow() if self._held and self._held[1] == 'mouse' else None)
         self.stop_button = ttk.Button(actions, text=tr('Stop / Release torque'), style='Danger.TButton', command=self.stop)
         self.stop_button.pack(side='right')
+        self.slider = tk.Scale(
+            dock, orient='horizontal', from_=-1, to=1, resolution=1, showvalue=False,
+            bg=SURFACE, troughcolor='#e4edf4', activebackground=ACCENT,
+            highlightbackground=SURFACE, sliderlength=p(22), borderwidth=1,
+            takefocus=False, state='disabled', command=self.slider_changed,
+        )
+        self.slider.pack(fill='x', pady=(p(3), 0))
+        self.slider.bind('<ButtonPress-1>', self.press_slider)
+        self.slider.bind('<ButtonRelease-1>', self.release_slider)
+        self.slider.bind('<Leave>', self.release_slider)
+        tk.Label(dock, text='按住滑块向左或向右低速移动，松手停止。', bg=SURFACE, fg=MUTED, anchor='w').pack(fill='x')
         tk.Label(dock, textvariable=display_var(self.feedback), bg=SURFACE, fg=MUTED, anchor='w',
                  font=(FONT, 10)).pack(fill='x', pady=p(8))
         form = tk.Frame(dock, bg=SURFACE)
@@ -96,7 +112,7 @@ class CommissioningPage(ttk.Frame):
             editor.bind('<Return>', lambda event: self.schedule_control_focus())
         for editor in (self.joint_box, self.joint_entry, self.direction_entry):
             editor.bind('<FocusIn>', lambda event: self.release_arrow(), add='+')
-        ttk.Label(self, text=tr('1 Select motor    2 Move with arrows    3 Label and mark both ends    4 Joint control unlocks'),
+        ttk.Label(self, text='选择舵机 → 移到端点 → 确认方向并标记两端',
                   style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
         records_frame = ttk.Frame(self)
         records_frame.pack(fill='both', expand=True)
@@ -138,6 +154,15 @@ class CommissioningPage(ttk.Frame):
         rows = motor_records(hand, self.settings_path)
         self._table_stamp = stamp
         self._records = {row['joint']: row for row in rows}
+        self._confirmed_directions = {}
+        for row in rows:
+            if row['direction_confirmed']:
+                self._confirmed_directions[row['joint']] = row['left'], row['right']
+            elif row['pending'] and len(row['endpoints']) == 2:
+                arc = arc_for(hand, row['motor'], row['endpoints'])
+                if arc.positive is not None:
+                    negative = next(name for name, _ in arc.endpoints if name != arc.positive)
+                    self._confirmed_directions[row['joint']] = direction_label(negative), direction_label(arc.positive)
         selected = self.selected_joint()
         self._choices = {f"{row['motor']:02d} / {row['label']}": row['joint'] for row in rows}
         self.joint_box.configure(values=list(self._choices))
@@ -207,13 +232,17 @@ class CommissioningPage(ttk.Frame):
             self.focus_set()
 
     def direction_name(self, sign):
-        row = self._records.get(self.selected_joint(), {})
+        joint = self.selected_joint()
+        row = self._records.get(joint, {})
         side = 'lower' if sign < 0 else 'upper'
-        value = row.get('left' if sign < 0 else 'right', '')
-        confirmed = row.get('direction_confirmed') or side in row.get('pending_sides', ())
-        return value if confirmed and value and value != 'Unlabelled' else 'Move'
+        if side in row.get('pending_sides', ()):
+            label = row['left' if sign < 0 else 'right']
+        else:
+            saved = self._confirmed_directions.get(joint)
+            label = saved[0 if sign < 0 else 1] if saved else None
+        return label if label and label != 'Unlabelled' else 'Move'
 
-    def step(self, sign):
+    def select_mark_side(self, sign):
         previous_sign = self._last_sign
         self._last_sign = sign
         label = self.direction_name(sign)
@@ -222,9 +251,47 @@ class CommissioningPage(ttk.Frame):
         elif previous_sign != sign:
             self.mark_direction.set('')
         self.mark_button.configure(text=tr('Mark \u2190 limit' if sign < 0 else 'Mark \u2192 limit'))
+
+    def step(self, sign):
+        if self._slider_active:
+            return
+        self.select_mark_side(sign)
         self.request_action('step', sign)
 
+    def press_slider(self, event=None):
+        if str(self.slider.cget('state')) != 'normal' or self._held is not None:
+            return 'break'
+        self.focus_controls()
+        self._slider_active = True
+
+    def slider_changed(self, value):
+        if not self._slider_active:
+            return
+        sign = int(float(value))
+        if sign == self._slider_sign:
+            return
+        if self.worker and self._slider_applied is not None:
+            self.worker.halt()
+        self._slider_applied = None
+        self._slider_sign = sign
+        if sign and self.worker is None and not self._probe_pending:
+            self.request_feedback(('slider', None))
+
+    def release_slider(self, event=None):
+        if not self._slider_active:
+            if self.slider.get():
+                self.slider.set(0)
+            return
+        self._slider_active = False
+        if self.worker and self._slider_applied is not None:
+            self.worker.halt()
+        self._slider_applied = None
+        self._slider_sign = 0
+        self.slider.set(0)
+
     def press(self, sign, source='mouse'):
+        if self._slider_active:
+            return 'break'
         if self._held is None:
             state, _, hand = self.hand_provider()
             if state != 'connected' or hand is None or self.selected_joint() is None:
@@ -272,8 +339,10 @@ class CommissioningPage(ttk.Frame):
             return 'break'
 
     def mark_current(self):
+        if self._slider_active:
+            return
         if self._last_sign is None:
-            self.status.set('Use an arrow to select the direction to mark.')
+            self.status.set('先用箭头或滑块选定要标记的方向。')
             return
         if not self.mark_joint.get().strip() or not self.mark_direction.get().strip():
             self.status.set('Enter the joint name and its movement direction, then mark the limit.')
@@ -329,12 +398,15 @@ class CommissioningPage(ttk.Frame):
             if action is None:
                 self.status.set('Ready. Click an arrow once for one small step; mark when the endpoint is reached.')
                 continue
+            sliding = action[0] == 'slider'
+            if sliding and (not self._slider_active or not self._slider_sign):
+                continue
             try:
                 bounds = (0, 4095)
                 session = CommissioningSession(hand, joint, bounds, CommissioningCaps(), True, self.settings_path)
                 session.endpoint_editing = True
                 self._last_worker_message = None
-                self._pending_action = action
+                self._pending_action = None if sliding else action
                 self.worker = CommissioningWorker(session)
                 self.status.set('Preparing the selected motor...')
             except Exception as exc:
@@ -345,6 +417,7 @@ class CommissioningPage(ttk.Frame):
         if self._focus_return:
             self.after_cancel(self._focus_return)
             self._focus_return = None
+        self.release_slider()
         self.release_arrow()
         self._generation += 1
         self._probe_pending = False
@@ -383,6 +456,8 @@ class CommissioningPage(ttk.Frame):
             if message != self._last_worker_message:
                 if message.startswith('Ready /'):
                     self.status.set('Ready. Use the arrows, then mark the endpoint.')
+                elif message.startswith('Holding /') and self._slider_active:
+                    self.status.set('滑块点动中，松手停止。')
                 elif message.startswith('Step sent /'):
                     self.status.set('Moving one small step...')
                 elif message.startswith('Limit mark saved /'):
@@ -397,22 +472,36 @@ class CommissioningPage(ttk.Frame):
                 action, self._pending_action = self._pending_action, None
                 self.worker.submit(*action)
                 ready = False
+            if ready and self._slider_active and self._slider_sign and self._slider_applied is None:
+                if self.worker.hold(self._slider_sign, CommissioningCaps().speed_counts_s):
+                    self._slider_applied = self._slider_sign
+                    self.select_mark_side(self._slider_sign)
+                    ready = False
             if self.worker.finished_safely:
+                self.release_slider()
                 self.worker = None
                 self._pending_action = None
                 ready = False
         selected = self.selected_joint() is not None
         state, _, hand = self.hand_provider()
         connected = state == 'connected' and hand is not None
+        if self._slider_active and (not connected or not self.is_visible()):
+            self.release_slider()
         if not connected and not records_error:
             if self._display_connection_state != state or self._last_worker_message is None:
                 self.status.set('Disconnected / Saved records only. Connect device to move or mark.')
             self.feedback.set('Live position unavailable / Device disconnected')
         self._display_connection_state = state
         enabled = connected and selected and not self._probe_pending and (ready or self.worker is None)
+        slider_state = 'normal' if connected and selected and self._held is None and (enabled or self._slider_active) else 'disabled'
+        if str(self.slider.cget('state')) != slider_state:
+            self.slider.configure(state=slider_state)
         for button, sign in ((self.minus, -1), (self.plus, 1)):
-            button.configure(state='normal' if connected and ((enabled and self._held is None) or (self._held and self._held[0] == sign)) else 'disabled')
-        self.mark_button.configure(state='normal' if enabled and self._held is None and self._last_sign is not None else 'disabled')
+            enabled_arrow = not self._slider_active and ((enabled and self._held is None) or
+                                                        (self._held and self._held[0] == sign))
+            button.configure(state='normal' if connected and enabled_arrow else 'disabled')
+        can_mark = enabled and not self._slider_active and self._held is None and self._last_sign is not None
+        self.mark_button.configure(state='normal' if can_mark else 'disabled')
         show_pressed_arrow(self.minus, self.plus, self._held[0] if self._held else None)
         self._after = self.after(50, self.refresh)
 

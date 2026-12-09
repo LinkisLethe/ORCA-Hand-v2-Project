@@ -246,6 +246,7 @@ class LegacyJogWorker:
         with self._lock:
             self._command = self._hold = None
             self._halt.set()
+            self._ready = False
 
     def _start(self, sign, **kwargs):
         if not self.calibration:
