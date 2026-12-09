@@ -3,428 +3,6 @@
   "enabled": true,
   "poses": [
     {
-      "id": "2886d7e6d4294b90866838d74b5fcd65",
-      "name": "Naturally open",
-      "created_at": "2026-12-08T11:49:27.218045+00:00",
-      "context": {
-        "side": "right",
-        "motors": {
-          "thumb_cmc": 17,
-          "thumb_abd": 14,
-          "thumb_mcp": 15,
-          "thumb_dip": 16,
-          "index_abd": 4,
-          "index_mcp": 3,
-          "index_pip": 2,
-          "middle_abd": 5,
-          "middle_mcp": 10,
-          "middle_pip": 9,
-          "ring_abd": 6,
-          "ring_mcp": 7,
-          "ring_pip": 8,
-          "pinky_abd": 13,
-          "pinky_mcp": 12,
-          "pinky_pip": 11,
-          "wrist": 1
-        },
-        "source": "upstream",
-        "mapping": {
-          "index_abd": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "index_mcp": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "index_pip": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "middle_abd": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "middle_mcp": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "middle_pip": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "pinky_abd": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "pinky_mcp": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "pinky_pip": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "ring_abd": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "ring_mcp": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "ring_pip": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "thumb_abd": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "thumb_cmc": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "thumb_dip": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          },
-          "thumb_mcp": {
-            "gain": 1.0,
-            "offset_deg": 0.0,
-            "min_deg": -180.0,
-            "max_deg": 180.0
-          }
-        },
-        "upstream": {
-          "backend": "rmsprop",
-          "conda_environment": "orca_teleop",
-          "joint_adjustments": {},
-          "versions": {
-            "orca_core": "0.14.0",
-            "orca_teleop": "0.1.0"
-          },
-          "revisions": {
-            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
-            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
-            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
-          },
-          "models": {
-            "Right": {
-              "config": "models/v2/orcahand-right/config.yaml",
-              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
-            }
-          }
-        }
-      },
-      "visual": {
-        "angles": {
-          "index_abd": -6.445081472396851,
-          "index_mcp": 67.35861206054688,
-          "index_pip": -5.763834238052368,
-          "middle_abd": -4.130625486373901,
-          "middle_mcp": 68.42823028564453,
-          "middle_pip": -12.5,
-          "pinky_abd": 0.5177254676818848,
-          "pinky_mcp": 45.20033264160156,
-          "pinky_pip": 15.245075702667236,
-          "ring_abd": -7.613926410675049,
-          "ring_mcp": 60.803253173828125,
-          "ring_pip": -4.413892507553101,
-          "thumb_abd": 29.676162719726562,
-          "thumb_cmc": -22.263745307922363,
-          "thumb_dip": 83.58092880249023,
-          "thumb_mcp": 6.191988945007324
-        },
-        "spreads": {
-          "index_abd": 3.6971598863601685,
-          "index_mcp": 8.116338729858398,
-          "index_pip": 15.345118045806885,
-          "middle_abd": 3.1398712396621704,
-          "middle_mcp": 4.860324859619141,
-          "middle_pip": 3.12530779838562,
-          "pinky_abd": 6.773882985115051,
-          "pinky_mcp": 12.469453811645508,
-          "pinky_pip": 23.047203302383423,
-          "ring_abd": 3.688810110092163,
-          "ring_mcp": 10.051422119140625,
-          "ring_pip": 17.877370595932007,
-          "thumb_abd": 8.520592212677002,
-          "thumb_cmc": 6.671436309814453,
-          "thumb_dip": 6.324548721313477,
-          "thumb_mcp": 7.9114744663238525
-        },
-        "drifts": {
-          "index_abd": 2.305316925048828,
-          "index_mcp": 6.911930084228516,
-          "index_pip": 9.730016231536865,
-          "middle_abd": 2.39284086227417,
-          "middle_mcp": 1.5636978149414062,
-          "middle_pip": 1.1155495643615723,
-          "pinky_abd": 2.7706562280654907,
-          "pinky_mcp": 6.288055419921875,
-          "pinky_pip": 14.400960922241211,
-          "ring_abd": 1.5650138854980469,
-          "ring_mcp": 7.131811141967773,
-          "ring_pip": 11.460567951202393,
-          "thumb_abd": 2.34320068359375,
-          "thumb_cmc": 1.4735336303710938,
-          "thumb_dip": 3.9384231567382812,
-          "thumb_mcp": 5.0110039710998535
-        },
-        "noisy_joints": [
-          "index_mcp",
-          "index_pip",
-          "pinky_mcp",
-          "pinky_pip",
-          "ring_mcp",
-          "ring_pip",
-          "thumb_mcp"
-        ],
-        "frames": 46
-      },
-      "joints": {
-        "thumb_cmc": {
-          "position": 779,
-          "signature": {
-            "motor": 17,
-            "start": 384,
-            "span": 515,
-            "endpoints": {
-              "Outward": 899,
-              "Inward": 384
-            },
-            "positive": "Outward"
-          }
-        },
-        "thumb_abd": {
-          "position": 2973,
-          "signature": {
-            "motor": 14,
-            "start": 2918,
-            "span": 406,
-            "endpoints": {
-              "Left": 2918,
-              "Right": 3324
-            },
-            "positive": "Right"
-          }
-        },
-        "thumb_mcp": {
-          "position": 3725,
-          "signature": {
-            "motor": 15,
-            "start": 2689,
-            "span": 1326,
-            "endpoints": {
-              "Inward": 2689,
-              "Outward": 4015
-            },
-            "positive": "Outward"
-          }
-        },
-        "thumb_dip": {
-          "position": 1561,
-          "signature": {
-            "motor": 16,
-            "start": 770,
-            "span": 1551,
-            "endpoints": {
-              "Outward": 2321,
-              "Inward": 770
-            },
-            "positive": "Outward"
-          }
-        },
-        "index_abd": {
-          "position": 1055,
-          "signature": {
-            "motor": 4,
-            "start": 850,
-            "span": 476,
-            "endpoints": {
-              "Right": 850,
-              "Left": 1326
-            },
-            "positive": "Left"
-          }
-        },
-        "index_mcp": {
-          "position": 4,
-          "signature": {
-            "motor": 3,
-            "start": 3172,
-            "span": 1457,
-            "endpoints": {
-              "Inward": 3172,
-              "Outward": 533
-            },
-            "positive": "Outward"
-          }
-        },
-        "index_pip": {
-          "position": 1887,
-          "signature": {
-            "motor": 2,
-            "start": 941,
-            "span": 1782,
-            "endpoints": {
-              "Outward": 2723,
-              "Inward": 941
-            },
-            "positive": "Outward"
-          }
-        },
-        "middle_abd": {
-          "position": 3352,
-          "signature": {
-            "motor": 5,
-            "start": 3137,
-            "span": 476,
-            "endpoints": {
-              "Right": 3137,
-              "Left": 3613
-            },
-            "positive": "Left"
-          }
-        },
-        "middle_mcp": {
-          "position": 1653,
-          "signature": {
-            "motor": 10,
-            "start": 740,
-            "span": 1259,
-            "endpoints": {
-              "Inward": 740,
-              "Outward": 1999
-            },
-            "positive": "Outward"
-          }
-        },
-        "middle_pip": {
-          "position": 3228,
-          "signature": {
-            "motor": 9,
-            "start": 2408,
-            "span": 1151,
-            "endpoints": {
-              "Outward": 3559,
-              "Inward": 2408
-            },
-            "positive": "Outward"
-          }
-        },
-        "ring_abd": {
-          "position": 1097,
-          "signature": {
-            "motor": 6,
-            "start": 820,
-            "span": 537,
-            "endpoints": {
-              "Right": 820,
-              "Left": 1357
-            },
-            "positive": "Left"
-          }
-        },
-        "ring_mcp": {
-          "position": 3825,
-          "signature": {
-            "motor": 7,
-            "start": 3287,
-            "span": 1452,
-            "endpoints": {
-              "Outward": 3287,
-              "Inward": 643
-            },
-            "positive": "Inward"
-          }
-        },
-        "ring_pip": {
-          "position": 2412,
-          "signature": {
-            "motor": 8,
-            "start": 1217,
-            "span": 1979,
-            "endpoints": {
-              "Inward": 1217,
-              "Outward": 3196
-            },
-            "positive": "Outward"
-          }
-        },
-        "pinky_abd": {
-          "position": 1637,
-          "signature": {
-            "motor": 13,
-            "start": 1338,
-            "span": 545,
-            "endpoints": {
-              "Left": 1338,
-              "Right": 1883
-            },
-            "positive": "Right"
-          }
-        },
-        "pinky_mcp": {
-          "position": 1240,
-          "signature": {
-            "motor": 12,
-            "start": 242,
-            "span": 1283,
-            "endpoints": {
-              "Inward": 242,
-              "Outward": 1525
-            },
-            "positive": "Outward"
-          }
-        },
-        "pinky_pip": {
-          "position": 2607,
-          "signature": {
-            "motor": 11,
-            "start": 1932,
-            "span": 1697,
-            "endpoints": {
-              "Outward": 1932,
-              "Inward": 3629
-            },
-            "positive": "Inward"
-          }
-        }
-      }
-    },
-    {
       "id": "4e105438e9ac4c6f88289885db5c0e3c",
       "name": "Half-Clasped",
       "created_at": "2026-12-08T11:54:26.238712+00:00",
@@ -1260,9 +838,9 @@
       }
     },
     {
-      "id": "85dd7365d4a149b09a8145d680130d48",
-      "name": "\u624b\u6307\u5e76\u62e2",
-      "created_at": "2026-12-08T12:34:38.683295+00:00",
+      "id": "cb5b9463f3424aec8b93201a76cb6440",
+      "name": "naturally open",
+      "created_at": "2026-12-09T14:53:34.736090+00:00",
       "context": {
         "side": "right",
         "motors": {
@@ -1406,68 +984,68 @@
       },
       "visual": {
         "angles": {
-          "index_abd": -14.442524433135986,
-          "index_mcp": 40.21792030334473,
-          "index_pip": -9.010000228881836,
-          "middle_abd": -6.950097560882568,
-          "middle_mcp": 36.37712478637695,
-          "middle_pip": -12.5,
-          "pinky_abd": 6.448321580886841,
-          "pinky_mcp": 37.00700759887695,
-          "pinky_pip": -10.370181560516357,
-          "ring_abd": -1.1941263675689697,
-          "ring_mcp": 39.57120704650879,
-          "ring_pip": -12.800000190734863,
-          "thumb_abd": 53.970001220703125,
-          "thumb_cmc": 0.5079843997955322,
-          "thumb_dip": -0.6350979804992676,
-          "thumb_mcp": 10.366883277893066
+          "index_abd": 2.6000630855560303,
+          "index_mcp": 25.25586700439453,
+          "index_pip": 9.574810981750488,
+          "middle_abd": 1.1731421947479248,
+          "middle_mcp": 7.728294372558594,
+          "middle_pip": 11.455696105957031,
+          "pinky_abd": -2.2367215156555176,
+          "pinky_mcp": -16.091888427734375,
+          "pinky_pip": 54.1196174621582,
+          "ring_abd": -0.47742199897766113,
+          "ring_mcp": 5.377635955810547,
+          "ring_pip": 22.862110137939453,
+          "thumb_abd": 49.35647201538086,
+          "thumb_cmc": 1.8298373222351074,
+          "thumb_dip": 51.995182037353516,
+          "thumb_mcp": -15.829900741577148
         },
         "spreads": {
-          "index_abd": 4.29289584159851,
-          "index_mcp": 8.380552291870117,
-          "index_pip": 0.0,
-          "middle_abd": 2.756211066246032,
-          "middle_mcp": 5.665493202209468,
-          "middle_pip": 0.0,
-          "pinky_abd": 1.283805179595947,
-          "pinky_mcp": 2.426345062255862,
-          "pinky_pip": 7.153122854232788,
-          "ring_abd": 3.1637243151664727,
-          "ring_mcp": 5.503301239013673,
-          "ring_pip": 0.0,
-          "thumb_abd": 0.75231227874756,
-          "thumb_cmc": 5.116054940223694,
-          "thumb_dip": 4.31098398566246,
-          "thumb_mcp": 4.586998844146729
+          "index_abd": 3.774191141128537,
+          "index_mcp": 6.658442306518552,
+          "index_pip": 6.485554218292232,
+          "middle_abd": 1.9584922313690178,
+          "middle_mcp": 5.469954967498779,
+          "middle_pip": 4.25247230529785,
+          "pinky_abd": 3.0663544178009032,
+          "pinky_mcp": 4.798568344116212,
+          "pinky_pip": 3.6720588684082003,
+          "ring_abd": 3.629184937477112,
+          "ring_mcp": 4.3291457176208485,
+          "ring_pip": 4.248479461669923,
+          "thumb_abd": 1.9081459045410156,
+          "thumb_cmc": 4.24734559059143,
+          "thumb_dip": 5.412313079833986,
+          "thumb_mcp": 3.3517944335937475
         },
         "drifts": {
-          "index_abd": 0.4690370559692383,
-          "index_mcp": 0.3961925506591797,
-          "index_pip": 0.0,
-          "middle_abd": 1.5203149318695068,
-          "middle_mcp": 2.9069595336914062,
-          "middle_pip": 0.0,
-          "pinky_abd": 0.6202890872955322,
-          "pinky_mcp": 1.1214561462402344,
-          "pinky_pip": 4.215378284454346,
-          "ring_abd": 0.7052967548370361,
-          "ring_mcp": 2.601987838745117,
-          "ring_pip": 0.0,
-          "thumb_abd": 0.0,
-          "thumb_cmc": 1.3868203163146973,
-          "thumb_dip": 2.0483639240264893,
-          "thumb_mcp": 3.462294578552246
+          "index_abd": 0.9635308980941772,
+          "index_mcp": 4.018990516662598,
+          "index_pip": 3.905874729156494,
+          "middle_abd": 0.14130187034606934,
+          "middle_mcp": 3.5013444423675537,
+          "middle_pip": 1.945246696472168,
+          "pinky_abd": 0.46621620655059814,
+          "pinky_mcp": 1.9073352813720703,
+          "pinky_pip": 1.05072021484375,
+          "ring_abd": 0.29833853244781494,
+          "ring_mcp": 2.1547775268554688,
+          "ring_pip": 1.7353286743164062,
+          "thumb_abd": 0.21796798706054688,
+          "thumb_cmc": 2.829362392425537,
+          "thumb_dip": 3.9831581115722656,
+          "thumb_mcp": 1.5298995971679688
         },
         "noisy_joints": [
-          "pinky_pip"
+          "index_mcp"
         ],
-        "frames": 48
+        "frames": 37
       },
       "joints": {
         "thumb_cmc": {
-          "position": 742,
-          "observed_position": 742,
+          "position": 864,
+          "observed_position": 865,
           "signature": {
             "motor": 17,
             "start": 384,
@@ -1480,8 +1058,8 @@
           }
         },
         "thumb_abd": {
-          "position": 2974,
-          "observed_position": 2974,
+          "position": 3123,
+          "observed_position": 3123,
           "signature": {
             "motor": 14,
             "start": 2918,
@@ -1508,8 +1086,8 @@
           }
         },
         "thumb_dip": {
-          "position": 1561,
-          "observed_position": 1561,
+          "position": 1554,
+          "observed_position": 1554,
           "signature": {
             "motor": 16,
             "start": 770,
@@ -1522,8 +1100,8 @@
           }
         },
         "index_abd": {
-          "position": 1179,
-          "observed_position": 1179,
+          "position": 1059,
+          "observed_position": 1059,
           "signature": {
             "motor": 4,
             "start": 850,
@@ -1536,8 +1114,8 @@
           }
         },
         "index_mcp": {
-          "position": 109,
-          "observed_position": 109,
+          "position": 6,
+          "observed_position": 6,
           "signature": {
             "motor": 3,
             "start": 3172,
@@ -1550,22 +1128,22 @@
           }
         },
         "index_pip": {
-          "position": 1887,
-          "observed_position": 1887,
+          "position": 2552,
+          "observed_position": 2552,
           "signature": {
             "motor": 2,
-            "start": 941,
-            "span": 1782,
+            "start": 1256,
+            "span": 1656,
             "endpoints": {
-              "Outward": 2723,
-              "Inward": 941
+              "Inward": 1256,
+              "Outward": 2912
             },
             "positive": "Outward"
           }
         },
         "middle_abd": {
-          "position": 3406,
-          "observed_position": 3406,
+          "position": 3347,
+          "observed_position": 3347,
           "signature": {
             "motor": 5,
             "start": 3137,
@@ -1578,8 +1156,8 @@
           }
         },
         "middle_mcp": {
-          "position": 1709,
-          "observed_position": 1709,
+          "position": 1652,
+          "observed_position": 1652,
           "signature": {
             "motor": 10,
             "start": 740,
@@ -1592,8 +1170,8 @@
           }
         },
         "middle_pip": {
-          "position": 3223,
-          "observed_position": 3223,
+          "position": 3483,
+          "observed_position": 3483,
           "signature": {
             "motor": 9,
             "start": 2408,
@@ -1606,8 +1184,8 @@
           }
         },
         "ring_abd": {
-          "position": 1053,
-          "observed_position": 1053,
+          "position": 1098,
+          "observed_position": 1098,
           "signature": {
             "motor": 6,
             "start": 820,
@@ -1620,8 +1198,8 @@
           }
         },
         "ring_mcp": {
-          "position": 3726,
-          "observed_position": 3726,
+          "position": 3819,
+          "observed_position": 3819,
           "signature": {
             "motor": 7,
             "start": 3287,
@@ -1634,8 +1212,8 @@
           }
         },
         "ring_pip": {
-          "position": 2402,
-          "observed_position": 2402,
+          "position": 2654,
+          "observed_position": 2654,
           "signature": {
             "motor": 8,
             "start": 1217,
@@ -1648,8 +1226,8 @@
           }
         },
         "pinky_abd": {
-          "position": 1774,
-          "observed_position": 1774,
+          "position": 1638,
+          "observed_position": 1638,
           "signature": {
             "motor": 13,
             "start": 1338,
@@ -1662,8 +1240,8 @@
           }
         },
         "pinky_mcp": {
-          "position": 1263,
-          "observed_position": 1263,
+          "position": 1240,
+          "observed_position": 1240,
           "signature": {
             "motor": 12,
             "start": 242,
@@ -1676,8 +1254,870 @@
           }
         },
         "pinky_pip": {
-          "position": 2534,
-          "observed_position": 2534,
+          "position": 2391,
+          "observed_position": 2391,
+          "signature": {
+            "motor": 11,
+            "start": 1932,
+            "span": 1697,
+            "endpoints": {
+              "Outward": 1932,
+              "Inward": 3629
+            },
+            "positive": "Inward"
+          }
+        }
+      }
+    },
+    {
+      "id": "0911a42050e542469e821efb4b56fedf",
+      "name": "\u63e1\u62f3\u540c\u65f6\u62c7\u6307\u4f38\u76f4",
+      "created_at": "2026-12-09T14:56:03.281210+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "index_abd": 1.7531819343566895,
+          "index_mcp": 77.3438491821289,
+          "index_pip": 106.43000030517578,
+          "middle_abd": 1.9182004928588867,
+          "middle_mcp": 80.0491943359375,
+          "middle_pip": 106.93000030517578,
+          "pinky_abd": 2.529385805130005,
+          "pinky_mcp": 61.6005973815918,
+          "pinky_pip": 93.12630462646484,
+          "ring_abd": -2.995039701461792,
+          "ring_mcp": 75.2606201171875,
+          "ring_pip": 100.36688232421875,
+          "thumb_abd": 53.970001220703125,
+          "thumb_cmc": -40.86000061035156,
+          "thumb_dip": -2.882232666015625,
+          "thumb_mcp": 21.320878982543945
+        },
+        "spreads": {
+          "index_abd": 2.037132358551024,
+          "index_mcp": 2.3080947875976534,
+          "index_pip": 0.0,
+          "middle_abd": 1.1630177497863767,
+          "middle_mcp": 2.2543609619140597,
+          "middle_pip": 0.0,
+          "pinky_abd": 0.7698397636413574,
+          "pinky_mcp": 2.767275238037108,
+          "pinky_pip": 2.029200744628909,
+          "ring_abd": 1.5546083450317383,
+          "ring_mcp": 1.7444595336913977,
+          "ring_pip": 2.8621139526367188,
+          "thumb_abd": 0.0,
+          "thumb_cmc": 0.04363403320312642,
+          "thumb_dip": 4.6153182744979855,
+          "thumb_mcp": 4.16343002319336
+        },
+        "drifts": {
+          "index_abd": 0.3001760244369507,
+          "index_mcp": 1.110748291015625,
+          "index_pip": 0.0,
+          "middle_abd": 0.07120394706726074,
+          "middle_mcp": 0.3647918701171875,
+          "middle_pip": 0.0,
+          "pinky_abd": 0.1342083215713501,
+          "pinky_mcp": 0.9461612701416016,
+          "pinky_pip": 0.5165748596191406,
+          "ring_abd": 0.07387077808380127,
+          "ring_mcp": 0.6022834777832031,
+          "ring_pip": 0.9465370178222656,
+          "thumb_abd": 0.0,
+          "thumb_cmc": 0.0,
+          "thumb_dip": 0.04738664627075195,
+          "thumb_mcp": 0.26281166076660156
+        },
+        "noisy_joints": [],
+        "frames": 37
+      },
+      "joints": {
+        "thumb_cmc": {
+          "position": 828,
+          "observed_position": 828,
+          "signature": {
+            "motor": 17,
+            "start": 384,
+            "span": 515,
+            "endpoints": {
+              "Outward": 899,
+              "Inward": 384
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_abd": {
+          "position": 3077,
+          "observed_position": 3077,
+          "signature": {
+            "motor": 14,
+            "start": 2918,
+            "span": 406,
+            "endpoints": {
+              "Left": 2918,
+              "Right": 3324
+            },
+            "positive": "Right"
+          }
+        },
+        "thumb_mcp": {
+          "position": 3391,
+          "observed_position": 3391,
+          "signature": {
+            "motor": 15,
+            "start": 2689,
+            "span": 1326,
+            "endpoints": {
+              "Inward": 2689,
+              "Outward": 4015
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_dip": {
+          "position": 1745,
+          "observed_position": 1745,
+          "signature": {
+            "motor": 16,
+            "start": 770,
+            "span": 1551,
+            "endpoints": {
+              "Outward": 2321,
+              "Inward": 770
+            },
+            "positive": "Outward"
+          }
+        },
+        "index_abd": {
+          "position": 1089,
+          "observed_position": 1089,
+          "signature": {
+            "motor": 4,
+            "start": 850,
+            "span": 476,
+            "endpoints": {
+              "Right": 850,
+              "Left": 1326
+            },
+            "positive": "Left"
+          }
+        },
+        "index_mcp": {
+          "position": 3386,
+          "observed_position": 3386,
+          "signature": {
+            "motor": 3,
+            "start": 3172,
+            "span": 1457,
+            "endpoints": {
+              "Inward": 3172,
+              "Outward": 533
+            },
+            "positive": "Outward"
+          }
+        },
+        "index_pip": {
+          "position": 1357,
+          "observed_position": 1357,
+          "signature": {
+            "motor": 2,
+            "start": 1256,
+            "span": 1656,
+            "endpoints": {
+              "Inward": 1256,
+              "Outward": 2912
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_abd": {
+          "position": 3389,
+          "observed_position": 3389,
+          "signature": {
+            "motor": 5,
+            "start": 3137,
+            "span": 476,
+            "endpoints": {
+              "Right": 3137,
+              "Left": 3613
+            },
+            "positive": "Left"
+          }
+        },
+        "middle_mcp": {
+          "position": 896,
+          "observed_position": 896,
+          "signature": {
+            "motor": 10,
+            "start": 740,
+            "span": 1259,
+            "endpoints": {
+              "Inward": 740,
+              "Outward": 1999
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_pip": {
+          "position": 2549,
+          "observed_position": 2549,
+          "signature": {
+            "motor": 9,
+            "start": 2408,
+            "span": 1151,
+            "endpoints": {
+              "Outward": 3559,
+              "Inward": 2408
+            },
+            "positive": "Outward"
+          }
+        },
+        "ring_abd": {
+          "position": 1088,
+          "observed_position": 1088,
+          "signature": {
+            "motor": 6,
+            "start": 820,
+            "span": 537,
+            "endpoints": {
+              "Right": 820,
+              "Left": 1357
+            },
+            "positive": "Left"
+          }
+        },
+        "ring_mcp": {
+          "position": 603,
+          "observed_position": 603,
+          "signature": {
+            "motor": 7,
+            "start": 3287,
+            "span": 1452,
+            "endpoints": {
+              "Outward": 3287,
+              "Inward": 643
+            },
+            "positive": "Inward"
+          }
+        },
+        "ring_pip": {
+          "position": 1632,
+          "observed_position": 1632,
+          "signature": {
+            "motor": 8,
+            "start": 1217,
+            "span": 1979,
+            "endpoints": {
+              "Inward": 1217,
+              "Outward": 3196
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_abd": {
+          "position": 1669,
+          "observed_position": 1669,
+          "signature": {
+            "motor": 13,
+            "start": 1338,
+            "span": 545,
+            "endpoints": {
+              "Left": 1338,
+              "Right": 1883
+            },
+            "positive": "Right"
+          }
+        },
+        "pinky_mcp": {
+          "position": 618,
+          "observed_position": 618,
+          "signature": {
+            "motor": 12,
+            "start": 242,
+            "span": 1283,
+            "endpoints": {
+              "Inward": 242,
+              "Outward": 1525
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_pip": {
+          "position": 3213,
+          "observed_position": 3213,
+          "signature": {
+            "motor": 11,
+            "start": 1932,
+            "span": 1697,
+            "endpoints": {
+              "Outward": 1932,
+              "Inward": 3629
+            },
+            "positive": "Inward"
+          }
+        }
+      }
+    },
+    {
+      "id": "776dd33c989746259bda616cad823386",
+      "name": "\u624b\u6307\u5e76\u62e2",
+      "created_at": "2026-12-09T15:00:25.910084+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "index_abd": -15.2015061378479,
+          "index_mcp": 24.08835792541504,
+          "index_pip": 17.127159118652344,
+          "middle_abd": -1.7009656429290771,
+          "middle_mcp": 15.084822177886963,
+          "middle_pip": 10.725847244262695,
+          "pinky_abd": 4.99863862991333,
+          "pinky_mcp": 2.1765077114105225,
+          "pinky_pip": 40.70589828491211,
+          "ring_abd": -0.18154597282409668,
+          "ring_mcp": 15.375165939331055,
+          "ring_pip": 23.1337308883667,
+          "thumb_abd": 48.32663345336914,
+          "thumb_cmc": -39.001163482666016,
+          "thumb_dip": 82.75950241088867,
+          "thumb_mcp": -16.9297456741333
+        },
+        "spreads": {
+          "index_abd": 1.555414009094239,
+          "index_mcp": 2.9540696144104004,
+          "index_pip": 4.0832870483398445,
+          "middle_abd": 1.5588897585868835,
+          "middle_mcp": 2.675336694717405,
+          "middle_pip": 2.017121648788452,
+          "pinky_abd": 0.900091290473938,
+          "pinky_mcp": 1.9306137084960933,
+          "pinky_pip": 2.416045951843259,
+          "ring_abd": 1.143837332725525,
+          "ring_mcp": 2.538138628005983,
+          "ring_pip": 2.843162250518798,
+          "thumb_abd": 5.304370117187503,
+          "thumb_cmc": 3.3243465423583984,
+          "thumb_dip": 3.066399002075201,
+          "thumb_mcp": 6.471478128433228
+        },
+        "drifts": {
+          "index_abd": 0.2083883285522461,
+          "index_mcp": 1.613698959350586,
+          "index_pip": 2.7006216049194336,
+          "middle_abd": 0.5432548522949219,
+          "middle_mcp": 1.1736640930175781,
+          "middle_pip": 0.9542102813720703,
+          "pinky_abd": 0.15891718864440918,
+          "pinky_mcp": 0.9233241081237793,
+          "pinky_pip": 1.9016990661621094,
+          "ring_abd": 0.24596548080444336,
+          "ring_mcp": 1.160761833190918,
+          "ring_pip": 1.799234390258789,
+          "thumb_abd": 0.8697566986083984,
+          "thumb_cmc": 1.8808746337890625,
+          "thumb_dip": 1.5650711059570312,
+          "thumb_mcp": 5.4429473876953125
+        },
+        "noisy_joints": [
+          "thumb_mcp"
+        ],
+        "frames": 38
+      },
+      "joints": {
+        "thumb_cmc": {
+          "position": 864,
+          "observed_position": 868,
+          "signature": {
+            "motor": 17,
+            "start": 384,
+            "span": 515,
+            "endpoints": {
+              "Outward": 899,
+              "Inward": 384
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_abd": {
+          "position": 3107,
+          "observed_position": 3107,
+          "signature": {
+            "motor": 14,
+            "start": 2918,
+            "span": 406,
+            "endpoints": {
+              "Left": 2918,
+              "Right": 3324
+            },
+            "positive": "Right"
+          }
+        },
+        "thumb_mcp": {
+          "position": 3725,
+          "observed_position": 3725,
+          "signature": {
+            "motor": 15,
+            "start": 2689,
+            "span": 1326,
+            "endpoints": {
+              "Inward": 2689,
+              "Outward": 4015
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_dip": {
+          "position": 1566,
+          "observed_position": 1566,
+          "signature": {
+            "motor": 16,
+            "start": 770,
+            "span": 1551,
+            "endpoints": {
+              "Outward": 2321,
+              "Inward": 770
+            },
+            "positive": "Outward"
+          }
+        },
+        "index_abd": {
+          "position": 1209,
+          "observed_position": 1209,
+          "signature": {
+            "motor": 4,
+            "start": 850,
+            "span": 476,
+            "endpoints": {
+              "Right": 850,
+              "Left": 1326
+            },
+            "positive": "Left"
+          }
+        },
+        "index_mcp": {
+          "position": 4,
+          "observed_position": 4,
+          "signature": {
+            "motor": 3,
+            "start": 3172,
+            "span": 1457,
+            "endpoints": {
+              "Inward": 3172,
+              "Outward": 533
+            },
+            "positive": "Outward"
+          }
+        },
+        "index_pip": {
+          "position": 2455,
+          "observed_position": 2455,
+          "signature": {
+            "motor": 2,
+            "start": 1256,
+            "span": 1656,
+            "endpoints": {
+              "Inward": 1256,
+              "Outward": 2912
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_abd": {
+          "position": 3422,
+          "observed_position": 3422,
+          "signature": {
+            "motor": 5,
+            "start": 3137,
+            "span": 476,
+            "endpoints": {
+              "Right": 3137,
+              "Left": 3613
+            },
+            "positive": "Left"
+          }
+        },
+        "middle_mcp": {
+          "position": 1652,
+          "observed_position": 1652,
+          "signature": {
+            "motor": 10,
+            "start": 740,
+            "span": 1259,
+            "endpoints": {
+              "Inward": 740,
+              "Outward": 1999
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_pip": {
+          "position": 3481,
+          "observed_position": 3481,
+          "signature": {
+            "motor": 9,
+            "start": 2408,
+            "span": 1151,
+            "endpoints": {
+              "Outward": 3559,
+              "Inward": 2408
+            },
+            "positive": "Outward"
+          }
+        },
+        "ring_abd": {
+          "position": 1077,
+          "observed_position": 1077,
+          "signature": {
+            "motor": 6,
+            "start": 820,
+            "span": 537,
+            "endpoints": {
+              "Right": 820,
+              "Left": 1357
+            },
+            "positive": "Left"
+          }
+        },
+        "ring_mcp": {
+          "position": 3842,
+          "observed_position": 3842,
+          "signature": {
+            "motor": 7,
+            "start": 3287,
+            "span": 1452,
+            "endpoints": {
+              "Outward": 3287,
+              "Inward": 643
+            },
+            "positive": "Inward"
+          }
+        },
+        "ring_pip": {
+          "position": 2694,
+          "observed_position": 2694,
+          "signature": {
+            "motor": 8,
+            "start": 1217,
+            "span": 1979,
+            "endpoints": {
+              "Inward": 1217,
+              "Outward": 3196
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_abd": {
+          "position": 1769,
+          "observed_position": 1769,
+          "signature": {
+            "motor": 13,
+            "start": 1338,
+            "span": 545,
+            "endpoints": {
+              "Left": 1338,
+              "Right": 1883
+            },
+            "positive": "Right"
+          }
+        },
+        "pinky_mcp": {
+          "position": 1231,
+          "observed_position": 1231,
+          "signature": {
+            "motor": 12,
+            "start": 242,
+            "span": 1283,
+            "endpoints": {
+              "Inward": 242,
+              "Outward": 1525
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_pip": {
+          "position": 2427,
+          "observed_position": 2427,
           "signature": {
             "motor": 11,
             "start": 1932,
