@@ -13,17 +13,24 @@ POSE_LABELS = {
     'paper': '张手', 'rock': '握拳', 'scissors': '剪刀', 'pinch': '捏合',
     'power_grasp': '全手抓握', 'fan_out': '展指', 'fan_in': '并指', 'spread_grasp': '展指后抓握',
 }
+POSE_ALIASES = {label.casefold(): key for key, label in POSE_LABELS.items()} | {'石头': 'rock', '布': 'paper'}
+
+
+def canonical_pose_name(name):
+    name = name.strip().casefold() if isinstance(name, str) else ''
+    return POSE_ALIASES.get(name, name)
+
+
+def pose_display_name(name):
+    return POSE_LABELS.get(canonical_pose_name(name), name)
 
 
 def sequence_pose_matches(poses, name):
-    name = name.casefold()
-    exact = [pose for pose in poses if pose['name'].casefold() == name]
-    if exact:
+    key = canonical_pose_name(name)
+    exact = [pose for pose in poses if pose['name'].casefold() == name.casefold()]
+    if exact and key != 'rock':
         return exact
-    alias = POSE_LABELS.get(name)
-    if alias is None:
-        alias = next((key for key, label in POSE_LABELS.items() if label.casefold() == name), None)
-    return [pose for pose in poses if pose['name'].casefold() == alias.casefold()] if alias else []
+    return [pose for pose in poses if canonical_pose_name(pose['name']) == key]
 
 
 class PoseValidationError(ValueError):
@@ -120,7 +127,12 @@ def save_pose(hand, settings_path, pose_id, name, motors):
     if name == 'Automatic midpoint (built-in)':
         raise ValueError('Choose a name different from the built-in midpoint')
     data = read_poses(hand)
-    if any(entry['name'] == name and key != pose_id for key, entry in data['poses'].items()):
+    if canonical_pose_name(name) == 'rock':
+        name = 'rock'
+        if any(canonical_pose_name(entry['name']) == 'rock' and key != pose_id
+               for key, entry in data['poses'].items()):
+            raise ValueError('「握拳」已存在，请编辑已有姿态。')
+    elif any(entry['name'] == name and key != pose_id for key, entry in data['poses'].items()):
         raise ValueError('That pose name already exists')
     if pose_id == MIDPOINT:
         raise ValueError('Create a named pose to customize the built-in midpoint')

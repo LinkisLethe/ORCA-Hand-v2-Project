@@ -11,7 +11,7 @@ from orca_core.commissioning import limit_store_path
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 from orca_core.legacy_control import LegacyLimits
 from orca_core.legacy_motion import TORQUE
-from orca_core.motor_poses import midpoint_motors, pose_path, save_pose
+from orca_core.motor_poses import midpoint_motors, pose_path, read_poses, save_pose, sequence_pose_matches
 from orca_core.manual_limits import confirm_direction
 from orca_core.rps_motion import GamePoseTasks, load_game_poses
 from tests.test_commissioning import hand, recorded_settings
@@ -41,6 +41,20 @@ def test_pose_discovery_reads_all_three_without_bus_access(hand, recorded_settin
     expected = save_game(hand, recorded_settings)
     config_only = SimpleNamespace(config=hand.config)
     assert load_game_poses(config_only, recorded_settings) == expected
+
+
+def test_fist_aliases_use_one_saved_pose_for_sequences_and_game(hand, recorded_settings):
+    keys = save_game(hand, recorded_settings)
+    path = pose_path(hand)
+    data = read_poses(hand)
+    data['poses'][keys['Rock']]['name'] = '握拳'
+    path.write_text(json.dumps(data), encoding='utf-8')
+    poses = tuple(read_poses(hand)['poses'].values())
+    for name in ('rock', '石头', '握拳'):
+        assert [row['name'] for row in sequence_pose_matches(poses, name)] == ['握拳']
+    assert load_game_poses(SimpleNamespace(config=hand.config), recorded_settings) == keys
+    with pytest.raises(ValueError, match='已存在'):
+        save_pose(hand, recorded_settings, None, '石头', poses[0]['motors'])
 
 
 @pytest.mark.parametrize('problem', ['missing', 'duplicate', 'incomplete', 'calibration'])

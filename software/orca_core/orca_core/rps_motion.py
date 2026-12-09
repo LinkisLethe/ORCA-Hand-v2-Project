@@ -3,11 +3,10 @@ import time
 import uuid
 
 from .legacy_control import LegacyLimits
-from .motor_poses import PoseValidationError, read_poses, validate_motors
+from .motor_poses import PoseValidationError, canonical_pose_name, read_poses, validate_motors
 
 
-_NAMES = {'rock': 'Rock', 'paper': 'Paper', 'scissors': 'Scissors',
-          '石头': 'Rock', '布': 'Paper', '剪刀': 'Scissors'}
+_NAMES = {'rock': 'Rock', 'paper': 'Paper', 'scissors': 'Scissors'}
 
 
 def load_game_poses(hand, settings_path):
@@ -18,7 +17,7 @@ def load_game_poses(hand, settings_path):
     matches = {}
     for pose_id, pose in read_poses(hand)['poses'].items():
         name = pose.get('name', '') if isinstance(pose, dict) else ''
-        label = _NAMES.get(name.strip().casefold()) if isinstance(name, str) else None
+        label = _NAMES.get(canonical_pose_name(name))
         if label is None:
             continue
         if label in matches:

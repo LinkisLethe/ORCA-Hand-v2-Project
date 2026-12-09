@@ -6,7 +6,8 @@ from .commissioning import limit_store_path
 from .manual_limits import direction_path
 from .legacy_control import LegacyLimits, bus_for
 from .legacy_motion import StepController
-from .motor_poses import PoseValidationError, pose_path, resolve_calibrated_pose, resolve_pose, validate_motors
+from .motor_poses import (PoseValidationError, canonical_pose_name, pose_display_name, pose_path,
+                          resolve_calibrated_pose, resolve_pose, validate_motors)
 from .motion_speed import load_action_speed, target_brake_distance
 
 def recovery_target(limits, mid, position):
@@ -86,20 +87,18 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     joint_to_motor = hand.config.joint_to_motor_map
     thumb_motors = {mid for joint, mid in joint_to_motor.items() if joint.startswith('thumb_')}
     chosen = {int(mid) for mid in custom} if custom is not None else set()
-    name = pose_name.strip().casefold()
-    power_grasp = name in ('power_grasp', '全手抓握')
-    closing = bool(chosen & thumb_motors and (stage_fist or power_grasp or name in ('rock', '握拳', '石头')))
-    closing_label = '全手抓握' if power_grasp else '握拳'
-    opening = bool(chosen & thumb_motors and chosen - thumb_motors
-                   and (stage_open or name in ('paper', '张手', '布', 'naturally open', '自然张开')))
-    staged = closing or opening
+    name = canonical_pose_name(pose_name)
+    display_name = pose_display_name(pose_name) if name == 'rock' else pose_name
+    closing_label = pose_display_name(pose_name)
+    named_grasp = stage_fist or name in ('rock', 'power_grasp', 'pinch', 'spread_grasp')
+    named_open = stage_open or name in ('paper', 'naturally open', '自然张开')
     flexion_motors = {mid for joint, mid in joint_to_motor.items()
                       if joint.startswith(('index_', 'middle_', 'ring_', 'pinky_'))
                       and joint.endswith(('_mcp', '_pip'))}
-    if closing and (len(flexion_motors) != 8 or not flexion_motors <= chosen):
+    if ((stage_fist or name in ('rock', 'power_grasp')) and chosen & thumb_motors
+            and (len(flexion_motors) != 8 or not flexion_motors <= chosen)):
         raise PoseValidationError(f'{closing_label}需要四指的全部屈伸目标，才能在四指过半后收拇指。')
-    gate_motors = thumb_motors if opening else flexion_motors
-    strict = require_all or staged
+    staged = False
 
     def check():
         if cancelled.is_set() or not ui_alive():
@@ -139,6 +138,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     controllers, active = {}, {}
     plans, completed = [], []
     positions, gates = {}, {}
+    travel = {}
 
     def controller_for(mid):
         controller = controllers.get(mid)
@@ -202,8 +202,22 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     start, span, offset = target
                     if custom is not None:
                         offset = (custom[str(mid)]['position_counts'] - start) % 4096
+                    travel[mid] = offset - LegacyLimits.position_offset(position, (start, span))
                     plans.append((mid, (start, span, offset), action_speed))
-        if strict and (len(plans) != len(custom) or (blocked and not skip_unready)):
+        thumb_present = bool(thumb_motors & travel.keys())
+        flexion_present = bool(flexion_motors & travel.keys())
+        thumb_moves = any(abs(travel[mid]) > 3 for mid in thumb_motors & travel.keys())
+        fingers_close = any(
+            travel[mid] * (1 if limits.directions[mid] == 'Inward' else -1) > 3
+            for mid in flexion_motors & travel.keys()
+            if set(limits.endpoints[mid]) == {'Inward', 'Outward'}
+        )
+        opening = bool(named_open and thumb_present and travel.keys() - thumb_motors)
+        closing = not opening and thumb_present and flexion_present and (named_grasp or (thumb_moves and fingers_close))
+        staged = opening or closing
+        gate_motors = thumb_motors if opening else flexion_motors
+        strict = require_all or staged
+        if strict and ((custom is not None and len(plans) != len(custom)) or (blocked and not skip_unready)):
             raise PoseValidationError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
         if plans:
             hand.motor_client._stop_load_protection()
@@ -220,7 +234,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     if abs(target - LegacyLimits.position_offset(position, (start, span))) > 3:
                         controller_for(mid).prepare([mid])
         message = ('张手 1/2 · 打开拇指' if opening else f'{closing_label} 1/2 · 收四指') if staged else (
-            f'Moving to {pose_name} / Motors move together / Esc to stop')
+            f'Moving to {display_name} / Motors move together / Esc to stop')
         if blocked:
             message += ' / Skipped motors: ' + '; '.join(blocked)
         if first:
@@ -271,7 +285,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
             if active:
                 cancelled.wait(.005)
         if strict:
-            report(f'{pose_name}：等待整手稳定，必要时低速修正…')
+            report(f'{display_name}：等待整手稳定，必要时低速修正…')
             settle_deadline = time.monotonic() + 5 + hold_s
             stable_since = None
             while True:
@@ -330,7 +344,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     raise RuntimeError('Pose stop unconfirmed: ' + '; '.join(errors))
             finally:
                 serial.timeout, serial.write_timeout = timeouts
-    result = (f'Moved to {pose_name}: ' + ', '.join(map(str, completed))) if completed else f'{pose_name}: No motors moved'
+    result = (f'Moved to {display_name}: ' + ', '.join(map(str, completed))) if completed else f'{display_name}: No motors moved'
     if blocked:
         result += ' / Skipped motors: ' + '; '.join(blocked)
     return PoseMotionResult(True, result) if require_all else result

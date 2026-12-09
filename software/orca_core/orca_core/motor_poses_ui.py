@@ -9,8 +9,9 @@ from .hand_config import OrcaHandConfig
 from .joint_jog import JOINT_LABELS
 from .legacy_control import LegacyLimits
 from .utils.tk_theme import BG, FONT
-from .motor_poses import (POSE_LABELS, delete_pose, midpoint_motors, pose_calibration_issue,
-                          pose_path, read_poses, save_pose, sequence_pose_matches, set_startup_pose, validate_motors)
+from .motor_poses import (canonical_pose_name, delete_pose, midpoint_motors, pose_calibration_issue,
+                          pose_display_name, pose_path, read_poses, save_pose, sequence_pose_matches,
+                          set_startup_pose, validate_motors)
 
 SEQUENCES = {
     'open_close': ('paper', 'rock', 'paper'),
@@ -204,7 +205,7 @@ class MotorPosesPage(ttk.Frame):
             ttk.Label(self.quick_poses, text='在「姿态编辑」保存姿态后，即可在这里执行。',
                       style='Muted.TLabel').grid(sticky='w')
         for index, (pose_id, name) in enumerate(self._choices.items()):
-            button = ttk.Button(self.quick_poses, text=POSE_LABELS.get(name.casefold(), name),
+            button = ttk.Button(self.quick_poses, text=pose_display_name(name),
                                 style='Launch.TButton', state='disabled',
                                 command=lambda selected=pose_id: self.move(pose_id=selected))
             button.grid(row=index // 2, column=index % 2, sticky='ew', padx=(0, 8), pady=(0, 6))
@@ -213,9 +214,9 @@ class MotorPosesPage(ttk.Frame):
         for preset, (_, note) in self.quick_sequences.items():
             missing = [name for name in dict.fromkeys(SEQUENCES[preset]) if len(sequence_pose_matches(poses, name)) != 1]
             if missing:
-                note.configure(text='待确认 ' + '、'.join(POSE_LABELS.get(name, name) for name in missing))
+                note.configure(text='待确认 ' + '、'.join(pose_display_name(name) for name in missing))
             else:
-                note.configure(text=' → '.join(POSE_LABELS.get(name, name) for name in SEQUENCES[preset]))
+                note.configure(text=' → '.join(pose_display_name(name) for name in SEQUENCES[preset]))
                 self._ready_presets.add(preset)
 
     def _scroll_quick(self, event):
@@ -266,7 +267,7 @@ class MotorPosesPage(ttk.Frame):
     def reload(self, selected=None):
         self._store_path = pose_path(self.hand())
         data = read_poses(self.hand())
-        self._choices = {key: item['name'] for key, item in data['poses'].items()}
+        self._choices = {key: self.editor_name(item['name']) for key, item in data['poses'].items()}
         self._reload_quick_poses(tuple(data['poses'].values()))
         self.pose_box.configure(values=list(self._choices.values()))
         startup = self._choices.get(data['startup'])
@@ -287,7 +288,7 @@ class MotorPosesPage(ttk.Frame):
         hand = self.hand()
         pose = read_poses(hand)['poses'][self.pose_id]
         self.draft = copy.deepcopy(pose['motors'])
-        self.name.set(pose['name'])
+        self.name.set(self.editor_name(pose['name']))
         self.dirty = False
         self._saved_values = self._draft_values()
         self.current_motor = None
@@ -295,6 +296,10 @@ class MotorPosesPage(ttk.Frame):
         if event is not None:
             self.table.focus_set()
         self.status.set('')
+
+    @staticmethod
+    def editor_name(name):
+        return pose_display_name(name) if canonical_pose_name(name) == 'rock' else name
 
     def new_pose(self):
         self.pose_id = None
@@ -418,7 +423,7 @@ class MotorPosesPage(ttk.Frame):
             self.status.set(str(exc))
 
     def load_sequence_preset(self, event=None):
-        self.sequence_order.set(', '.join(SEQUENCES[self.sequence_preset.get()]))
+        self.sequence_order.set(', '.join(self.editor_name(name) for name in SEQUENCES[self.sequence_preset.get()]))
 
     def selected_axis_slot(self):
         from .vision.axis_calibration import CAPTURE_LABELS
