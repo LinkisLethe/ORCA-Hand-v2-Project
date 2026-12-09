@@ -668,6 +668,35 @@ def test_recorded_joint_moves_from_arrow_without_global_calibration(launcher, ra
     worker.close.assert_called_once()
 
 
+def test_joint_slider_submits_only_on_release_and_keeps_wraparound(launcher, raw_hand, monkeypatch):
+    install_manual_hand(launcher, raw_hand)
+    monkeypatch.setattr(raw_hand.motor_client, 'try_read_position_counts',
+                        lambda mid: 4050 if mid == 2 else None, raising=False)
+    launcher.show_joints()
+    page = launcher.joint_page
+    move = Mock()
+    monkeypatch.setattr(launcher.controller, 'move_joint_to', move)
+    joint = 'index_pip'
+    page._arcs[joint] = (3900, 400)
+    scale, offset, target, feedback = page.sliders[joint]
+    scale.configure(from_=35, to=365)
+    page._feedback_request.result(timeout=2)
+    page.refresh_sliders('connected', raw_hand, True)
+    assert len(page.sliders) == 17
+    assert str(scale.cget('state')) == 'normal'
+    assert offset.get() == 150 and feedback.get() == '4050'
+
+    page.begin_slider(joint)
+    offset.set(250)
+    page.refresh_sliders('connected', raw_hand, True)
+    assert target.get() == '54'
+    move.assert_not_called()
+    page.commit_slider(joint)
+    move.assert_called_once_with(joint, 54)
+    page.commit_slider(joint)
+    assert move.call_count == 1
+
+
 def test_joint_records_refresh_after_label_change(launcher, raw_hand):
     install_manual_hand(launcher, raw_hand)
     launcher.show_joints()
@@ -943,7 +972,7 @@ def test_wrist_card_unlocks_only_after_both_marks_are_saved(launcher, raw_hand):
         worker.close()
     page.refresh()
     assert str(page.plus['state']) == 'normal'
-    assert page.buttons['wrist']['text'] == 'Wrist rotation'
+    assert page.buttons['wrist']['text'] == '01  Wrist rotation'
     assert 'Counterclockwise' in page.direction_text.get()
     # Use the real worker with fake serial to verify wrist limit feedback reaches the UI.
     from orca_core.utils.tk_theme import LIMIT_BG

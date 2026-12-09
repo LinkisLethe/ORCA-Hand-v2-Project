@@ -10,6 +10,7 @@ from .tracking import load_settings
 from .upstream import create_tracker
 from .legacy_follow import LegacyFollowWorker, build_mappings
 from .collision import readiness as collision_readiness
+from .follow_diagnostics_ui import CalibrationCheck, JointDiagnostics
 
 
 class VisionPage(ttk.Frame):
@@ -36,6 +37,7 @@ class VisionPage(ttk.Frame):
         self._mapping_next_refresh = 0
         self._mapping_ready = False
         self._auto_requested = False
+        self._has_followed = False
         self._auto_ready_since = None
         self._page_enabled = False
         self._shown_once = False
@@ -62,6 +64,9 @@ class VisionPage(ttk.Frame):
         # Keep stop/fault reasons above the expanding camera area, visible even
         # when the bottom of the page is clipped on smaller screens.
         ttk.Label(self.follow_tab, textvariable=self.arming_status, wraplength=p(680)).pack(anchor='w', pady=(0, p(3)))
+        self.live_status = tk.StringVar(self)
+        ttk.Label(self.follow_tab, textvariable=self.live_status, style='Muted.TLabel', wraplength=p(680)).pack(
+            anchor='w', pady=(0, p(3)))
         self.mapping_status = tk.StringVar(self, 'Connect the hand to load marked endpoints.')
         ttk.Label(self.follow_tab, textvariable=display_var(self.mapping_status), wraplength=p(680)).pack(anchor='w', pady=(0, p(5)))
         media = ttk.Frame(self.follow_tab)
@@ -91,10 +96,15 @@ class VisionPage(ttk.Frame):
         self.arm_button.pack(side='left')
         self.return_button = ttk.Button(actions, text='一键返回自然张开', command=self.return_natural_open)
         self.return_button.pack(side='left', padx=p(4))
+        self.diagnostic_button = ttk.Button(actions, text='关节诊断', command=self.toggle_diagnostics)
+        self.diagnostic_button.pack(side='left', padx=p(4))
         ttk.Button(actions, text=tr('Reload settings'), command=self.reload, style='Launch.TButton').pack(side='right')
+        self.joint_diagnostics = JointDiagnostics(self.follow_tab, p)
         from .demonstration_ui import DemonstrationPage
         self.demonstration_page = DemonstrationPage(self.notebook, self, manual_callback)
         self.notebook.add(self.demonstration_page, text='示范标定')
+        self.calibration_check = CalibrationCheck(self.notebook, p)
+        self.notebook.add(self.calibration_check, text='标定检查')
         self.notebook.bind('<<NotebookTabChanged>>', self._tab_changed)
         self._escape_binding = self.winfo_toplevel().bind(
             '<Escape>', lambda event: self.stop_follow() if self.winfo_ismapped() else None, add='+')
@@ -102,10 +112,19 @@ class VisionPage(ttk.Frame):
 
     def _tab_changed(self, event=None):
         self.demonstration_page.cancel()
+        self._mapping_next_refresh = 0
         if self.notebook.select() != str(self.follow_tab):
             self._suspend_follow()
         elif self._page_enabled:
             self.on_show()
+
+    def toggle_diagnostics(self):
+        if self.joint_diagnostics.winfo_manager():
+            self.joint_diagnostics.pack_forget()
+            self.diagnostic_button.configure(text='关节诊断')
+        else:
+            self.joint_diagnostics.pack(fill='x', before=self.canvas.master, pady=(0, self.px(6)))
+            self.diagnostic_button.configure(text='收起诊断')
 
     def _empty_camera(self, event=None):
         if self._image is not None:
@@ -180,6 +199,7 @@ class VisionPage(ttk.Frame):
         self._page_enabled = True
         self._follow_fault = None
         self._auto_requested = True
+        self._has_followed = False
         self._auto_ready_since = None
         self._action_error = None
         if self.follower is not None:
@@ -213,6 +233,7 @@ class VisionPage(ttk.Frame):
         if self._return_active and self.return_stop:
             self.return_stop()
         self._auto_requested = False
+        self._has_followed = False
         self._follow_fault = None
         self._auto_ready_since = None
         self._action_error = None
@@ -343,17 +364,25 @@ class VisionPage(ttk.Frame):
         self._mapping_next_refresh = monotonic() + 0.5
         self._mapping_ready = False
         state, _, hand = self.hand_provider()
+        checking = self.notebook.select() == str(self.calibration_check)
         if state != 'connected' or hand is None:
             self.mapping_status.set('Connect the hand to load marked endpoints.')
+            if checking:
+                self.calibration_check.clear()
             return
         try:
-            _, mappings, skipped = build_mappings(hand, self.tracker.settings, self.settings_path)
+            result = build_mappings(hand, self.tracker.settings, self.settings_path)
+            _, mappings, skipped = result
             self._mapping_ready = bool(mappings)
             collision_readiness(self.settings_path)
             self.mapping_status.set(f'{len(mappings)} 个关节可用 · {len(skipped)} 个暂不参与')
+            if checking:
+                self.calibration_check.show_records(hand, self.tracker.settings, self.settings_path, result)
         except Exception as exc:
             self._mapping_ready = False
             self.mapping_status.set(str(exc))
+            if checking:
+                self.calibration_check.show_error(hand, self.settings_path, str(exc))
 
     def refresh(self):
         if self._closed:
@@ -404,6 +433,23 @@ class VisionPage(ttk.Frame):
         else:
             self.arming_status.set(self._action_error or
                 (('自动跟随已开启：' if self._auto_requested else '') + (reason or '已就绪，可以开启实时跟随。')))
+        if self._return_pending or self._return_active:
+            mode = '返回自然张开'
+        elif phase == 'running':
+            self._has_followed = True
+            mode = '实时发送'
+        elif fault or phase == 'stopping' or (self._auto_requested and self._has_followed):
+            mode = '跟随暂停'
+        elif self._auto_requested:
+            mode = '等待有效目标'
+        else:
+            mode = '仅预览'
+        if fresh:
+            processing = '' if frame.processing_ms is None else f' · 画面处理 {frame.processing_ms:.0f} ms'
+            mode += processing + f' · 画面年龄 {(monotonic() - frame.timestamp) * 1000:.0f} ms'
+        self.live_status.set(mode)
+        if self.joint_diagnostics.winfo_manager():
+            self.joint_diagnostics.show(frame if fresh else None, feedback if phase == 'running' else {})
         self.camera_status.set(self._camera_error or (status + (f' · 识别置信度 {frame.confidence:.0%}' if fresh else '')))
         size = (max(1, self.canvas.winfo_width()), max(1, self.canvas.winfo_height()))
         if frame is not None and frame.rgb is not None and (frame.sequence != self._last_sequence or size != self._preview_size):

@@ -106,8 +106,9 @@ def test_overlay_uses_letterbox_coordinates_and_replaces_old_label(page):
     assert texts == ['Unknown']
 
 
-def test_tracking_page_uses_pretrained_tracking_without_learning_tab(tmp_path, gui_root):
+def test_tracking_page_shows_camera_without_gesture_labels(tmp_path, gui_root):
     from unittest.mock import Mock
+    import numpy as np
     from orca_core.vision.ui import VisionPage
     root = gui_root
     tracker = SimpleNamespace(settings={'frame_timeout_s': .5, 'min_confidence': .8, 'joint_mapping': {}},
@@ -116,20 +117,24 @@ def test_tracking_page_uses_pretrained_tracking_without_learning_tab(tmp_path, g
                       tracker=tracker)
     try:
         assert view.follower is None
-        assert len(view.notebook.tabs()) == 2
+        assert len(view.notebook.tabs()) == 3
+        assert view.notebook.tab(view.calibration_check, 'text') == '标定检查'
+        assert not view.joint_diagnostics.winfo_manager()
+        view.diagnostic_button.invoke()
+        assert view.joint_diagnostics.winfo_manager() == 'pack'
+        view.diagnostic_button.invoke()
+        assert not view.joint_diagnostics.winfo_manager()
         assert not hasattr(view, 'gesture_page')
         from orca_core.utils.timing import monotonic
-        current = Frame(1, monotonic(), None, None, 'Right', .99, 'calibrating',
+        current = Frame(1, monotonic(), np.zeros((16, 16, 3), dtype=np.uint8), None, 'Right', .99, 'calibrating',
                         tuple([(0., 0., 0.)] * 21), tuple([(.5, .5)] * 21), 'Victory', .95)
         tracker.snapshot = lambda: (current, 'calibrating')
         view.after_cancel(view._after)
         view.refresh()
-        assert '剪刀手' in view.gesture_status.get()
-        assert '95%' in view.gesture_status.get()
-        tracker.snapshot = lambda: (None, 'no hand')
-        view.after_cancel(view._after)
-        view.refresh()
-        assert '等待右手' in view.gesture_status.get()
+        assert view._image is not None
+        assert not hasattr(view, 'gesture_status')
+        assert not view.canvas.find_withtag('gesture')
+        assert '99%' in view.camera_status.get()
         view.notebook.select(view.demonstration_page)
         root.update()
         view.notebook.select(view.follow_tab)
@@ -141,7 +146,7 @@ def test_tracking_page_uses_pretrained_tracking_without_learning_tab(tmp_path, g
         view.destroy()
 
 
-def test_follow_confirmation_is_visible_clears_old_error_and_explains_disabled_button(tmp_path, gui_root):
+def test_follow_arm_clears_old_error_and_waits_for_a_valid_frame(tmp_path, gui_root):
     from unittest.mock import Mock
     from orca_core.vision.ui import VisionPage
     from orca_core.utils.timing import monotonic
@@ -156,22 +161,17 @@ def test_follow_confirmation_is_visible_clears_old_error_and_explains_disabled_b
     try:
         gui_root.update()
         view._action_error = 'Review the hardware settings and check the arming confirmation'
-        view.confirm_button.invoke()
+        view.arm_button.invoke()
         refresh()
-        assert view.confirmed.get()
-        assert '已确认' in view.confirmation_text.get()
+        assert view._auto_requested
         assert view._action_error is None
         assert '等待' in view.arming_status.get()
+        assert view.arm_button.cget('text') == '停止跟随'
         assert not view.arm_button.instate(['disabled'])
         assert view.follower is None
-        tracker.snapshot = lambda: (Frame(1, monotonic(), None, {'index_mcp': 20}, 'Right', .99, ''), '')
+        view.arm_button.invoke()
         refresh()
-        assert not view.arm_button.instate(['disabled'])
-        assert '已就绪' in view.arming_status.get()
-        view.stop_follow()
-        refresh()
-        assert not view.confirmed.get()
-        assert '①' in view.confirmation_text.get()
+        assert not view._auto_requested
         assert not view.arm_button.instate(['disabled'])
     finally:
         view.close()

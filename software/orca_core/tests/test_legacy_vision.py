@@ -13,7 +13,12 @@ from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 from orca_core.manual_limits import confirm_direction, direction_path
 from orca_core.motion_speed import save_action_speed
 from orca_core.utils.timing import monotonic
-from orca_core.vision.legacy_follow import EndpointMapping, build_mappings, LegacyFollowBridge, LegacyFollowWorker, mapping_path
+from orca_core.vision.axis_calibration import save_sample
+from orca_core.vision.demonstration import context, make_record, signature
+from orca_core.vision.legacy_follow import (
+    EndpointMapping, LegacyFollowBridge, LegacyFollowWorker, VisualCommandBus, build_mappings, mapping_path,
+)
+from orca_core.legacy_motion import ACCELERATION, LOCK, MODE, TORQUE
 from orca_core.vision.tracking import Frame, load_settings
 from orca_core.vision.upstream import FINGER_JOINTS, PacketDecoder
 
@@ -56,6 +61,22 @@ def test_normalized_mapping_clamps_both_ends_and_wraps_without_shortcut(positive
     assert mapping.angle((3500 + 1250) % 4096) == pytest.approx(46)
 
 
+def test_follow_reacquisition_only_skips_confirmed_registers():
+    registers = {TORQUE: 0, MODE: 1, LOCK: 1, ACCELERATION: 30}
+    device = Mock()
+    device.read_byte.side_effect = lambda motor, address: registers[address]
+    bus = VisualCommandBus(device, Mock())
+    bus.set_mode(2, 1)
+    bus.write_byte(2, ACCELERATION, 30)
+    device.set_mode.assert_not_called()
+    device.write_byte.assert_not_called()
+    registers[LOCK] = 0
+    bus.set_mode(2, 1)
+    bus.write_byte(2, ACCELERATION, 40)
+    device.set_mode.assert_called_once_with(2, 1)
+    device.write_byte.assert_called_once_with(2, ACCELERATION, 40)
+
+
 def test_build_mapping_uses_confirmed_labels_and_excludes_unknown_joints(hand, recorded_settings):
     select_only(hand, recorded_settings, ('index_pip', 'index_abd'))
     settings = settings_for(recorded_settings)
@@ -72,6 +93,31 @@ def test_build_mapping_uses_confirmed_labels_and_excludes_unknown_joints(hand, r
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
     assert 'index_pip' not in mappings
     assert 'Mark both' in skipped['index_pip']
+
+
+def test_spread_pair_enables_one_axis_with_calibrated_direction_and_rejects_stale_signature(hand, recorded_settings):
+    _, settings, serial = make_bridge(hand, recorded_settings, ('index_abd', 'index_pip'))
+    limits, _, _ = build_mappings(hand, settings, recorded_settings)
+    joint = 'index_abd'
+    motor = hand.config.joint_to_motor_map[joint]
+    sig = signature(limits, motor)
+    start, span = sig['start'], sig['span']
+    profile = context(hand, settings, recorded_settings)
+    for slot, degree, fraction in (('spread_open', 20, .25), ('spread_closed', -15, .75)):
+        record = make_record(slot, {'angles': {joint: degree}}, {joint: (start + round(span * fraction)) % 4096},
+                             {joint: sig}, profile)
+        save_sample(recorded_settings, slot, record)
+        _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+        if slot == 'spread_open':
+            assert joint not in mappings and '另一端' in skipped[joint]
+    assert not mappings[joint].high_is_positive
+    assert mappings[joint].offset(20) == pytest.approx(round(span * .25))
+    assert mappings[joint].offset(-15) == pytest.approx(round(span * .75))
+    record['joints'][joint]['signature']['span'] += 1
+    save_sample(recorded_settings, 'spread_closed', record)
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert joint not in mappings and '重新采集' in skipped[joint]
+    assert serial.writes == []
 
 
 def test_arm_never_writes_or_requires_old_angle_calibration(hand, recorded_settings):
@@ -273,7 +319,11 @@ def test_upstream_packet_is_smoothed_into_saved_encoder_interval(hand, recorded_
         bridge.last_time -= .05
         bridge.step(frame(settings, {'index_pip': 107}, 2))
         assert previous < bridge.targets['index_pip'] <= previous + settings['max_joint_speed_deg_s'] / settings['command_hz']
-        assert 1594 <= bridge.feedback['index_pip']['target_counts'] <= 3061
+        trace = bridge.feedback['index_pip']
+        assert 1594 <= trace['target_counts'] <= 3061
+        assert trace['visual_deg'] == trace['accepted_deg'] == 107
+        assert trace['filtered_deg'] == bridge.targets['index_pip']
+        assert trace['frame_age_ms'] >= 0
     finally:
         bridge.stop()
 

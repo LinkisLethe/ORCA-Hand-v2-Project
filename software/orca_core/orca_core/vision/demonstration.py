@@ -65,18 +65,20 @@ class PoseSampler:
     spread_hint_deg = 10.0
     drift_hint_deg = 4.0
 
-    def __init__(self, settings, now):
+    def __init__(self, settings, now, measure=None):
         self.settings, self.started = settings, now
         self.frames, self.sequences = [], set()
+        self.measure = measure
 
     def add(self, frame, now):
         if (frame is None or frame.targets is None or frame.side.lower() != 'right'
                 or not 0 <= now - frame.timestamp <= self.settings['frame_timeout_s']
                 or frame.confidence < self.settings['min_confidence']):
             raise ValueError('采集已取消：右手丢失、置信度不足或画面过期，请重新采集')
-        values = {j: frame.targets[j] for j in self.settings['joint_mapping']}
-        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
-               for v in values.values()):
+        values = (self.measure(frame) if self.measure is not None
+                  else {j: frame.targets[j] for j in self.settings['joint_mapping']})
+        if not values or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                             for v in values.values()):
             raise ValueError('采集已取消：视觉角度无效')
         if frame.timestamp >= self.started and frame.sequence not in self.sequences:
             self.sequences.add(frame.sequence)
@@ -92,7 +94,7 @@ class PoseSampler:
             index = min(2, int((stamp - self.started) / (self.duration / 3)))
             bins[index].append(row)
         medians, spreads, drifts = {}, {}, {}
-        for joint in self.settings['joint_mapping']:
+        for joint in self.frames[0][1]:
             values = [row[joint] for _, row in self.frames]
             medians[joint] = float(np.median(values))
             spreads[joint] = float(np.percentile(values, 95) - np.percentile(values, 5))

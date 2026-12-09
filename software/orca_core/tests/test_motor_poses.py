@@ -373,6 +373,31 @@ def test_sequence_button_uses_preset_order_and_user_options(pose_editor):
     page.controller.move_pose_sequence.assert_called_once_with(['paper', 'pinch', 'paper'], 3, 1.25)
 
 
+def test_quick_view_runs_saved_pose_or_complete_sequence(pose_editor, hand, recorded_settings):
+    page, _ = pose_editor
+    motor = {'2': midpoint_motors(hand, recorded_settings)['2']}
+    paper = save_pose(hand, recorded_settings, None, 'paper', motor)
+    rock = save_pose(hand, recorded_settings, None, 'rock', motor)
+    page.reload(paper)
+    page.refresh()
+    assert page.views.select() == str(page.quick_view)
+    assert [button.cget('text') for button in page.quick_pose_buttons] == ['张手', '握拳']
+    page.controller.move_pose.assert_not_called()
+    page.quick_pose_buttons[1].invoke()
+    page.controller.move_pose.assert_called_once_with(rock)
+    assert page.pose_id == paper
+
+    assert page.quick_sequences['pinch_cycle'][0].instate(['disabled'])
+    page.quick_sequences['open_close'][0].invoke()
+    page.controller.move_pose_sequence.assert_called_once_with(('paper', 'rock', 'paper'), 1, .5)
+    page.controller.snapshot.return_value = ('recovering', 'Playing', None)
+    page.refresh()
+    assert all(button.instate(['disabled']) for button in page.quick_pose_buttons)
+    assert page.stop_action.winfo_manager() == 'pack'
+    page.stop_action.invoke()
+    page.controller.stop_recovery.assert_called_once()
+
+
 def test_sequence_attains_saved_positions_and_releases_torque(hand, recorded_settings):
     serial = attach_serial(hand)
     row = midpoint_motors(hand, recorded_settings)['2']

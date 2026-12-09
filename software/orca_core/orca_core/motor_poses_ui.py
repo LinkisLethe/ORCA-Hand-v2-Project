@@ -10,7 +10,7 @@ from .joint_jog import JOINT_LABELS
 from .legacy_control import LegacyLimits, LegacyJogWorker
 from .manual_control import motor_records
 from .utils.tk_display import focus_in_window
-from .utils.tk_theme import show_pressed_arrow
+from .utils.tk_theme import BG, FONT, show_pressed_arrow
 from .motor_poses import (calibration_signature, delete_pose, midpoint_motors, pose_calibration_issue,
                           pose_path, read_poses, save_pose, set_startup_pose, validate_motors)
 
@@ -19,6 +19,16 @@ SEQUENCES = {
     'pinch_cycle': ('paper', 'pinch', 'paper'),
     'main': ('paper', 'power_grasp', 'pinch'),
     'abduction': ('fan_out', 'fan_in', 'spread_grasp'),
+}
+SEQUENCE_LABELS = {
+    'open_close': '张合循环',
+    'pinch_cycle': '捏合循环',
+    'main': '抓握与捏合',
+    'abduction': '展指与抓握',
+}
+POSE_LABELS = {
+    'paper': '张手', 'rock': '握拳', 'scissors': '剪刀', 'pinch': '捏合',
+    'power_grasp': '全手抓握', 'fan_out': '展指', 'fan_in': '并指', 'spread_grasp': '展指后抓握',
 }
 
 
@@ -45,15 +55,29 @@ class MotorPosesPage(ttk.Frame):
         self.status, self.startup = tk.StringVar(self), tk.StringVar(self)
         self.motor_label = tk.StringVar(self, 'Select a motor below')
         p = px
-        row = ttk.Frame(self)
+        status_row = ttk.Frame(self)
+        status_row.pack(side='bottom', fill='x', pady=(p(6), 0))
+        ttk.Label(status_row, textvariable=display_var(self.status), wraplength=p(590)).pack(
+            side='left', fill='x', expand=True)
+        self.stop_action = ttk.Button(status_row, text='停止当前动作', command=self.stop, style='Danger.TButton')
+        self.views = ttk.Notebook(self)
+        self.views.pack(fill='both', expand=True)
+        self.quick_view = ttk.Frame(self.views, padding=p(10))
+        self.edit_view = ttk.Frame(self.views, padding=p(8))
+        self.views.add(self.quick_view, text='快速执行')
+        self.views.add(self.edit_view, text='姿态编辑')
+        self._build_quick_view(p)
+        self.views.bind('<<NotebookTabChanged>>', self._view_changed)
+
+        row = ttk.Frame(self.edit_view)
         row.pack(fill='x', pady=(0, p(8)))
         self.pose_box = DisplayCombobox(row, textvariable=self.pose_choice, state='readonly')
         self.pose_box.pack(side='left', fill='x', expand=True)
         self.pose_box.bind('<<ComboboxSelected>>', self.load_selected)
         self.new_button = ttk.Button(row, text=tr('New pose'), command=self.new_pose)
         self.new_button.pack(side='left', padx=p(6))
-        ttk.Label(self, textvariable=display_var(self.startup), style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
-        name_row = ttk.Frame(self)
+        ttk.Label(self.edit_view, textvariable=display_var(self.startup), style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
+        name_row = ttk.Frame(self.edit_view)
         name_row.pack(fill='x', pady=(0, p(8)))
         ttk.Label(name_row, text=tr('Pose name')).pack(side='left', padx=(0, p(10)))
         self.name_entry = ttk.Entry(name_row, textvariable=self.name)
@@ -61,8 +85,7 @@ class MotorPosesPage(ttk.Frame):
         self.name_entry.bind('<KeyRelease>', lambda event: self.mark_dirty())
         self.name_entry.bind('<Return>', lambda event: self.capture())
 
-        # Keep editing and stop controls visible while the table scrolls.
-        dock = ttk.Frame(self, padding=p(8))
+        dock = ttk.Frame(self.edit_view, padding=p(8))
         dock.pack(side='bottom', fill='x')
         ttk.Label(dock, textvariable=display_var(self.motor_label)).pack(anchor='w', pady=(0, p(6)))
         jog = ttk.Frame(dock)
@@ -119,8 +142,7 @@ class MotorPosesPage(ttk.Frame):
         self.sequence_button.grid(row=1, column=4, sticky='e', pady=(p(5), 0))
         sequence.columnconfigure(1, weight=1)
         self.load_sequence_preset()
-        ttk.Label(self, textvariable=display_var(self.status), wraplength=p(780)).pack(fill='x', pady=(0, p(6)))
-        table_frame = ttk.Frame(self)
+        table_frame = ttk.Frame(self.edit_view)
         table_frame.pack(fill='both', expand=True)
         self.table = ttk.Treeview(table_frame, columns=('use', 'motor', 'joint', 'target'),
                                  show='headings', selectmode='browse', height=7)
@@ -138,10 +160,80 @@ class MotorPosesPage(ttk.Frame):
             ('<KeyPress-Right>', lambda e: self.key_press(e, 1)),
             ('<KeyRelease-Left>', lambda e: self.key_release(-1)),
             ('<KeyRelease-Right>', lambda e: self.key_release(1)),
-            ('<Escape>', self.escape), ('<FocusOut>', self.focus_out)):
+            ('<Escape>', self.escape), ('<FocusOut>', self.focus_out), ('<MouseWheel>', self._scroll_quick)):
             self._bindings.append((sequence, self.top.bind(sequence, callback, add='+')))
         self.reload()
         self.refresh()
+
+    def _build_quick_view(self, p):
+        self.quick_canvas = tk.Canvas(self.quick_view, background=BG,
+                                      relief='flat', highlightthickness=0)
+        scroll = ttk.Scrollbar(self.quick_view, orient='vertical', command=self.quick_canvas.yview)
+        scroll.pack(side='right', fill='y')
+        self.quick_canvas.pack(side='left', fill='both', expand=True)
+        self.quick_canvas.configure(yscrollcommand=scroll.set)
+        content = ttk.Frame(self.quick_canvas)
+        item = self.quick_canvas.create_window(0, 0, window=content, anchor='nw')
+        content.bind('<Configure>', lambda event: self.quick_canvas.configure(scrollregion=self.quick_canvas.bbox('all')))
+        self.quick_canvas.bind('<Configure>', lambda event: self.quick_canvas.itemconfigure(item, width=event.width))
+
+        ttk.Label(content, text='已保存姿态', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(p(2), p(8)))
+        self.quick_poses = ttk.Frame(content)
+        self.quick_poses.pack(fill='x')
+        self.quick_pose_buttons = []
+        ttk.Label(content, text='动作序列', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(p(18), p(4)))
+        ttk.Label(content, text='快捷播放 1 轮，每步停留 0.5 秒。', style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
+        sequences = ttk.Frame(content)
+        sequences.pack(fill='x')
+        for panel in (self.quick_poses, sequences):
+            for column in range(2):
+                panel.columnconfigure(column, weight=1, uniform='actions')
+        self.quick_sequences = {}
+        for index, (preset, label) in enumerate(SEQUENCE_LABELS.items()):
+            tile = ttk.Frame(sequences, padding=(0, 0, p(8), p(8)))
+            tile.grid(row=index // 2, column=index % 2, sticky='nsew')
+            button = ttk.Button(tile, text=label, command=lambda name=preset: self.play_sequence(preset=name),
+                                style='Launch.TButton', state='disabled')
+            button.pack(fill='x')
+            note = ttk.Label(tile, style='Muted.TLabel', wraplength=p(230))
+            note.pack(anchor='w', pady=(p(3), 0))
+            self.quick_sequences[preset] = (button, note)
+
+    def _reload_quick_poses(self):
+        for child in self.quick_poses.winfo_children():
+            child.destroy()
+        self.quick_pose_buttons.clear()
+        if not self._choices:
+            ttk.Label(self.quick_poses, text='在「姿态编辑」保存姿态后，即可在这里执行。',
+                      style='Muted.TLabel').grid(sticky='w')
+        for index, (pose_id, name) in enumerate(self._choices.items()):
+            button = ttk.Button(self.quick_poses, text=POSE_LABELS.get(name.casefold(), name),
+                                style='Launch.TButton', state='disabled',
+                                command=lambda selected=pose_id: self.move(pose_id=selected))
+            button.grid(row=index // 2, column=index % 2, sticky='ew', padx=(0, 8), pady=(0, 6))
+            self.quick_pose_buttons.append(button)
+        names = [name.casefold() for name in self._choices.values()]
+        self._ready_presets = set()
+        for preset, (_, note) in self.quick_sequences.items():
+            missing = [name for name in dict.fromkeys(SEQUENCES[preset]) if names.count(name) != 1]
+            if missing:
+                note.configure(text='待确认 ' + '、'.join(POSE_LABELS.get(name, name) for name in missing))
+            else:
+                note.configure(text=' → '.join(POSE_LABELS.get(name, name) for name in SEQUENCES[preset]))
+                self._ready_presets.add(preset)
+
+    def _view_changed(self, event):
+        if self.views.select() == str(self.quick_view) and self.worker:
+            try:
+                self.release_hand()
+            except RuntimeError as exc:
+                self.status.set(str(exc))
+
+    def _scroll_quick(self, event):
+        if (self.is_visible() and self.views.select() == str(self.quick_view)
+                and str(event.widget).startswith(str(self.quick_view) + '.')):
+            self.quick_canvas.yview_scroll(-int(event.delta / 120), 'units')
+            return 'break'
 
     def press(self, sign, source='mouse'):
         if self._held is not None or not self.is_visible():
@@ -184,7 +276,8 @@ class MotorPosesPage(ttk.Frame):
         return 'break'
 
     def key_press(self, event, sign):
-        if not self.is_visible() or event.widget.winfo_class() in ('Entry', 'TEntry', 'TCombobox', 'Spinbox', 'TSpinbox', 'Text'):
+        if (not self.is_visible() or not str(event.widget).startswith(str(self.edit_view) + '.')
+                or event.widget.winfo_class() in ('Entry', 'TEntry', 'TCombobox', 'Spinbox', 'TSpinbox', 'Text')):
             return
         if self._key_release:
             self.after_cancel(self._key_release)
@@ -271,7 +364,8 @@ class MotorPosesPage(ttk.Frame):
     def on_show(self):
         if pose_path(self.hand()) != self._store_path:
             self.reload()
-        self.table.focus_set()
+        if self.views.select() == str(self.edit_view):
+            self.table.focus_set()
 
     def _draft_values(self):
         return (self.name.get(), {key: (value['position_counts'], value['speed_counts_s'])
@@ -285,6 +379,7 @@ class MotorPosesPage(ttk.Frame):
         self._store_path = pose_path(self.hand())
         data = read_poses(self.hand())
         self._choices = {key: item['name'] for key, item in data['poses'].items()}
+        self._reload_quick_poses()
         self.pose_box.configure(values=list(self._choices.values()))
         self.startup.set('On connection: ' + self._choices.get(data['startup'], 'No automatic movement'))
         self.pose_id = selected or data['startup'] or next(iter(self._choices), None)
@@ -444,15 +539,16 @@ class MotorPosesPage(ttk.Frame):
         except Exception as exc:
             self.status.set(str(exc))
 
-    def move(self, *, skip_unready=False):
+    def move(self, *, skip_unready=False, pose_id=None):
         try:
             self.release_hand()
-            if self.has_changes() or self.pose_id is None:
+            selected = self.pose_id if pose_id is None else pose_id
+            if selected is None or (selected == self.pose_id and self.has_changes()):
                 raise ValueError('Save your changes before moving to this pose')
             if skip_unready:
-                self.controller.move_pose(self.pose_id, skip_unready=True)
+                self.controller.move_pose(selected, skip_unready=True)
             else:
-                self.controller.move_pose(self.pose_id)
+                self.controller.move_pose(selected)
             self._moving = True
             self.status.set('Starting saved pose / Stop or Esc to cancel')
         except Exception as exc:
@@ -461,11 +557,14 @@ class MotorPosesPage(ttk.Frame):
     def load_sequence_preset(self, event=None):
         self.sequence_order.set(', '.join(SEQUENCES[self.sequence_preset.get()]))
 
-    def play_sequence(self):
+    def play_sequence(self, *, preset=None):
         try:
             self.release_hand()
-            names = [name.strip() for name in self.sequence_order.get().replace('，', ',').split(',') if name.strip()]
-            cycles, hold = int(self.sequence_cycles.get()), float(self.sequence_hold.get())
+            if preset is None:
+                names = [name.strip() for name in self.sequence_order.get().replace('，', ',').split(',') if name.strip()]
+                cycles, hold = int(self.sequence_cycles.get()), float(self.sequence_hold.get())
+            else:
+                names, cycles, hold = SEQUENCES[preset], 1, .5
             self.controller.move_pose_sequence(names, cycles, hold)
             self._moving = True
             self.status.set('正在检查动作序列…')
@@ -510,6 +609,16 @@ class MotorPosesPage(ttk.Frame):
         if self._moving and not busy:
             self._moving = False
             self.status.set(message)
+        if self._moving and state == 'recovering':
+            if not self.stop_action.winfo_manager():
+                self.stop_action.pack(side='right')
+        else:
+            self.stop_action.pack_forget()
+        can_play = state == 'connected' and not busy
+        for button in self.quick_pose_buttons:
+            button.configure(state='normal' if can_play else 'disabled')
+        for preset, (button, _) in self.quick_sequences.items():
+            button.configure(state='normal' if can_play and preset in self._ready_presets else 'disabled')
         if self._capturing and state not in ('recovering', 'disconnecting'):
             self._capturing = False
             data = self.controller.take_captured_pose()

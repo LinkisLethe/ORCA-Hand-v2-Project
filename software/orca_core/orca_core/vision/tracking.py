@@ -91,6 +91,7 @@ class Frame:
     image_landmarks: tuple | None = None
     gesture: str | None = None
     gesture_score: float = 0.0
+    processing_ms: float | None = None
 
 
 def validated_landmarks(world, image):
@@ -214,7 +215,7 @@ class CameraTracker:
                             cv2.circle(rgb, point, 4, (255, 190, 60), -1, cv2.LINE_AA)
                     sequence += 1
                     frame = Frame(sequence, stamp, cv2.flip(rgb, 1), targets, side, score, message,
-                                  world_landmarks, image_landmarks)
+                                  world_landmarks, image_landmarks, processing_ms=(monotonic() - stamp) * 1000)
                     with self._lock:
                         if not self._stop.is_set():
                             self._frame, self._status = frame, message

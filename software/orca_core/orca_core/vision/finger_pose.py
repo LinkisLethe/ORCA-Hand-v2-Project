@@ -3,10 +3,10 @@ import numpy as np
 
 from ..legacy_control import LegacyLimits
 from ..motor_poses import pose_calibration_issue, validate_motors
+from .axis_calibration import FLEXION_JOINTS as JOINTS, build_axis_mappings
 from .pose_references import reference_pair
 from .tracking import FINGER_BASES, bend
 
-JOINTS = tuple(f'{finger}_{joint}' for finger in FINGER_BASES for joint in ('mcp', 'pip'))
 DEGREES_PER_COUNT = 360.0 / 4096
 
 
@@ -42,7 +42,7 @@ def finger_flexion(world):
     return normalized_flexion(finger_angles(world))
 
 
-def load_finger_path(hand, settings, limits):
+def load_finger_path(hand, settings, limits, settings_path=None):
     choice = settings.get('finger_pose_follow')
     if choice is None:
         return None
@@ -69,14 +69,30 @@ def load_finger_path(hand, settings, limits):
             pair[joint] = LegacyLimits.position_offset(target['position_counts'], arcs[joint])
     if any(abs(paired[1][j] - paired[0][j]) < 20 for j in arcs):
         raise ValueError('四指参考姿态的张开/握拳位置过于接近')
-    return FingerPosePath(paired, arcs, skipped)
+    calibrated = {}
+    if settings_path is not None:
+        axis_maps, _ = build_axis_mappings(hand, settings, settings_path, limits)
+        calibrated = {joint: mapping for joint, mapping in axis_maps.items() if joint in JOINTS}
+        for joint, mapping in calibrated.items():
+            arcs[joint] = mapping.start, mapping.span
+            skipped.pop(joint, None)
+    path = FingerPosePath(paired, arcs, skipped)
+    path.calibrated = calibrated
+    return path
 
 
 class FingerPosePath:
     def __init__(self, paired, arcs, skipped):
         self.open, self.closed = paired
         self.arcs, self.skipped = arcs, skipped
+        self.calibrated = {}
 
     def targets(self, flexion):
         return {j: (self.open[j] + flexion[j] * (self.closed[j] - self.open[j]))
-                * DEGREES_PER_COUNT for j in self.arcs}
+                * DEGREES_PER_COUNT for j in self.open}
+
+    def visual_targets(self, angles):
+        result = self.targets(normalized_flexion(angles))
+        result.update((joint, mapping.offset(angles[joint]) * DEGREES_PER_COUNT)
+                      for joint, mapping in self.calibrated.items())
+        return result

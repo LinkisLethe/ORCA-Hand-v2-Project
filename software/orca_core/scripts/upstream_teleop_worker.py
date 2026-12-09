@@ -232,6 +232,7 @@ def run(args, emit):
             message += f' / 处理耗时 {latency_ms:.0f} ms'
             emit(kind='frame', sequence=sequence, captured_s=captured, camera_session=camera_session, side=args.side, unit='deg',
                  confidence=confidence, targets=targets, jpeg=base64.b64encode(jpeg).decode('ascii'), message=message,
+                 processing_ms=latency_ms,
                  world_landmarks=world_landmarks, image_landmarks=image_landmarks,
                  gesture=gesture, gesture_score=gesture_score)
             sequence += 1

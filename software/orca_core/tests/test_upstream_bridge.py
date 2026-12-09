@@ -27,8 +27,9 @@ def decoder():
 
 
 def test_valid_upstream_frame_preserves_degrees_and_capture_age():
-    sample, _ = decoder().decode(packet(), now=10.1)
+    sample, _ = decoder().decode(dict(packet(), processing_ms=24.5), now=10.1)
     assert sample.timestamp == 10.0
+    assert sample.processing_ms == 24.5
     assert sample.targets == {joint: 20 for joint in FINGER_JOINTS}
     assert sample.side == 'Right'
     assert 'wrist' not in sample.targets

@@ -80,8 +80,11 @@ class PacketDecoder:
                 packet.get('world_landmarks'), packet.get('image_landmarks'))
         from .pretrained_gestures import validated_gesture
         gesture, gesture_score = validated_gesture(packet.get('gesture'), packet.get('gesture_score')) if world is not None else (None, 0.0)
+        processing_ms = packet.get('processing_ms')
+        if type(processing_ms) not in (int, float) or not math.isfinite(processing_ms) or processing_ms < 0:
+            processing_ms = None
         return Frame(seq, stamp, rgb, targets, self.side, confidence, message,
-                     world, image_points, gesture, gesture_score), message
+                     world, image_points, gesture, gesture_score, processing_ms), message
 
 
 class UpstreamTracker:

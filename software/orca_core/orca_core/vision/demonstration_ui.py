@@ -8,8 +8,10 @@ from ..joint_jog import JOINT_LABELS
 from ..legacy_control import LegacyLimits
 from ..utils.timing import monotonic
 from ..utils.ui_language import tr, display_var
+from .axis_calibration import CAPTURE_LABELS, SPREAD_JOINTS, load_samples, save_sample
 from .demonstration import (PoseSampler, load_store, save_store, context, ready_signatures,
                             read_pose, make_record, build_demo_mappings)
+from .finger_pose import finger_angles
 
 
 class DemonstrationPage(ttk.Frame):
@@ -25,6 +27,9 @@ class DemonstrationPage(ttk.Frame):
         self._image = None
         self._image_sequence = None
         self.name = tk.StringVar(self)
+        self.capture_kind = tk.StringVar(self, '通用示范')
+        self.sample_slot = None
+        self.axis_status = tk.StringVar(self)
         self.status = tk.StringVar(self, '先做一个稳定手势，采集 3 秒视觉角度；采集不会驱动电机。')
         self.mode_enabled = tk.BooleanVar(self)
         self.mode_status = tk.StringVar(self)
@@ -43,8 +48,13 @@ class DemonstrationPage(ttk.Frame):
                   wraplength=p(760)).grid(row=1, column=0, sticky='w')
         form = ttk.Frame(self)
         form.grid(row=2, column=0, sticky='ew', pady=p(8))
-        ttk.Label(form, text='姿态名称').pack(side='left')
-        ttk.Entry(form, textvariable=self.name, width=20).pack(side='left', padx=p(8))
+        ttk.Label(form, text='采集用途').pack(side='left')
+        self.kind_box = ttk.Combobox(form, textvariable=self.capture_kind, state='readonly', width=15,
+                                    values=('通用示范', *CAPTURE_LABELS.values()))
+        self.kind_box.pack(side='left', padx=p(6))
+        self.name_entry = ttk.Entry(form, textvariable=self.name, width=16)
+        self.name_entry.pack(side='left', padx=(0, p(6)))
+        self.kind_box.bind('<<ComboboxSelected>>', self.choose_capture_kind)
         self.capture_button = ttk.Button(form, text='采集视觉角度（3 秒）', command=self.capture)
         self.capture_button.pack(side='left')
         self.cancel_button = ttk.Button(form, text='取消采集', command=self.cancel)
@@ -88,11 +98,12 @@ class DemonstrationPage(ttk.Frame):
         self.delete_button = ttk.Button(saved, text='删除所选示范', command=self.delete)
         self.delete_button.pack(side='right', padx=p(6))
         ttk.Label(self, textvariable=self.mode_status, wraplength=p(760)).grid(row=7, column=0, sticky='w', pady=p(6))
-        ttk.Label(self, text='至少保存两组配对姿态；骨架角度连续驱动，示范用于修正对应关系。\n'
+        ttk.Label(self, textvariable=self.axis_status, wraplength=p(760)).grid(row=8, column=0, sticky='w')
+        ttk.Label(self, text='通用示范用于学习整手映射。分轴标定分别采集屈伸两端和侧摆两端。\n'
                   '新示范保存后会在下次开启跟随时加入学习；未示范的动作可能不准确。\n'
                   '视觉波动和分段变化仅作参考，不阻止采集或保存。\n'
                   '切换到 01 调整后返回这里，已采集视觉角度会保留；手腕不参与示范跟随。',
-                  wraplength=p(760)).grid(row=8, column=0, sticky='w')
+                  wraplength=p(760)).grid(row=9, column=0, sticky='w')
         self.refresh_records()
 
     def idle_hand(self):
@@ -112,6 +123,16 @@ class DemonstrationPage(ttk.Frame):
             raise ValueError('限位、关节或视觉配置已改变，请重新采集')
         return hand
 
+    def choose_capture_kind(self, event=None):
+        choice = self.capture_kind.get()
+        self.name_entry.configure(state='normal')
+        self.name.set('' if choice == '通用示范' else choice)
+        if choice != '通用示范':
+            self.name_entry.configure(state='readonly')
+        self.sample = self.positions = None
+        self.preview.delete(*self.preview.get_children())
+        self.status.set('先采集右手，再用滑块调整机械手并读取位置。')
+
     def capture(self):
         try:
             hand = self.idle_hand()
@@ -123,8 +144,15 @@ class DemonstrationPage(ttk.Frame):
             self.profile_context = context(hand, self.owner.tracker.settings, self.owner.settings_path)
             self.signatures, self.sample_hand = signatures, hand
             self.sample = self.positions = None
+            self.sample_slot = next((slot for slot, label in CAPTURE_LABELS.items()
+                                     if label == self.capture_kind.get()), None)
+            measure = None
+            if self.sample_slot in ('flex_open', 'flex_closed'):
+                measure = lambda frame: finger_angles(frame.world_landmarks)
+            elif self.sample_slot in ('spread_open', 'spread_closed'):
+                measure = lambda frame: {j: frame.targets[j] for j in SPREAD_JOINTS if j in frame.targets}
             self.preview.delete(*self.preview.get_children())
-            self.sampler = PoseSampler(self.owner.tracker.settings, monotonic())
+            self.sampler = PoseSampler(self.owner.tracker.settings, monotonic(), measure)
             self.status.set('正在采集，请保持右手稳定…')
         except Exception as exc:
             self.status.set(str(exc))
@@ -179,15 +207,22 @@ class DemonstrationPage(ttk.Frame):
             self.check_draft()
             if self.positions is None or self.reading:
                 raise ValueError('请先读取当前舵机位置')
-            data = load_store(self.owner.settings_path)
-            if any(p.get('context') != self.profile_context for p in data['poses']):
-                raise ValueError('已有示范属于不同配置，请先删除旧示范')
             record = make_record(self.name.get(), self.sample, self.positions, self.signatures, self.profile_context)
-            data['poses'].append(record)
-            save_store(self.owner.settings_path, data)
+            if self.sample_slot is None:
+                data = load_store(self.owner.settings_path)
+                if any(p.get('context') != self.profile_context for p in data['poses']):
+                    raise ValueError('已有示范属于不同配置，请先删除旧示范')
+                data['poses'].append(record)
+                save_store(self.owner.settings_path, data)
+                self.name.set('')
+            else:
+                record['joints'] = {joint: row for joint, row in record['joints'].items()
+                                    if joint in record['visual']['angles']}
+                if not record['joints']:
+                    raise ValueError('没有同时采到视觉角度和舵机位置的关节')
+                save_sample(self.owner.settings_path, self.sample_slot, record)
             self.status.set(f'已保存「{record["name"]}」。请采集下一个姿态；保存不会驱动机械手。')
             self.sample = self.positions = None
-            self.name.set('')
             self.refresh_records()
         except Exception as exc:
             self.status.set(str(exc))
@@ -246,6 +281,9 @@ class DemonstrationPage(ttk.Frame):
             mode = (f'示范学习（{len(data["poses"])} 组，开启跟随时自动更新）'
                     if data.get('method') in ('pose_learning_v1', 'pose_learning_v2') else '示范标定（只启用有效标定关节）')
             self.mode_status.set('当前跟随映射：' + (mode if data['enabled'] else '原限位比例映射'))
+            samples = load_samples(self.owner.settings_path)
+            self.axis_status.set('分轴采集  ' + '  ·  '.join(
+                f'{label} {"已保存" if slot in samples else "待采集"}' for slot, label in CAPTURE_LABELS.items()))
         except Exception as exc:
             self.mode_status.set(str(exc))
 
@@ -320,6 +358,7 @@ class DemonstrationPage(ttk.Frame):
                 self.positions = None
                 self.status.set(str(exc))
         busy = self.reading or self.sampler is not None or bool(self.owner.follower and self.owner.follower.engaged)
+        self.kind_box.configure(state='disabled' if busy else 'readonly')
         for button in (self.capture_button, self.delete_button, self.mode_switch):
             button.configure(state='disabled' if busy else 'normal')
         for button in (self.manual_button, self.read_button):

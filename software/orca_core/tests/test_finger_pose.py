@@ -11,6 +11,8 @@ from tests.test_gestures import hand as skeleton
 from orca_core.legacy_control import LegacyLimits
 from orca_core.motor_poses import save_pose, pose_path
 from orca_core.utils.timing import monotonic
+from orca_core.vision.axis_calibration import save_sample
+from orca_core.vision.demonstration import context, make_record, signature
 from orca_core.vision.finger_pose import JOINTS, finger_flexion, load_finger_path
 from orca_core.vision.legacy_follow import build_mappings
 from orca_core.vision.follow import TrackingUnavailable
@@ -78,6 +80,26 @@ def test_point_combines_saved_fingers_without_writes_and_obeys_wrapped_arcs(hand
         expected = path.open[joint] if joint.startswith('index_') else path.closed[joint]
         assert mappings[joint].offset(value) == pytest.approx(expected)
         assert mappings[joint].margin <= expected <= mappings[joint].span - mappings[joint].margin
+    assert serial.writes == []
+
+
+def test_paired_flexion_overrides_only_the_sampled_joint(hand, recorded_settings):
+    _, settings, serial, limits = install(hand, recorded_settings)
+    joint = 'index_mcp'
+    sig = signature(limits, hand.config.joint_to_motor_map[joint])
+    start, span = sig['start'], sig['span']
+    profile = context(hand, settings, recorded_settings)
+    old = load_finger_path(hand, settings, limits)
+    for slot, degree, fraction in (('flex_open', 20, .3), ('flex_closed', 70, .7)):
+        record = make_record(slot, {'angles': {joint: degree}}, {joint: (start + round(span * fraction)) % 4096},
+                             {joint: sig}, profile)
+        save_sample(recorded_settings, slot, record)
+    path = load_finger_path(hand, settings, limits, recorded_settings)
+    _, mappings, _ = build_mappings(hand, settings, recorded_settings)
+    angles = dict.fromkeys(JOINTS, 20)
+    targets = path.visual_targets(angles)
+    assert mappings[joint].offset(targets[joint]) == pytest.approx(round(span * .3))
+    assert targets['middle_mcp'] == old.visual_targets(angles)['middle_mcp']
     assert serial.writes == []
 
 

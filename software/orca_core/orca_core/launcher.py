@@ -144,6 +144,31 @@ class ConnectionController(GamePoseTasks):
             ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
             pose_id=pose_id, skip_unready=skip_unready), 'Starting selected pose...')
 
+    def move_joint_to(self, joint, position):
+        from .connect_recovery import recover_on_connect
+        from .joint_jog import JOINT_LABELS
+        from .legacy_control import LegacyLimits
+        from .motor_poses import validate_motors
+
+        def move(hand):
+            try:
+                motor = str(hand.config.joint_to_motor_map[joint])
+                limits = LegacyLimits(hand, self.recovery_settings)
+                target = validate_motors(hand, limits, {
+                    motor: dict(position_counts=position, speed_counts_s=180),
+                })
+                if target[motor]['position_counts'] != position:
+                    raise ValueError('目标超出当前可用行程，请重新选择。')
+            except (KeyError, ValueError) as exc:
+                raise PoseValidationError(str(exc)) from exc
+            return recover_on_connect(
+                hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
+                ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
+                target_pose=(tr(JOINT_LABELS[joint]), target),
+            )
+
+        self._begin_pose_task(move, '正在检查关节目标…')
+
     def move_pose_sequence(self, names, cycles, hold_s):
         from .connect_recovery import PoseTargetNotReached, recover_on_connect
         from .legacy_control import LegacyLimits
@@ -603,9 +628,9 @@ class LauncherWindow:
         try:
             if self.joint_page is None:
                 from .joint_jog_ui import JointJogPage
-                page = self._new_page('joints', 'Joint control', 'Select joints and use the arrows. Movement directions come from your endpoint records.')
+                page = self._new_page('joints', 'Joint control', '拖动单个关节到目标计数，或选中关节后使用方向键。')
                 self.joint_page = JointJogPage(page, self.settings_path.parent / 'vision_teleop.json',
-                                               self.controller.snapshot, self.px,
+                                                self.controller, self.px,
                                                lambda: self.active_page == 'joints', self.show_readiness, self.show_commissioning)
                 self.joint_page.pack(fill='both', expand=True)
             else:
