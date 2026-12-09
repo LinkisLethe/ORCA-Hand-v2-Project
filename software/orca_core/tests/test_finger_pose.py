@@ -81,7 +81,7 @@ def test_point_combines_saved_fingers_without_writes_and_obeys_wrapped_arcs(hand
     assert serial.writes == []
 
 
-@pytest.mark.parametrize('change', ['delete', 'signature', 'missing'])
+@pytest.mark.parametrize('change', ['delete', 'missing'])
 def test_reference_pose_validation_blocks_before_motor_writes(hand, recorded_settings, change):
     _, settings, serial, limits = install(hand, recorded_settings)
     path = pose_path(hand)
@@ -89,8 +89,6 @@ def test_reference_pose_validation_blocks_before_motor_writes(hand, recorded_set
     key = settings['finger_pose_follow']['pose_ids'][0]
     if change == 'delete':
         del data['poses'][key]
-    elif change == 'signature':
-        data['poses'][key]['motors']['2']['calibration']['positive_direction'] = 'changed'
     else:
         del data['poses'][key]['motors']['2']
     path.write_text(json.dumps(data), encoding='utf-8')

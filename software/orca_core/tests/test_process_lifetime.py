@@ -14,6 +14,31 @@ pytestmark = pytest.mark.skipif(os.name != 'nt', reason='Windows job ownership')
 HELPER = Path(__file__).resolve().parents[1] / 'orca_core' / 'utils' / 'process_lifetime.py'
 
 
+def test_reload_starts_fresh_child_without_auto_connection(tmp_path):
+    marker = tmp_path / 'runs.txt'
+    child = tmp_path / 'child.py'
+    child.write_text(
+        'import os\nfrom pathlib import Path\n'
+        f'marker = Path({str(marker)!r})\n'
+        'if os.environ.get("ORCA_RELOADED") != "1":\n'
+        '    marker.write_text("first stopped")\n'
+        '    raise SystemExit(75)\n'
+        'assert marker.read_text() == "first stopped"\n'
+        'marker.write_text("second started without automatic connection")\n',
+        encoding='utf-8',
+    )
+    code = (
+        'import os, runpy\n'
+        f'run = runpy.run_path({str(HELPER)!r})["run_gui"]\n'
+        f'raise SystemExit(run({[sys.executable, str(child)]!r}, cwd={str(tmp_path)!r}, env=os.environ))\n'
+    )
+    env = os.environ.copy()
+    env.pop('ORCA_RELOADED', None)
+    result = subprocess.run([sys.executable, '-S', '-c', code], env=env, capture_output=True, timeout=12)
+    assert result.returncode == 0, result.stderr
+    assert marker.read_text() == 'second started without automatic connection'
+
+
 @pytest.mark.parametrize('terminate_parent', [False, True])
 def test_gui_and_launcher_have_one_lifetime(tmp_path, terminate_parent):
     pid_file = tmp_path / 'pid.txt'

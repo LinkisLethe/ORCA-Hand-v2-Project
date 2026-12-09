@@ -6,7 +6,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .legacy_motion import LegacyBus, StepController, position_delta
+from .joint_jog import JOINT_LABELS
+from .legacy_motion import LegacyBus, ServoAlarm, StepController, VOLTAGE, position_delta
 from .manual_limits import arc_for, confirm_direction
 from .commissioning import read_limit_store, recorded_endpoints, limit_store_path, write_json_atomic
 
@@ -19,10 +20,14 @@ class LegacyLimits:
     def __init__(self, hand, settings_path):
         self.endpoints, self.directions, self.pending = {}, {}, set()
         saved = read_limit_store(hand)['motors']
+        self.pose_revisions = {}
         for joint, mid in hand.config.joint_to_motor_map.items():
-            if saved.get(str(mid), {}).get('pending_endpoints'):
+            record = saved.get(str(mid), {})
+            if 'pose_calibration_revision' in record:
+                self.pose_revisions[mid] = record['pose_calibration_revision']
+            if record.get('pending_endpoints'):
                 self.pending.add(mid)
-            points = saved.get(str(mid), {}).get('endpoints') or recorded_endpoints(hand, joint, settings_path)
+            points = record.get('endpoints') or recorded_endpoints(hand, joint, settings_path)
             if not points or set(points) != {'lower', 'upper'}:
                 continue
             if mid == 14 and all(p.get('source') == 'original_record' for p in points.values()):
@@ -84,10 +89,20 @@ class LegacyLimits:
 
 
 class ObservedBus(LegacyBus):
-    def __init__(self, serial):
+    def __init__(self, serial, hand=None, action='read_feedback'):
         super().__init__(serial)
+        self.hand, self.action = hand, action
+        self.pose_name = None
         self.positions = {}
         self.wrist_unwrapped = self.wrist_min = self.wrist_max = None
+        # Keep the last successful reads for this serial connection, across UI actions.
+        self.last_feedback = vars(serial).setdefault('_orca_alarm_feedback', {})
+
+    def read_byte(self, sid, address):
+        value = super().read_byte(sid, address)
+        if address == VOLTAGE:
+            self.last_feedback.setdefault(sid, {})['last_valid_voltage_v'] = value / 10
+        return value
 
     def read_position(self, sid):
         position = super().read_position(sid)
@@ -99,7 +114,28 @@ class ObservedBus(LegacyBus):
                 self.wrist_min = min(self.wrist_min, self.wrist_unwrapped)
                 self.wrist_max = max(self.wrist_max, self.wrist_unwrapped)
         self.positions[sid] = position
+        self.last_feedback.setdefault(sid, {})['last_valid_position_counts'] = position
         return position
+
+    def alarm(self, sid, status, register):
+        if self.hand is None:
+            return super().alarm(sid, status, register)
+        joint = next((joint for joint, mid in self.hand.config.joint_to_motor_map.items() if mid == sid), None)
+        error = ServoAlarm(sid, status, JOINT_LABELS.get(joint, joint))
+        feedback = self.last_feedback.get(sid, {})
+        report = dict(timestamp_utc=datetime.now(timezone.utc).isoformat(), origin='servo_alarm',
+                      action=self.action, motor=sid, joint=joint, alarm_code=status,
+                      register=register, error=str(error),
+                      last_valid_voltage_v=feedback.get('last_valid_voltage_v'),
+                      last_valid_position_counts=feedback.get('last_valid_position_counts'))
+        if self.pose_name is not None:
+            report['pose_name'] = self.pose_name
+        try:
+            with limit_store_path(self.hand).with_name('commissioning_errors.jsonl').open('a', encoding='utf-8') as stream:
+                stream.write(json.dumps(report, ensure_ascii=False) + '\n')
+        except OSError:
+            logging.exception('Could not save servo alarm')
+        return error
 
 
 class CalibrationLimits(LegacyLimits):
@@ -117,19 +153,23 @@ class CalibrationLimits(LegacyLimits):
         return start % 4096, 2048
 
 
-def bus_for(hand):
+def bus_for(hand, action='read_feedback', pose_name=None):
     """Reuse the connected port; never open a second serial connection."""
-    return ObservedBus(hand.motor_client.port_handler.ser)
+    bus = ObservedBus(hand.motor_client.port_handler.ser, hand, action)
+    bus.pose_name = pose_name
+    return bus
 
 
-def read_feedback(hand, mid):
+def read_feedback(hand, mid, action='read_feedback'):
     with hand.motor_client._bus_lock:
-        bus = bus_for(hand)
+        bus = bus_for(hand, action)
         position = bus.read_position(mid)
         # Current is displayed and recorded only; it does not gate legacy motion.
         try:
             raw = int.from_bytes(bus.read_register(mid, 69, 2), 'little')
             current = (-(raw & 32767) if raw & 32768 else raw) * 6.5
+        except ServoAlarm:
+            raise
         except RuntimeError:
             current = None
         return position, 0, current
@@ -147,7 +187,8 @@ class LegacyJogWorker:
         limits = LegacyLimits(hand, settings_path)
         if not calibration:
             limits.require_ready(self.ids)
-        self.bus = bus_for(hand)
+        self.operation = 'limit' if calibration else 'joint'
+        self.bus = bus_for(hand, f'{self.operation}_feedback')
         self.controller = StepController(self.bus, CalibrationLimits(hand, settings_path, self.bus) if calibration else limits)
         self.controller.directions = dict(self.controller.limits.directions)
         self._lock = threading.Lock()
@@ -223,12 +264,14 @@ class LegacyJogWorker:
                 with self.hand.motor_client._bus_lock:
                     if self._halt.is_set():
                         self.controller.halt()
+                        self.bus.action = f'{self.operation}_feedback'
                         self._halt.clear()
                         command = hold = None
                     if self._stop.is_set():
                         break
                     if command:
                         action, value = command
+                        self.bus.action = f'{self.operation}_{action}'
                         if action == 'step':
                             self._start(value)
                         elif action == 'mark':
@@ -238,6 +281,7 @@ class LegacyJogWorker:
                             raise ValueError('Unknown legacy action')
                     if hold and not self._stop.is_set() and not self._halt.is_set():
                         self.controller.halt()
+                        self.bus.action = f'{self.operation}_hold'
                         self._start(hold[0], continuous=True, speed=hold[1])
                     if self._stop.is_set() or self._halt.is_set():
                         self.controller.halt()
@@ -254,6 +298,8 @@ class LegacyJogWorker:
                 with self._lock:
                     self._rows = rows
                     self._ready = not moving
+                    if not moving:
+                        self.bus.action = f'{self.operation}_feedback'
                     if command and command[0] == 'mark':
                         self._message = 'Limit mark saved / Legacy controller'
                     elif moving:
@@ -264,18 +310,20 @@ class LegacyJogWorker:
         except Exception as exc:
             self._message = str(exc)
             logging.exception('Legacy control failed for motors %s', self.ids)
-            try:
-                with limit_store_path(self.hand).with_name('commissioning_errors.jsonl').open('a', encoding='utf-8') as stream:
-                    stream.write(json.dumps(dict(timestamp_utc=datetime.now(timezone.utc).isoformat(),
-                        origin='legacy_controller', selected_motors=self.ids, error=str(exc),
-                        positions_counts=dict(self.bus.positions),
-                        motion_fault=self.controller.last_fault)) + '\n')
-            except OSError:
-                logging.exception('Could not save legacy failure')
+            if not isinstance(exc, ServoAlarm):
+                try:
+                    with limit_store_path(self.hand).with_name('commissioning_errors.jsonl').open('a', encoding='utf-8') as stream:
+                        stream.write(json.dumps(dict(timestamp_utc=datetime.now(timezone.utc).isoformat(),
+                            origin='legacy_controller', selected_motors=self.ids, error=str(exc),
+                            positions_counts=dict(self.bus.positions),
+                            motion_fault=self.controller.last_fault)) + '\n')
+                except OSError:
+                    logging.exception('Could not save legacy failure')
         finally:
             try:
                 with self.hand.motor_client._bus_lock:
                     try:
+                        self.bus.action = 'release_torque'
                         self.controller.stop()
                     finally:
                         serial.timeout, serial.write_timeout = old_timeouts
@@ -287,7 +335,7 @@ class LegacyJogWorker:
     def _mark(self, value):
         side, description, direction, note, _ = value
         mid, joint = self.ids[0], self.joints[0]
-        position, _, current = read_feedback(self.hand, mid)
+        position, _, current = read_feedback(self.hand, mid, 'limit_mark')
         if not description.strip() or not direction.strip() or direction.strip() in ('Count +', 'Count -', 'Move', 'Unlabelled'):
             raise ValueError('Enter a joint name and movement direction')
         sample = dict(position_counts=position, current_ma=current, speed_counts_s=0,
@@ -309,7 +357,8 @@ class LegacyJogWorker:
                 invalid = 'Endpoints are too close for the 35-count margins. Marks retained; recheck both endpoints.'
             else:
                 entry.update(endpoints=points, observed_counts=[points['lower']['position_counts'], points['upper']['position_counts']],
-                             margin_counts=35, coordinates_confirmed=True)
+                             margin_counts=35, coordinates_confirmed=True,
+                             pose_calibration_revision=sample['timestamp_utc'])
                 entry.pop('pending_endpoints', None)
                 confirm_direction(self.hand, mid, points, points['upper']['direction'])
         write_json_atomic(limit_store_path(self.hand), store)

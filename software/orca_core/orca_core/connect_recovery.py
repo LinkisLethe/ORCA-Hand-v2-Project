@@ -6,7 +6,7 @@ from .commissioning import limit_store_path
 from .manual_limits import direction_path
 from .legacy_control import LegacyLimits, bus_for
 from .legacy_motion import StepController, TORQUE
-from .motor_poses import pose_path, resolve_pose
+from .motor_poses import pose_path, resolve_calibrated_pose, resolve_pose
 
 RECOVERY_SPEED = 180
 
@@ -36,7 +36,7 @@ class PoseMotionResult:
 
 
 def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None,
-                       *, require_all=False, target_pose=None, source_paths=()):
+                       *, require_all=False, target_pose=None, source_paths=(), skip_unready=False):
     """Execute a bounded pose; strict callers receive a structured outcome.
 
     ``require_all`` is for game rounds: skipped motors fail preflight, and a
@@ -44,18 +44,27 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     Existing connection/manual callers retain their string result behavior.
     """
     limits = LegacyLimits(hand, settings_path)
+    if skip_unready and (require_all or target_pose is not None):
+        raise ValueError('Partial execution requires a manually selected saved pose')
+
     def resolve():
+        if skip_unready:
+            return resolve_calibrated_pose(hand, limits, pose_id)
         if target_pose is None:
-            return resolve_pose(hand, limits, pose_id)
+            name, motors = resolve_pose(hand, limits, pose_id)
+            return name, motors, []
         from .motor_poses import validate_motors
         name, motors = target_pose
-        return name, validate_motors(hand, limits, motors, check_signature=True)
-    pose_name, custom = resolve()
+        return name, validate_motors(hand, limits, motors, check_signature=True), []
+
+    pose_name, custom, blocked = resolve()
     if require_all and (not (pose_id or target_pose) or not custom):
         raise ValueError('Game movement requires a complete saved pose')
     if custom == {}:
+        if blocked:
+            return f'{pose_name}: No motors moved / Skipped motors: ' + '; '.join(blocked)
         return 'No startup pose selected / No automatic movement'
-    bus = bus_for(hand)
+    bus = bus_for(hand, 'move_pose', pose_name)
     serial = bus.serial
     timeouts = serial.timeout, getattr(serial, 'write_timeout', None)
     paths = (limit_store_path(hand), direction_path(hand), settings_path,
@@ -63,7 +72,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     def stamp():
         return tuple(p.read_bytes() if p.exists() else None for p in paths)
     original = stamp()
-    pose_name, custom = resolve()
+    pose_name, custom, blocked = resolve()
     def check():
         if cancelled.is_set() or not ui_alive():
             raise RecoveryCancelled()
@@ -97,7 +106,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
 
     command_bus = GuardedBus()
     controllers, active = {}, {}
-    plans, blocked, completed = [], [], []
+    plans, completed = [], []
     try:
         with hand.motor_client._bus_lock:
             serial.timeout, serial.write_timeout = .005, .2
@@ -125,7 +134,10 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
             raise ValueError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
         if plans:
             hand.motor_client._stop_load_protection()
-            report(f'Moving to {pose_name} / Motors move together / Esc to stop')
+            message = f'Moving to {pose_name} / Motors move together / Esc to stop'
+            if blocked:
+                message += ' / Skipped motors: ' + '; '.join(blocked)
+            report(message)
         for mid, (start, span, target), speed in plans:
             check()
             with hand.motor_client._bus_lock:
@@ -222,6 +234,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     finally:
         with hand.motor_client._bus_lock:
             try:
+                bus.action = 'release_torque'
                 errors = []
                 # Attempt to stop every motor even if one communication fails.
                 for mid, controller in controllers.items():

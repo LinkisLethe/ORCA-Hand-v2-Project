@@ -38,6 +38,75 @@ def test_connection_is_read_only_and_owned_until_close():
     assert controller.snapshot()[0] == 'closed'
 
 
+def test_live_3d_uses_current_hand_and_stops_on_disconnect(launcher, monkeypatch):
+    from orca_core import live_view
+    hand = fake_hand()
+    launcher.controller.hand = hand
+    launcher.controller.state = 'connected'
+    view = Mock(url='http://127.0.0.1:8098', error=None)
+    create = Mock(return_value=view)
+    browser = Mock()
+    monkeypatch.setattr(live_view, 'LiveHandView', create)
+    monkeypatch.setattr('orca_core.launcher.webbrowser.open', browser)
+    launcher.toggle_live_view()
+    create.assert_called_once_with(hand, launcher.settings_path)
+    launcher._poll_live_view('connected')
+    launcher._poll_live_view('connected')
+    browser.assert_called_once_with(view.url)
+    launcher.disconnect()
+    view.close.assert_called_once()
+    assert launcher.live_view is None
+
+
+def test_camera_3d_previews_tracking_without_a_hand(launcher, monkeypatch):
+    from orca_core import live_view
+    view = Mock(url='http://127.0.0.1:8098', error=None)
+    create = Mock(return_value=view)
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(live_view, 'CameraHandView', create)
+    monkeypatch.setattr('orca_core.vision.ui.webbrowser.open', browser)
+    root = Path(__file__).resolve().parents[1]
+    for name in ('vision_teleop.json', 'upstream_teleop.json'):
+        (launcher.settings_path.parent / name).write_bytes((root / name).read_bytes())
+
+    launcher.show_vision()
+    page = launcher.vision_page
+    page.camera_view_button.invoke()
+    create.assert_called_once_with(page.settings_path)
+    frame = Mock(targets={'index_mcp': 45.0}, confidence=0.99)
+    page._refresh_camera_view(frame, True)
+    assert view.targets == frame.targets
+    assert view.url in page.camera_view_link.cget('text')
+    page.camera_view_link.invoke()
+    page._refresh_camera_view(frame, False)
+    assert view.targets is None
+    assert browser.call_count == 2
+    assert page.follower is None
+    launcher.controller.factory.assert_not_called()
+    launcher.show_home()
+    view.close.assert_called_once()
+
+
+def test_joint_sliders_open_without_connecting_a_device(launcher, monkeypatch):
+    from orca_core import live_view
+    view = Mock(url='http://127.0.0.1:8099', error=None)
+    create = Mock(return_value=view)
+    browser = Mock()
+    monkeypatch.setattr(live_view, 'JointSliderView', create)
+    monkeypatch.setattr('orca_core.launcher.webbrowser.open', browser)
+
+    launcher.joint_slider_button.invoke()
+    create.assert_called_once_with(DEFAULT_HAND_CONFIG, launcher.settings_path)
+    launcher._poll_joint_sliders()
+    launcher._poll_joint_sliders()
+    browser.assert_called_once_with(view.url)
+    assert view.url in launcher.joint_slider_link.cget('text')
+    launcher.controller.factory.assert_not_called()
+
+    launcher.close()
+    view.close.assert_called_once()
+
+
 def test_connection_failure_closes_partial_client_and_exposes_error():
     hand = fake_hand()
     hand.connect.return_value = (False, 'test serial error')
@@ -157,6 +226,31 @@ def test_closing_before_startup_cancels_auto_connection(launcher):
     launcher.close()
     assert launcher._auto_connect_after is None
     launcher.controller.connect.assert_not_called()
+
+
+def test_reload_button_disconnects_and_requests_a_new_process(launcher):
+    hand = fake_hand()
+    launcher.controller.state, launcher.controller.hand = 'connected', hand
+
+    launcher.reload_button.invoke()
+
+    hand.disconnect.assert_called_once()
+    assert launcher.controller.snapshot()[0] == 'closed'
+    assert launcher.reload_requested is True
+
+
+def test_reload_stops_if_torque_release_could_not_be_confirmed(launcher, monkeypatch):
+    hand = fake_hand()
+    hand.disconnect.return_value = False, 'Motor 7 torque release unconfirmed'
+    launcher.controller.state, launcher.controller.hand = 'connected', hand
+    showerror = Mock()
+    monkeypatch.setattr('orca_core.launcher.messagebox.showerror', showerror)
+
+    launcher.reload_button.invoke()
+
+    hand.disconnect.assert_called_once()
+    assert launcher.reload_requested is False
+    assert 'Motor 7 torque release unconfirmed' in showerror.call_args.args[1]
 
 
 def test_home_starts_ready_for_hardware_without_connecting(launcher):
@@ -326,6 +420,7 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
     page = launcher.vision_page
     # This test supplies endpoint records only, not the workstation's saved poses.
     page.tracker.settings.pop('thumb_root_hold', None)
+    page.tracker.settings.pop('finger_pose_follow', None)
     page._mapping_next_refresh = 0
     page.refresh_mappings()
     assert page._mapping_ready

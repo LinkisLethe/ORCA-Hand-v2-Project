@@ -21,6 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+live-view = ["viser==1.1.1", "yourdfpy>=0.0.56,<0.1"]
 vision = [
     "mediapipe>=0.10.30,<0.11",
     "opencv-contrib-python>=4.12,<5",

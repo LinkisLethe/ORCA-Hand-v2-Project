@@ -2,6 +2,7 @@
 from ..utils.ui_language import tr, display_var
 import tkinter as tk
 from tkinter import ttk
+import webbrowser
 
 from ..utils.timing import monotonic
 from ..utils.tk_theme import FONT, ACCENT
@@ -30,6 +31,8 @@ class VisionPage(ttk.Frame):
         self._image_size = None
         self._last_sequence = None
         self._camera_error = None
+        self._camera_view = None
+        self._camera_view_opened = False
         self._action_error = None
         self._mapping_next_refresh = 0
         self._mapping_ready = False
@@ -54,6 +57,7 @@ class VisionPage(ttk.Frame):
         self.notebook.add(self.follow_tab, text=tr('Hand tracking'))
         controls = ttk.Frame(self.follow_tab, style='Card.TFrame', padding=p(12))
         controls.pack(fill='x', pady=(0, p(12)))
+        self._camera_controls = controls
         ttk.Label(controls, text=tr('CAMERA'), style='CardTitle.TLabel').pack(side='left')
         self.camera_input = ttk.Spinbox(controls, from_=0, to=20, textvariable=self.camera_index, width=3)
         self.camera_input.pack(side='left', padx=(p(6), p(12)))
@@ -62,6 +66,11 @@ class VisionPage(ttk.Frame):
         self.start_button = ttk.Button(controls, text=tr('Retry camera'), command=self.start_camera, style='Primary.TButton')
         self.start_button.pack(side='left')
         ttk.Button(controls, text=tr('Stop camera'), command=self.pause, style='Launch.TButton').pack(side='left', padx=p(8))
+        self.camera_view_button = ttk.Button(controls, text='打开虚拟手 3D', command=self.toggle_camera_view,
+                                             style='Launch.TButton')
+        self.camera_view_button.pack(side='left')
+        self.camera_view_link = ttk.Button(self.follow_tab, style='Launch.TButton',
+                                           command=self._open_camera_view_browser)
         # Keep stop/fault reasons above the expanding camera area, visible even
         # when the bottom of the page is clipped on smaller screens.
         ttk.Label(self.follow_tab, textvariable=self.arming_status, wraplength=p(760)).pack(anchor='w', pady=p(6))
@@ -144,6 +153,46 @@ class VisionPage(ttk.Frame):
             self.tracker.start(int(self.camera_index.get()), 'Right')
         except Exception as exc:
             self._camera_error = str(exc)
+
+    def toggle_camera_view(self):
+        if self._camera_view is not None:
+            self._close_camera_view()
+            return
+        from ..live_view import CameraHandView
+        if not self.tracker.running:
+            self.start_camera()
+        self._camera_view = CameraHandView(self.settings_path)
+        self.camera_view_button.configure(text='关闭虚拟手 3D')
+
+    def _close_camera_view(self):
+        if self._camera_view is not None:
+            self._camera_view.close()
+            self._camera_view = None
+            self._camera_view_opened = False
+            self.camera_view_button.configure(text='打开虚拟手 3D')
+            self.camera_view_link.pack_forget()
+
+    def _open_camera_view_browser(self):
+        if self._camera_view is not None and self._camera_view.url:
+            try:
+                webbrowser.open(self._camera_view.url)
+            except OSError:
+                pass
+
+    def _refresh_camera_view(self, frame, fresh):
+        view = self._camera_view
+        if view is None:
+            return
+        if view.error:
+            self.follow_status.set('虚拟手 3D 打开失败：' + tr(view.error))
+            self._close_camera_view()
+            return
+        if view.url and not self._camera_view_opened:
+            self._camera_view_opened = True
+            self.camera_view_link.configure(text='在浏览器打开  ' + view.url)
+            self.camera_view_link.pack(after=self._camera_controls, anchor='w')
+            self._open_camera_view_browser()
+        view.targets = (frame.targets if fresh and frame.confidence >= self.tracker.settings['min_confidence'] else None)
 
     def on_show(self):
         self._page_enabled = True
@@ -284,6 +333,7 @@ class VisionPage(ttk.Frame):
         return ''
 
     def pause(self):
+        self._close_camera_view()
         if self._return_pending or self._return_active:
             self.stop_follow()
         self._page_enabled = False
@@ -386,6 +436,7 @@ class VisionPage(ttk.Frame):
         self.start_button.configure(state='disabled' if self.tracker.running else 'normal')
         self.camera_input.configure(state='disabled' if self.tracker.running else 'normal')
         fresh = frame is not None and 0 <= monotonic() - frame.timestamp <= self.tracker.settings['frame_timeout_s']
+        self._refresh_camera_view(frame, fresh)
         reason = self._arming_reason(frame, monotonic())
         self._auto_tick(frame, monotonic())
         self._return_tick()

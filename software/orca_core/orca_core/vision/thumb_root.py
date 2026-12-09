@@ -1,5 +1,5 @@
 """Coupled thumb-root path between two operator-selected saved motor poses."""
-from ..motor_poses import read_poses, validate_motors
+from ..motor_poses import pose_calibration_issue, read_poses, validate_motors
 from ..legacy_control import LegacyLimits
 import statistics
 
@@ -30,6 +30,8 @@ def load_root_path(hand, settings, limits):
             if row is None:
                 if joint in ROOT_JOINTS:
                     raise ValueError(f'约束姿态缺少 {joint} 的电机位置')
+                continue
+            if joint not in ROOT_JOINTS and isinstance(row, dict) and pose_calibration_issue(hand, limits, motor, row):
                 continue
             selected[str(motor)] = row
             arcs[joint] = limits.arc_for(motor, limits.directions)

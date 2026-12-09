@@ -32,7 +32,18 @@ def read_poses(hand):
 
 def calibration_signature(hand, limits, mid):
     joint = next(j for j, motor in hand.config.joint_to_motor_map.items() if motor == mid)
-    return dict(joint=joint, endpoints=limits.endpoints[mid], positive_direction=limits.directions[mid])
+    signature = dict(joint=joint, endpoints=limits.endpoints[mid], positive_direction=limits.directions[mid])
+    if mid in limits.pose_revisions:
+        signature['revision'] = limits.pose_revisions[mid]
+    return signature
+
+
+def pose_calibration_issue(hand, limits, mid, entry):
+    if not limits.ready(mid):
+        return 'limits/direction unconfirmed'
+    if entry.get('calibration') != calibration_signature(hand, limits, mid):
+        return 'pose target needs confirmation'
+    return None
 
 
 def validate_motors(hand, limits, motors, *, check_signature=False):
@@ -74,7 +85,7 @@ def capture_positions(hand, settings_path):
     """Read positions only; never change operating mode, speed, or torque."""
     rows = midpoint_motors(hand, settings_path)
     with hand.motor_client._bus_lock:
-        bus = bus_for(hand)
+        bus = bus_for(hand, 'capture_pose')
         for mid, entry in rows.items():
             entry['position_counts'] = bus.read_position(int(mid))
     return rows
@@ -93,15 +104,27 @@ def save_pose(hand, settings_path, pose_id, name, motors):
         raise ValueError('Create a named pose to customize the built-in midpoint')
     if pose_id is not None and pose_id not in data['poses']:
         raise ValueError('Pose was removed; create it again')
-    previous = data['poses'].get(pose_id)
-    def targets(values):
-        return {key: (item.get('position_counts'), item.get('speed_counts_s'))
-                for key, item in values.items()}
-    if previous is not None and previous['name'] != name and targets(motors) == targets(previous['motors']):
-        # Renaming must not alter targets or silently re-confirm calibration.
-        entries = previous['motors']
+    limits = LegacyLimits(hand, settings_path)
+    previous = data['poses'].get(pose_id, {}).get('motors', {})
+    preserved = {}
+    if previous and isinstance(motors, dict):
+        for mid in hand.config.motor_ids:
+            key = str(mid)
+            if key not in previous or key not in motors or not isinstance(motors[key], dict):
+                continue
+            if not limits.ready(mid):
+                preserved[key] = previous[key]
+                continue
+            current = calibration_signature(hand, limits, mid)
+            # A bulk save must not make this motor's old target playable.
+            if previous[key].get('calibration') != current and motors[key].get('calibration') != current:
+                preserved[key] = previous[key]
+    if preserved:
+        edits = {key: row for key, row in motors.items() if key not in preserved}
+        entries = validate_motors(hand, limits, edits) if edits else {}
+        entries = {key: preserved[key] if key in preserved else entries[key] for key in motors}
     else:
-        entries = validate_motors(hand, LegacyLimits(hand, settings_path), motors)
+        entries = validate_motors(hand, limits, motors)
     pose_id = pose_id or uuid.uuid4().hex
     data['poses'][pose_id] = dict(name=name, motors=entries)
     write_json_atomic(pose_path(hand), data)
@@ -135,7 +158,31 @@ def resolve_pose(hand, limits, pose_id=None):
         return 'No startup pose selected', {}
     if pose_id == MIDPOINT:
         return 'midpoint', None
+    pose = _saved_pose(data, pose_id)
+    return pose['name'], validate_motors(hand, limits, pose['motors'], check_signature=True)
+
+
+def _saved_pose(data, pose_id):
     if pose_id not in data['poses']:
         raise ValueError('Selected pose no longer exists')
-    pose = data['poses'][pose_id]
-    return pose['name'], validate_motors(hand, limits, pose['motors'], check_signature=True)
+    return data['poses'][pose_id]
+
+
+def resolve_calibrated_pose(hand, limits, pose_id):
+    pose = _saved_pose(read_poses(hand), pose_id)
+    motors = pose['motors']
+    skipped = []
+    if isinstance(motors, dict):
+        motors = motors.copy()
+        for mid in hand.config.motor_ids:
+            key = str(mid)
+            if key not in motors or not isinstance(motors[key], dict):
+                continue
+            reason = pose_calibration_issue(hand, limits, mid, motors[key])
+            if reason is None:
+                continue
+            skipped.append(f'{mid}: {reason}')
+            del motors[key]
+    if motors or not skipped:
+        motors = validate_motors(hand, limits, motors, check_signature=True)
+    return pose['name'], motors, skipped

@@ -21,7 +21,7 @@ class AngleSamplingSession:
             raise ValueError('Connect an STS3215 hand first')
         self.hand, self.settings_path = hand, Path(settings_path)
         self.path = limit_store_path(hand).with_name('vision_angle_samples.json')
-        self.bus = bus_for(hand)
+        self.bus = bus_for(hand, 'calibrate_joint_angle')
         self.controller = None
         self.joint = None
         self.capture_sample = None

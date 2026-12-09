@@ -111,7 +111,7 @@ def read_pose(hand, settings, settings_path, expected_signatures):
     if ready_signatures(hand, settings, settings_path) != expected_signatures:
         raise ValueError('端点或方向已改变，请重新采集视觉姿态')
     with hand.motor_client._bus_lock:
-        bus = bus_for(hand)
+        bus = bus_for(hand, 'capture_visual_pose')
         samples = []
         for attempt in range(2):
             row = {}

@@ -425,6 +425,21 @@ class STS3215Client(STS3215Semantics, MotorClient):
                                    monotonic(), error)
             return MotorRead(*(row.copy() for row in self._cache))
 
+    def try_read_position_counts(self, motor_id):
+        """One display-only, non-queued read of the current raw position."""
+        if not self._bus_lock.acquire(blocking=False):
+            return None
+        try:
+            if not self.is_connected:
+                return None
+            value, result, error = self.packet_handler.read2ByteTxRx(motor_id, 56)
+            if result != COMM_SUCCESS or error:
+                self._flush_input_buffer()
+                return None
+            return self.packet_handler.scs_tohost(value, 15) % 4096
+        finally:
+            self._bus_lock.release()
+
     def read_commissioning_feedback(self, motor_id):
         """Return fresh selected-motor feedback; unrelated replies cannot mask it."""
         self._validate_ids([motor_id])

@@ -20,23 +20,23 @@ def main():
     executable = environment / 'pythonw.exe'
     if not executable.is_file():
         raise RuntimeError('Project Conda environment not found. Follow the README to create it.')
-    if environment.resolve() != Path(sys.prefix).resolve():
+    if os.environ.get('ORCA_GUI_PARENT_PIPE') != '1':
         env = os.environ.copy()
         paths = [environment, environment / 'Library' / 'bin', environment / 'Scripts']
         env['PATH'] = os.pathsep.join(map(str, paths)) + os.pathsep + env.get('PATH', '')
         env['PYTHONUTF8'] = '1'
         # Bootstrap must also work in a Python without this project's packages.
-        run_child = runpy.run_path(str(root / 'orca_core' / 'utils' / 'process_lifetime.py'))['run_child']
-        raise SystemExit(run_child([str(executable), str(Path(__file__).resolve())], cwd=root, env=env))
+        run_gui = runpy.run_path(str(root / 'orca_core' / 'utils' / 'process_lifetime.py'))['run_gui']
+        return run_gui([str(executable), str(Path(__file__).resolve())], cwd=root, env=env)
     sys.path.insert(0, str(root))
     from orca_core.launcher import main as launch
     sys.argv = [sys.argv[0], '--debug-settings', str(root / 'servo_debug.json')]
-    launch()
+    return launch()
 
 
 if __name__ == '__main__':
     try:
-        main()
+        raise SystemExit(main())
     except Exception as exc:
         import tkinter as tk
         from tkinter import messagebox

@@ -5,6 +5,12 @@ sampled after mode/torque initialization, before nonzero commands.
 """
 import struct
 import time
+
+from .hardware.feetech.protocol_packet_handler import (
+    ERRBIT_ANGLE, ERRBIT_OVERELE, ERRBIT_OVERHEAT, ERRBIT_OVERLOAD, ERRBIT_VOLTAGE,
+)
+from .utils.ui_language import tr
+
 SPEED = 60
 STEP_TIMEOUT = 2.0
 ACC = 30
@@ -19,6 +25,28 @@ GOAL_POSITION = 42
 POSITION = 56
 VOLTAGE = 62
 
+
+class ServoAlarm(RuntimeError):
+    def __init__(self, motor_id, status, joint_label=None):
+        self.motor_id = motor_id
+        self.status = status
+        flags = {
+            ERRBIT_VOLTAGE: 'Input voltage error',
+            ERRBIT_ANGLE: 'Angle sensor error',
+            ERRBIT_OVERHEAT: 'Overheating',
+            ERRBIT_OVERELE: 'Overcurrent',
+            ERRBIT_OVERLOAD: 'Overload',
+        }
+        reasons = [tr(label) for bit, label in flags.items() if bit & status]
+        unknown = status & ~sum(flags)
+        if unknown:
+            reasons.append(tr('Unknown alarm bits {bits}').format(bits=f'0x{unknown:02X}'))
+        motor = tr('Servo {motor_id}').format(motor_id=motor_id)
+        code = tr('Alarm code {status}').format(status=status)
+        details = ' / '.join(reasons) + f' ({code})'
+        super().__init__(' · '.join(part for part in (motor, tr(joint_label), details) if part))
+
+
 class LegacyBus:
 
     def __init__(self, serial):
@@ -31,7 +59,7 @@ class LegacyBus:
         self.serial.write(packet)
         self.serial.flush()
 
-    def receive(self, sid, expected_size, timeout=0.08):
+    def receive(self, sid, expected_size, timeout=0.08, *, register=None):
         deadline = time.monotonic() + timeout
         buffer = bytearray()
         while time.monotonic() < deadline:
@@ -63,17 +91,20 @@ class LegacyBus:
                 error = packet[4]
                 payload = packet[5:-1]
                 if error != 0:
-                    raise RuntimeError(f'ID {sid}: Alarm {error}')
+                    raise self.alarm(sid, error, register)
                 if len(payload) != expected_size:
                     continue
                 return payload
         return None
 
+    def alarm(self, sid, status, register):
+        return ServoAlarm(sid, status)
+
     def read_register(self, sid, address, size):
         for attempt in range(RETRIES):
             self.serial.reset_input_buffer()
             self.send(sid, 2, bytes([address, size]))
-            result = self.receive(sid, size)
+            result = self.receive(sid, size, register=address)
             if result is not None:
                 return result
             time.sleep(0.01)
@@ -85,7 +116,7 @@ class LegacyBus:
     def write_register(self, sid, address, data):
         self.serial.reset_input_buffer()
         self.send(sid, 3, bytes([address]) + data)
-        self.receive(sid, 0, timeout=0.03)
+        self.receive(sid, 0, timeout=0.03, register=address)
         time.sleep(0.02)
 
     def write_byte(self, sid, address, value):

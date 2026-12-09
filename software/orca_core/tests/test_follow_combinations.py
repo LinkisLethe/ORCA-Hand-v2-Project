@@ -8,7 +8,7 @@ import pytest
 
 from tests.test_commissioning import hand, recorded_settings
 from tests.test_legacy_vision import make_bridge, frame
-from orca_core.commissioning import recorded_endpoints
+from orca_core.commissioning import limit_store_path, read_limit_store, recorded_endpoints
 from orca_core.manual_limits import confirm_direction
 from orca_core.legacy_control import LegacyLimits
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
@@ -20,9 +20,13 @@ from orca_core.vision.legacy_follow import LegacyFollowWorker
 from tests.test_legacy_vision import wait
 
 
-@pytest.mark.parametrize('method', ['pose_learning_v1', 'pose_learning_v2'])
-@pytest.mark.parametrize('independent_fingers', [False, True])
-def test_full_hand_learned_path_predicts_drives_stops_and_rearms(hand, recorded_settings, method, independent_fingers):
+@pytest.mark.parametrize('method, independent_fingers, recalibrated', [
+    ('pose_learning_v1', False, False), ('pose_learning_v2', False, False),
+    ('pose_learning_v1', True, False), ('pose_learning_v2', True, False),
+    ('pose_learning_v2', True, True),
+])
+def test_full_hand_learned_path_predicts_drives_stops_and_rearms(
+        hand, recorded_settings, method, independent_fingers, recalibrated):
     bridge, settings, serial = make_bridge(hand, recorded_settings, sorted(FINGER_JOINTS))
     points = copy.deepcopy(recorded_endpoints(hand, 'thumb_abd', recorded_settings))
     for point in points.values():
@@ -45,6 +49,10 @@ def test_full_hand_learned_path_predicts_drives_stops_and_rearms(hand, recorded_
     settings['thumb_follow_response'] = dict(thumb_mcp=2., thumb_dip=2.5)
     poses[0]['name'] = 'Naturally open'
     save_store(recorded_settings, dict(version=1, enabled=True, method=method, poses=poses))
+    if recalibrated:
+        store = read_limit_store(hand)
+        store['motors'].setdefault('2', {})['pose_calibration_revision'] = 'new-mark'
+        limit_store_path(hand).write_text(json.dumps(store), encoding='utf-8')
 
     def observation(values=None, sequence=1, stamp=None):
         from tests.test_finger_pose import articulated
@@ -58,14 +66,20 @@ def test_full_hand_learned_path_predicts_drives_stops_and_rearms(hand, recorded_
         serial.writes.clear()
         try:
             bridge.arm(hand, observation())
-            assert len(bridge.mappings) == 16 and not bridge.skipped
+            assert len(bridge.mappings) == (15 if recalibrated else 16)
+            if recalibrated:
+                assert bridge.skipped == {'index_pip': 'pose target needs confirmation'}
+                assert 'index_pip' not in bridge.controllers
+                assert 'index_pip' not in bridge.root_path.references
+            else:
+                assert not bridge.skipped
             assert not serial.writes
             bridge.prepare_tracking(lambda: (observation(), 'fresh'), lambda: False)
             for sequence in range(1, 5):
                 now = monotonic()
                 bridge.last_time = now - .06
                 bridge.step(observation(dict.fromkeys(FINGER_JOINTS, 70), sequence, now), now)
-                assert len(bridge.feedback) == 16
+                assert len(bridge.feedback) == len(bridge.mappings)
                 assert bridge.fixed_roots == bridge.root_path.targets(bridge.root_progress)
                 for j, row in bridge.feedback.items():
                     mapping = bridge.mappings[j]
@@ -76,6 +90,8 @@ def test_full_hand_learned_path_predicts_drives_stops_and_rearms(hand, recorded_
             assert {14, 17} <= moved
         finally:
             bridge.stop()
+        if recalibrated:
+            assert not any(mid == 2 for mid, _, _ in serial.writes)
         assert all(serial.registers[s['motor']][40] == serial.registers[s['motor']][46] == 0
                    for s in signatures.values())
 

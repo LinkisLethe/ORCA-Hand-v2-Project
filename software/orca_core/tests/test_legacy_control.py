@@ -1,6 +1,7 @@
 """Compare the extracted controller with the working original and its wire protocol."""
 import ast
 import copy
+import json
 import time
 from pathlib import Path
 from unittest.mock import Mock
@@ -12,7 +13,7 @@ from tests.legacy_serial_fixture import SerialServo, attach_serial
 from orca_core.legacy_motion import LegacyBus, StepController
 from orca_core.legacy_control import LegacyLimits, LegacyJogWorker, LegacyMarkSession, LegacyMarkWorker
 from orca_core.manual_limits import direction_path, confirm_direction
-from orca_core.commissioning import recorded_endpoints, read_limit_store
+from orca_core.commissioning import limit_store_path, recorded_endpoints, read_limit_store
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 
 
@@ -23,6 +24,42 @@ def wait(worker, predicate):
             return
         time.sleep(0.01)
     pytest.fail(str(worker.snapshot()))
+
+
+@pytest.mark.parametrize('code, reasons', [(1, ['输入电压异常']), (21, ['输入电压异常', '过热', '未知报警位 0x10'])])
+def test_joint_alarm_shows_motor_and_records_last_valid_feedback(hand, recorded_settings, monkeypatch, code, reasons):
+    monkeypatch.setenv('ORCA_LANGUAGE', 'zh')
+    serial = attach_serial(hand)
+    reply = serial.reply
+
+    def reply_with_alarm(mid, payload=b''):
+        if mid == 7 and len(payload) == 2 and serial.registers[7][46]:
+            body = bytes([mid, len(payload) + 2, code]) + payload
+            serial.incoming.extend(b'\xff\xff' + body + bytes([~sum(body) & 255]))
+        else:
+            reply(mid, payload)
+
+    monkeypatch.setattr(serial, 'reply', reply_with_alarm)
+    with hand.motor_client._bus_lock:
+        limits = LegacyLimits(hand, recorded_settings)
+        start, span = limits.arc_for(7, limits.directions)
+        position = (start + span // 2) % 4096
+        hand.motor_client._pos[7] = position * RAD_PER_COUNT
+    worker = LegacyJogWorker(hand, recorded_settings, ['ring_mcp'], 1)
+    try:
+        wait(worker, lambda: not worker.engaged)
+        message = worker.snapshot()[0]
+        assert '7 号舵机 · 无名指 · 根部屈伸' in message
+        assert all(reason in message for reason in reasons)
+        assert serial.registers[7][40] == 0 and serial.registers[7][46] == 0
+        path = limit_store_path(hand).with_name('commissioning_errors.jsonl')
+        [report] = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
+        assert (report['motor'], report['joint'], report['alarm_code']) == (7, 'ring_mcp', code)
+        assert (report['action'], report['register']) == ('joint_step', 56)
+        assert report['last_valid_position_counts'] == position
+        assert report['last_valid_voltage_v'] == 7.5
+    finally:
+        worker.close()
 
 
 @pytest.mark.parametrize('position', [3643, 4000, 4095, 0, 500, 1191])

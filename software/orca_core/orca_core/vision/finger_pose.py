@@ -2,7 +2,7 @@
 import numpy as np
 
 from ..legacy_control import LegacyLimits
-from ..motor_poses import read_poses, validate_motors
+from ..motor_poses import pose_calibration_issue, read_poses, validate_motors
 from .tracking import FINGER_BASES, bend
 
 JOINTS = tuple(f'{finger}_{joint}' for finger in FINGER_BASES for joint in ('mcp', 'pip'))
@@ -45,32 +45,38 @@ def load_finger_path(hand, settings, limits):
         raise ValueError('finger_pose_follow requires two distinct saved pose_ids: open, closed')
     if not set(JOINTS) <= set(settings['joint_mapping']):
         raise ValueError('逐指跟随需要四指的8个屈伸关节')
-    poses = read_poses(hand)['poses']
-    paired, arcs = [], {}
-    for key in choice['pose_ids']:
-        if key not in poses:
-            raise ValueError('四指张开/握拳参考姿态已删除，请重新选择')
-        selected = {}
-        for joint in JOINTS:
-            motor = hand.config.joint_to_motor_map.get(joint)
-            row = poses[key]['motors'].get(str(motor))
-            if row is None:
-                raise ValueError(f'四指参考姿态缺少 {joint} 的电机位置')
-            selected[str(motor)] = row
-            arcs[joint] = limits.arc_for(motor, limits.directions)
-        rows = validate_motors(hand, limits, selected, check_signature=True)
-        paired.append({j: LegacyLimits.position_offset(
-            rows[str(hand.config.joint_to_motor_map[j])]['position_counts'], arcs[j]) for j in JOINTS})
-    if any(abs(paired[1][j] - paired[0][j]) < 20 for j in JOINTS):
+    saved = read_poses(hand)['poses']
+    poses = [saved.get(key) for key in choice['pose_ids']]
+    if any(pose is None for pose in poses):
+        raise ValueError('四指张开/握拳参考姿态已删除，请重新选择')
+    paired, arcs, skipped = [{}, {}], {}, {}
+    for joint in JOINTS:
+        motor = hand.config.joint_to_motor_map.get(joint)
+        key = str(motor)
+        rows = [pose['motors'].get(key) for pose in poses]
+        if any(row is None for row in rows):
+            raise ValueError(f'四指参考姿态缺少 {joint} 的电机位置')
+        if not all(isinstance(row, dict) for row in rows):
+            raise ValueError(f'Motor {motor}: invalid parameters')
+        reason = next((issue for row in rows
+                       if (issue := pose_calibration_issue(hand, limits, motor, row))), None)
+        if reason:
+            skipped[joint] = reason
+            continue
+        arcs[joint] = limits.arc_for(motor, limits.directions)
+        for pair, row in zip(paired, rows):
+            target = validate_motors(hand, limits, {key: row}, check_signature=True)[key]
+            pair[joint] = LegacyLimits.position_offset(target['position_counts'], arcs[joint])
+    if any(abs(paired[1][j] - paired[0][j]) < 20 for j in arcs):
         raise ValueError('四指参考姿态的张开/握拳位置过于接近')
-    return FingerPosePath(paired, arcs)
+    return FingerPosePath(paired, arcs, skipped)
 
 
 class FingerPosePath:
-    def __init__(self, paired, arcs):
+    def __init__(self, paired, arcs, skipped):
         self.open, self.closed = paired
-        self.arcs = arcs
+        self.arcs, self.skipped = arcs, skipped
 
     def targets(self, flexion):
         return {j: (self.open[j] + flexion[j] * (self.closed[j] - self.open[j]))
-                * DEGREES_PER_COUNT for j in JOINTS}
+                * DEGREES_PER_COUNT for j in self.arcs}

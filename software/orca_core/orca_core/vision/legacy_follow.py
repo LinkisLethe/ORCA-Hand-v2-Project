@@ -54,6 +54,9 @@ def build_mappings(hand, settings, settings_path):
     servo_joints = list(ROOT_JOINTS) if root_path is not None else []
     if finger_path is not None:
         servo_joints.extend(finger_path.arcs)
+        for joint, reason in finger_path.skipped.items():
+            mappings.pop(joint, None)
+            skipped[joint] = reason
     for joint in servo_joints:
         motor = hand.config.joint_to_motor_map[joint]
         start, span = limits.arc_for(motor, limits.directions)
@@ -220,7 +223,7 @@ class LegacyFollowBridge(FollowBridge):
                                 raise ValueError('target would be clipped')
                         except ValueError as exc:
                             raise ValueError(f'{joint}: 拇指根部路径超出防碰撞实测角度覆盖范围') from exc
-        bus = bus_for(hand)
+        bus = bus_for(hand, 'vision_follow')
         timeouts = (bus.serial.timeout, getattr(bus.serial, 'write_timeout', None))
         self.hand, self.mappings, self.skipped = hand, mappings, skipped
         self.motor_ids = [m.motor for m in mappings.values()]

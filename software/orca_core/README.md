@@ -82,6 +82,22 @@ another hand needs its own endpoint and direction calibration before movement.
 Camera preview can run without hardware; automatic visual following additionally
 requires the collision model and measured angle mapping described in that guide.
 
+### 实物 3D
+在控制台的 Python 环境中安装显示依赖并下载官方右手模型：
+
+```powershell
+python -m pip install -e ".[live-view]"
+python scripts/setup_live_view.py
+```
+
+连接 STS3215 右手后，在「设备连接」点「打开实物 3D」。浏览器显示从舵机反馈换算的姿态，控制台继续用原串口。已匹配当前标定的角度样本可用于插值。只有屈伸端点时，界面标出按端点和模型角度范围得出的估算。方向未确认的关节保持模型零位，并在页面中列出。关闭视图或断开机械手即结束读取。
+
+### 摄像头虚拟手
+在「04 手势跟随」点「打开虚拟手 3D」，浏览器会用同一个摄像头识别结果驱动官方右手模型。工具栏下方会显示本机网址，点击可重新打开浏览器。这项预览只用模型角度，机械手可以保持断开。停止摄像头或离开手势跟随页时结束预览。
+
+### 虚拟关节调试
+在「设备连接」点「打开虚拟关节调试」，在浏览器里按手指或手腕拖动滑块。标为「本机标定」的滑块显示模拟舵机读数和换算的角度。标为「官方范围」的滑块直接设置模型角度。可以在机械手和摄像头均关闭时使用。
+
 Run `start_orca.bat` for the console launcher or `start_orca.pyw` for the windowed
 launcher. Both use the registered Conda environment (`robot_project` by default).
 Close the window or use console Ctrl+C to stop and exit.

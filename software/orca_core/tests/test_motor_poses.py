@@ -6,9 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from orca_core.motor_poses import (MIDPOINT, capture_positions, midpoint_motors,
-    pose_path, read_poses, resolve_pose, save_pose, set_startup_pose, validate_motors, delete_pose)
+from orca_core.motor_poses import (MIDPOINT, capture_positions, midpoint_motors, pose_path, read_poses,
+    resolve_calibrated_pose, resolve_pose, save_pose, set_startup_pose, validate_motors, delete_pose)
 from orca_core.connect_recovery import recover_on_connect
+from orca_core.commissioning import limit_store_path, read_limit_store
 from orca_core.legacy_control import LegacyLimits
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 from orca_core.launcher import ConnectionController
@@ -175,6 +176,7 @@ def test_cross_zero_targets_follow_marked_arc(hand, recorded_settings):
     limits.ENDPOINT_TOLERANCE = 3
     limits.directions = {1: 'Inward'}
     limits.endpoints = {1: {'Outward': 3643, 'Inward': 1191}}
+    limits.pose_revisions = {}
     limits.arc_for.return_value = (3643, 1644)
     assert validate_motors(hand, limits, {'1': dict(position_counts=0, speed_counts_s=180)})
     result = validate_motors(hand, limits, {'1': dict(position_counts=2000, speed_counts_s=180)})
@@ -221,6 +223,88 @@ def test_invalid_saved_pose_cannot_send_motion(hand, recorded_settings):
     with pytest.raises(ValueError, match='0..4095'):
         recover_on_connect(hand, recorded_settings, threading.Event(), Mock(), pose_id=key)
     assert not serial.writes
+
+
+@pytest.mark.parametrize('missing', [(2,), (2, 3)])
+def test_partial_pose_skips_unconfirmed_motors_without_modifying_the_pose(hand, recorded_settings, missing):
+    serial = attach_serial(hand)
+    defaults = midpoint_motors(hand, recorded_settings)
+    targets = {str(mid): defaults[str(mid)] for mid in (2, 3)}
+    key = save_pose(hand, recorded_settings, None, 'Independent test', targets)
+    saved = pose_path(hand).read_bytes()
+    store = read_limit_store(hand)
+    for mid in missing:
+        store['motors'].setdefault(str(mid), {})['pending_endpoints'] = {'lower': {}}
+    limit_store_path(hand).write_text(json.dumps(store), encoding='utf-8')
+    hand.motor_client._pos[3] = (targets['3']['position_counts'] - 70) * RAD_PER_COUNT
+
+    cancel = threading.Event()
+    cancel.wait = lambda seconds: False
+    with pytest.raises(ValueError, match='Motor 2: direction or limits unconfirmed'):
+        recover_on_connect(hand, recorded_settings, cancel, Mock(), pose_id=key)
+    assert not serial.writes
+
+    result = recover_on_connect(hand, recorded_settings, cancel, Mock(), pose_id=key, skip_unready=True)
+    assert 'Skipped motors:' in result
+    assert all(f'{mid}: limits/direction unconfirmed' in result for mid in missing)
+    assert {mid for mid, _, _ in serial.writes} == {2, 3} - set(missing)
+    if 3 not in missing:
+        assert abs(hand.motor_client._pos[3] / RAD_PER_COUNT - targets['3']['position_counts']) <= 4
+        assert serial.registers[3][40] == 0
+    assert pose_path(hand).read_bytes() == saved
+
+
+def test_partial_pose_button_requests_only_calibrated_motors(pose_editor):
+    page, _ = pose_editor
+    page.new_pose()
+    assert page.save()
+    page.refresh()
+
+    page.partial_move_button.invoke()
+
+    page.controller.move_pose.assert_called_once_with(page.pose_id, skip_unready=True)
+
+
+def test_recalibration_blocks_old_pose_until_motor_target_is_applied(pose_editor, hand):
+    page, _ = pose_editor
+    defaults = midpoint_motors(hand, page.settings_path)
+    targets = {key: defaults[key] for key in ('2', '3')}
+    rock = save_pose(hand, page.settings_path, None, 'rock', targets)
+    paper = save_pose(hand, page.settings_path, None, 'paper', targets)
+    old_target = read_poses(hand)['poses'][rock]['motors']['2']
+    limits_before = LegacyLimits(hand, page.settings_path)
+    store = read_limit_store(hand)
+    store['motors'].setdefault('2', {})['pose_calibration_revision'] = 'new-mark'
+    limit_store_path(hand).write_text(json.dumps(store), encoding='utf-8')
+    limits = LegacyLimits(hand, page.settings_path)
+    assert limits.ready(2) and limits.endpoints[2] == limits_before.endpoints[2]
+
+    page.reload(rock)
+    captured = {key: dict(row) for key, row in targets.items()}
+    captured['2']['position_counts'] += 40
+    page.controller.take_captured_pose.return_value = captured
+    page.capture()
+    page.refresh()
+    assert page.save()
+    assert read_poses(hand)['poses'][rock]['motors']['2'] == old_target
+    with pytest.raises(ValueError, match='Motor 2: calibration changed'):
+        resolve_pose(hand, limits, rock)
+
+    serial = attach_serial(hand)
+    hand.motor_client._pos[3] = (targets['3']['position_counts'] - 70) * RAD_PER_COUNT
+    cancel = threading.Event()
+    cancel.wait = lambda seconds: False
+    result = recover_on_connect(hand, page.settings_path, cancel, Mock(), pose_id=rock, skip_unready=True)
+    assert '2: pose target needs confirmation' in result
+    assert {mid for mid, _, _ in serial.writes} == {3}
+
+    page.table.selection_set('2')
+    page.select_motor()
+    page.position.set(str(captured['2']['position_counts']))
+    page.apply_motor()
+    assert page.save()
+    assert resolve_pose(hand, limits, rock)[1]['2']['position_counts'] == captured['2']['position_counts']
+    assert resolve_calibrated_pose(hand, limits, paper)[2] == ['2: pose target needs confirmation']
 
 
 def test_pose_task_exclusive_and_disconnect_waits_for_stop(hand, recorded_settings, monkeypatch):
@@ -471,6 +555,7 @@ def test_boundary_replacement_follows_cross_zero_arc(hand, position, expected):
     limits = Mock(MARGIN=35,ENDPOINT_TOLERANCE=3)
     limits.directions = {1:'Inward'}
     limits.endpoints = {1:{'Outward':4000,'Inward':204}}
+    limits.pose_revisions = {}
     limits.arc_for.return_value = (4000,300)
     result = validate_motors(hand,limits,{'1':dict(position_counts=position,speed_counts_s=180)})
     assert result['1']['position_counts'] == expected

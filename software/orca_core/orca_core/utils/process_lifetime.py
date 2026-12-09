@@ -6,6 +6,8 @@ import subprocess
 import time
 
 
+RELOAD_GUI = 75
+
 # Retain the job handle until process termination. Explicitly closing it would
 # terminate this process too, since the launcher is a member of its own job.
 _jobs = []
@@ -90,3 +92,12 @@ def run_child(command, *, cwd, env):
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+
+
+def run_gui(command, *, cwd, env):
+    """Start the next GUI only after the previous process has exited."""
+    code = run_child(command, cwd=cwd, env=env)
+    while code == RELOAD_GUI:
+        env = dict(env, ORCA_RELOADED='1')
+        code = run_child(command, cwd=cwd, env=env)
+    return code

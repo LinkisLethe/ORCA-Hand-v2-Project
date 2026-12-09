@@ -1,5 +1,6 @@
 """Offline bus-contract tests: no serial devices are opened."""
 from dataclasses import replace
+from threading import Thread
 from unittest.mock import Mock
 
 import numpy as np
@@ -50,6 +51,24 @@ def test_connect_and_mode_check_do_not_write(bus):
     client.packet_handler.write1ByteTxRx.assert_not_called()
     assert not packets
     assert client.read_current_limits() == {2: None, 3: None}
+
+
+def test_live_view_read_yields_to_bus_owner_and_sends_no_motor_writes(bus):
+    client, packets = bus
+    client.packet_handler.read2ByteTxRx = Mock(return_value=(32769, 0, 0))
+    results = []
+    with client._bus_lock:
+        display = Thread(target=lambda: results.append(client.try_read_position_counts(2)))
+        display.start()
+        display.join(timeout=1)
+        assert results == [None]
+        client.packet_handler.read2ByteTxRx.assert_not_called()
+    assert client.try_read_position_counts(2) == 4095
+    client.packet_handler.read2ByteTxRx.assert_called_once_with(2, 56)
+    client.packet_handler.read2ByteTxRx.return_value = (2000, 0, 1)
+    assert client.try_read_position_counts(2) is None
+    client.packet_handler.write1ByteTxRx.assert_not_called()
+    assert not packets
 
 
 @pytest.mark.parametrize('mode', [0, 1, 4, 5])

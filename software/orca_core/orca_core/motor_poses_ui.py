@@ -11,7 +11,8 @@ from .legacy_control import LegacyLimits, LegacyJogWorker
 from .manual_control import motor_records
 from .utils.tk_display import focus_in_window
 from .utils.tk_theme import show_pressed_arrow
-from .motor_poses import midpoint_motors, pose_path, read_poses, save_pose, set_startup_pose, delete_pose, validate_motors
+from .motor_poses import (calibration_signature, delete_pose, midpoint_motors, pose_path,
+                          read_poses, save_pose, set_startup_pose, validate_motors)
 
 
 class MotorPosesPage(ttk.Frame):
@@ -86,13 +87,18 @@ class MotorPosesPage(ttk.Frame):
         self.save_button.pack(side='left')
         self.default_button = ttk.Button(actions, text=tr('Use on connection'), command=self.make_default)
         self.default_button.pack(side='left', padx=p(8))
-        self.move_button = ttk.Button(actions, text=tr('Move to saved pose'), command=self.move)
-        self.move_button.pack(side='left')
-        ttk.Button(actions, text=tr('Stop / Release torque'), command=self.stop,
-                   style='Danger.TButton').pack(side='right')
         self.delete_button = ttk.Button(actions, text=tr('Delete pose'), command=self.delete,
                                        style='Danger.TButton')
-        self.delete_button.pack(side='right', padx=p(8))
+        self.delete_button.pack(side='right')
+        motion = ttk.Frame(dock)
+        motion.pack(fill='x', pady=(0, p(8)))
+        self.move_button = ttk.Button(motion, text=tr('Move to saved pose'), command=self.move)
+        self.move_button.pack(side='left')
+        self.partial_move_button = ttk.Button(motion, text=tr('Move calibrated motors only'),
+                                              command=lambda: self.move(skip_unready=True))
+        self.partial_move_button.pack(side='left', padx=p(8))
+        ttk.Button(motion, text=tr('Stop / Release torque'), command=self.stop,
+                   style='Danger.TButton').pack(side='right')
         ttk.Label(dock, textvariable=display_var(self.status), wraplength=p(780)).pack(fill='x')
         table_frame = ttk.Frame(self)
         table_frame.pack(fill='both', expand=True)
@@ -207,7 +213,7 @@ class MotorPosesPage(ttk.Frame):
                 position = entry['position_counts']
                 self.position.set(str(position))
                 self.include.set(True)
-                self.draft[str(self.current_motor)] = entry
+                self._apply_editor()
                 self.dirty = True
                 row = list(self.table.item(str(self.current_motor), 'values'))
                 row[0], row[3] = 'Yes', position
@@ -303,7 +309,8 @@ class MotorPosesPage(ttk.Frame):
             return
         key = str(self.current_motor)
         if self.include.get():
-            self.draft[key] = dict(position_counts=int(self.position.get()), speed_counts_s=int(self.speed.get()))
+            self.draft[key] = dict(self.draft.get(key, {}), position_counts=int(self.position.get()),
+                                   speed_counts_s=int(self.speed.get()))
         else:
             self.draft.pop(key, None)
 
@@ -334,6 +341,8 @@ class MotorPosesPage(ttk.Frame):
             if limits.ready(mid):
                 start, span = limits.arc_for(mid, limits.directions)
                 detail = f'Safe target: {(start + 35) % 4096} to {(start + span - 35) % 4096} along marked travel'
+                if self.pose_id and str(mid) in self.draft and entry.get('calibration') != calibration_signature(hand, limits, mid):
+                    detail += ' / pose target needs confirmation'
             self.motor_label.set(f'{mid:02d} / {JOINT_LABELS.get(joint, joint)} / {detail}')
             record = next(row for row in motor_records(hand, self.settings_path) if row['motor'] == mid)
             self.minus.configure(text=tr('\u2190 ' + record['left']))
@@ -351,6 +360,7 @@ class MotorPosesPage(ttk.Frame):
             if self.include.get():
                 entry = self.normalize_motor(int(original), int(self.speed.get()))
                 self.position.set(str(entry['position_counts']))
+                self.draft[str(self.current_motor)] = entry
             self._apply_editor()
             self.dirty = True
             self.render()
@@ -408,12 +418,15 @@ class MotorPosesPage(ttk.Frame):
         except Exception as exc:
             self.status.set(str(exc))
 
-    def move(self):
+    def move(self, *, skip_unready=False):
         try:
             self.release_hand()
             if self.has_changes() or self.pose_id is None:
                 raise ValueError('Save your changes before moving to this pose')
-            self.controller.move_pose(self.pose_id)
+            if skip_unready:
+                self.controller.move_pose(self.pose_id, skip_unready=True)
+            else:
+                self.controller.move_pose(self.pose_id)
             self._moving = True
             self.status.set('Starting saved pose / Stop or Esc to cancel')
         except Exception as exc:
@@ -447,7 +460,7 @@ class MotorPosesPage(ttk.Frame):
         self.name_entry.configure(state='disabled' if busy else 'normal')
         self.delete_button.configure(state='normal' if self.pose_id is not None and not busy else 'disabled')
         self.pose_box.configure(state='disabled' if busy else 'readonly')
-        for button in (self.capture_button, self.move_button):
+        for button in (self.capture_button, self.move_button, self.partial_move_button):
             button.configure(state='normal' if state == 'connected' and not busy else 'disabled')
         if state in ('recovering', 'error'):
             self.status.set(message)
@@ -466,6 +479,15 @@ class MotorPosesPage(ttk.Frame):
                     adjusted = [f"{key}: {data[key]['position_counts']} -> {value['position_counts']}"
                                 for key, value in normalized.items()
                                 if data[key]['position_counts'] != value['position_counts']]
+                    if self.pose_id is not None:
+                        saved = read_poses(hand)['poses'][self.pose_id]['motors']
+                        for key, row in saved.items():
+                            if key not in normalized:
+                                normalized[key] = row
+                            elif 'calibration' in row:
+                                normalized[key]['calibration'] = row['calibration']
+                            else:
+                                normalized[key].pop('calibration', None)
                     self.draft, self.current_motor, self.dirty = normalized, None, True
                     self.render()
                     self.status.set('Positions captured. Save pose to keep them.'

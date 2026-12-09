@@ -5,16 +5,19 @@ import json
 import logging
 import os
 from pathlib import Path
+import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
+import webbrowser
 
 from .limit_debug import LimitDebugSession
 from .limit_debug_ui import LimitDebugWindow
 from .utils.tk_display import display_scale, enable_high_dpi
 from .utils.tk_theme import apply_theme, BG, INK, MUTED, ACCENT, FONT
 from .utils.record_labels import direction_label, joint_label
+from .utils.process_lifetime import RELOAD_GUI, run_gui
 from .rps_motion import GamePoseTasks
 
 
@@ -124,12 +127,12 @@ class ConnectionController(GamePoseTasks):
             return 'Positions read / Review and save the pose'
         self._begin_pose_task(read, 'Reading current positions...')
 
-    def move_pose(self, pose_id):
+    def move_pose(self, pose_id, *, skip_unready=False):
         from .connect_recovery import recover_on_connect
         self._begin_pose_task(lambda hand: recover_on_connect(
             hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
             ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
-            pose_id=pose_id), 'Starting selected pose...')
+            pose_id=pose_id, skip_unready=skip_unready), 'Starting selected pose...')
 
     def return_natural_open(self, vision_path):
         from .connect_recovery import recover_on_connect
@@ -215,7 +218,9 @@ class ConnectionController(GamePoseTasks):
             disconnect_thread = self._disconnect_thread
         try:
             if hand is not None:
-                hand.disconnect()
+                result = hand.disconnect()
+                if isinstance(result, tuple) and not result[0]:
+                    raise RuntimeError(result[1])
         finally:
             if recovering and self._connect_thread is not None:
                 self._connect_thread.join()
@@ -241,6 +246,10 @@ class LauncherWindow:
         self.controller = controller or ConnectionController(
             recovery_settings=self.settings_path.parent / 'vision_teleop.json', ui_timeout=.75)
         self.panel = None
+        self.live_view = None
+        self._live_browser_opened = False
+        self.joint_slider_view = None
+        self._joint_slider_opened = False
         self.vision_page = None
         self.game_page = None
         self._vision_tracker = None
@@ -250,6 +259,7 @@ class LauncherWindow:
         self.commissioning_page = None
         self.pose_page = None
         self._closed = False
+        self.reload_requested = False
         self._pending_connection = False
         self._after = None
         self.session = None
@@ -287,6 +297,9 @@ class LauncherWindow:
         self._nav(sidebar, 'game', '06   Rock Paper Scissors', self.show_game)
         sidebar_footer = tk.Frame(sidebar, bg='#122238')
         sidebar_footer.pack(side='bottom', fill='x', padx=p(18), pady=p(24))
+        self.reload_button = ttk.Button(sidebar_footer, text=tr('Reload version'),
+                                        style='Launch.TButton', command=self.reload_version)
+        self.reload_button.pack(fill='x', pady=(0, p(12)))
         self.sidebar_status_label = tk.Label(
             sidebar_footer, textvariable=display_var(self.debug_status), fg='#f1c86e', bg='#122238',
             width=1, wraplength=p(140), anchor='nw', justify='left', font=(FONT, 9))
@@ -356,8 +369,18 @@ class LauncherWindow:
         self.check_button.pack(side='left', padx=p(8))
         self.observation_button = ttk.Button(actions, text=tr('Limit observation'), style='Launch.TButton', command=self.open_observation)
         self.observation_button.pack(side='left')
+        self.live_view_button = ttk.Button(actions, text=tr('Open live 3D view'),
+                                           style='Launch.TButton', command=self.toggle_live_view)
+        self.live_view_button.pack(side='left', padx=p(8))
         self.disconnect_button = ttk.Button(actions, text=tr('Disconnect'), style='Launch.TButton', command=self.disconnect)
         self.disconnect_button.pack(side='right')
+        preview_actions = tk.Frame(content, bg='white')
+        preview_actions.pack(fill='x', pady=(p(8), 0))
+        self.joint_slider_button = ttk.Button(preview_actions, text=tr('Open joint sliders'),
+                                             style='Launch.TButton', command=self.toggle_joint_sliders)
+        self.joint_slider_button.pack(side='left')
+        self.joint_slider_link = ttk.Button(preview_actions, style='Launch.TButton',
+                                           command=self._open_joint_slider_browser)
         self.recovery_stop_button = ttk.Button(content, text=tr('Stop recovery / Release torque'),
                                                style='Danger.TButton', command=self.controller.stop_recovery)
         self._recovery_escape = root.bind('<Escape>', lambda event: self.controller.stop_recovery(), add='+')
@@ -652,8 +675,81 @@ class LauncherWindow:
                 child.destroy()
             self.status.set(f'Cannot open debug window: {exc}')
 
+    def toggle_live_view(self):
+        if self.live_view is not None:
+            self._close_live_view()
+            return
+        state, _, hand = self.controller.snapshot()
+        if state == 'connected':
+            from .live_view import LiveHandView
+            self.live_view = LiveHandView(hand, self.settings_path)
+            self.status.set('Loading live 3D view...')
+
+    def _close_live_view(self):
+        if self.live_view is not None:
+            self.live_view.close()
+            self.live_view = None
+            self._live_browser_opened = False
+
+    def _poll_live_view(self, state):
+        if state != 'connected':
+            self._close_live_view()
+        view = self.live_view
+        if view is not None and view.error is not None:
+            self._close_live_view()
+            self.status.set(view.error)
+        elif view is not None and view.url and not self._live_browser_opened:
+            try:
+                webbrowser.open(view.url)
+            except OSError:
+                pass
+            self.status.set(tr('Live 3D view') + '  ' + view.url)
+            self._live_browser_opened = True
+        label = 'Close live 3D view' if self.live_view is not None else 'Open live 3D view'
+        self.live_view_button.configure(text=tr(label), state='normal' if state == 'connected' else 'disabled')
+
+    def toggle_joint_sliders(self):
+        if self.joint_slider_view is not None:
+            self._close_joint_sliders()
+            return
+        from .live_view import JointSliderView
+        config_path = self.config_path.get().strip() or DEFAULT_HAND_CONFIG
+        self.joint_slider_view = JointSliderView(config_path, self.settings_path)
+        self.joint_slider_button.configure(text=tr('Close joint sliders'))
+        self.status.set('Loading joint sliders...')
+
+    def _open_joint_slider_browser(self):
+        if self.joint_slider_view is not None and self.joint_slider_view.url:
+            try:
+                webbrowser.open(self.joint_slider_view.url)
+            except OSError:
+                pass
+
+    def _close_joint_sliders(self):
+        if self.joint_slider_view is not None:
+            self.joint_slider_view.close()
+            self.joint_slider_view = None
+            self._joint_slider_opened = False
+            self.joint_slider_link.pack_forget()
+            self.joint_slider_button.configure(text=tr('Open joint sliders'))
+
+    def _poll_joint_sliders(self):
+        view = self.joint_slider_view
+        if view is None:
+            return
+        if view.error:
+            self._close_joint_sliders()
+            self.status.set(view.error)
+        elif view.url and not self._joint_slider_opened:
+            self._joint_slider_opened = True
+            self.joint_slider_link.configure(text=tr('Open in browser') + '  ' + view.url)
+            self.joint_slider_link.pack(side='left', padx=self.px(8))
+            self._open_joint_slider_browser()
+            self.status.set(tr('Joint sliders open in browser') + '  ' + view.url)
+
     def disconnect(self):
         self._cancel_auto_connect()
+        self._close_live_view()
         if self.game_page:
             try:
                 self.game_page.release_hand()
@@ -697,12 +793,15 @@ class LauncherWindow:
                  'disconnecting': 'Disconnecting...', 'error': 'Connection error', 'closed': 'Closed'}
         self.connection.set(names[state])
         busy = state in ('connecting', 'recovering', 'disconnecting')
+        self.reload_button.configure(state='disabled' if busy else 'normal')
         editable = state in ('disconnected', 'error')
         self.config_entry.configure(state='normal' if editable else 'disabled')
         self.browse_button.configure(state='normal' if editable else 'disabled')
         self.start_button.configure(state='disabled' if busy or state == 'connected' or self.session is None else 'normal')
         self.start_button.configure(text=tr('Retry connection' if state == 'error' else 'Connect device  \u2192'))
         self.observation_button.configure(state='normal' if state == 'connected' else 'disabled')
+        self._poll_live_view(state)
+        self._poll_joint_sliders()
         self.disconnect_button.configure(state='normal' if state in ('connected', 'recovering') else 'disabled')
         if state == 'recovering':
             self.recovery_stop_button.pack(anchor='e', pady=(self.px(12), 0))
@@ -821,7 +920,15 @@ class LauncherWindow:
         text.insert('1.0', tr(content))
         text.configure(state='disabled')
 
-    def close(self):
+    def reload_version(self):
+        if self._closed or self.controller.snapshot()[0] in ('connecting', 'recovering', 'disconnecting'):
+            return
+        if self.pose_page is not None and self.pose_page.has_changes():
+            messagebox.showinfo(tr('Reload version'), tr('Save the pose draft before reloading.'), parent=self.root)
+            return
+        self.reload_requested = self.close(reloading=True)
+
+    def close(self, *, reloading=False):
         if self._closed:
             return
         self._closed = True
@@ -830,27 +937,28 @@ class LauncherWindow:
             self.root.after_cancel(self._vision_preload_after)
         if self._after:
             self.root.after_cancel(self._after)
-        # One failed cleanup must not leave the other workers or the window alive.
+        cleanups = [self._close_live_view, self._close_joint_sliders]
+        cleanups.extend(component.close for component in
+                        (self.game_page, self.pose_page, self.commissioning_page, self.joint_page, self.vision_page)
+                        if component is not None)
+        if self._vision_tracker is not None:
+            cleanups.append(self._vision_tracker.stop)
+        cleanups.extend(component.close for component in (self.panel, self.controller) if component is not None)
+        errors = []
         try:
-            for component in (self.game_page, self.pose_page, self.commissioning_page, self.joint_page, self.vision_page):
-                if component is not None:
-                    try:
-                        component.close()
-                    except Exception:
-                        logging.getLogger(__name__).exception('Application cleanup failed')
-            if self._vision_tracker is not None:
+            for cleanup in cleanups:
                 try:
-                    self._vision_tracker.stop()
-                except Exception:
-                    logging.getLogger(__name__).exception('Vision preload cleanup failed')
-            for component in (self.panel, self.controller):
-                if component is not None:
-                    try:
-                        component.close()
-                    except Exception:
-                        logging.getLogger(__name__).exception('Application cleanup failed')
+                    cleanup()
+                except Exception as exc:
+                    errors.append(str(exc))
+                    logging.getLogger(__name__).exception('Application cleanup failed')
+            if reloading and errors:
+                messagebox.showerror(tr('Reload version'),
+                                     tr('Shutdown could not be confirmed. The control desk will close.') + '\n' + '\n'.join(errors),
+                                     parent=self.root)
         finally:
             self.root.destroy()
+        return not errors
 
 
 def main():
@@ -860,10 +968,14 @@ def main():
     os.environ.setdefault('ORCA_LANGUAGE', 'zh_CN')
     enable_high_dpi()
     root = tk.Tk()
-    window = LauncherWindow(root, args.debug_settings)
+    window = LauncherWindow(root, args.debug_settings, auto_connect=os.environ.get('ORCA_RELOADED') != '1')
     from .utils.tk_lifecycle import run_window
     run_window(root, window.close)
+    return RELOAD_GUI if window.reload_requested else 0
 
 
 if __name__ == '__main__':
-    main()
+    if os.environ.get('ORCA_GUI_PARENT_PIPE') == '1':
+        raise SystemExit(main())
+    raise SystemExit(run_gui([sys.executable, '-m', 'orca_core.launcher', *sys.argv[1:]],
+                             cwd=Path.cwd(), env=os.environ))
