@@ -97,8 +97,17 @@ def test_reference_pose_validation_blocks_before_motor_writes(hand, recorded_set
     assert serial.writes == []
 
 
-def test_bridge_uses_skeleton_not_upstream_angle_and_stops_on_pose_edit(hand, recorded_settings):
+@pytest.mark.parametrize('independent', [False, True])
+def test_bridge_uses_skeleton_and_checks_only_its_reference_file(hand, recorded_settings, independent):
     bridge, settings, serial, limits = install(hand, recorded_settings)
+    game_poses = pose_path(hand)
+    reference = game_poses
+    if independent:
+        poses = json.loads(game_poses.read_text(encoding='utf-8'))['poses']
+        ids = settings['finger_pose_follow']['pose_ids']
+        reference = game_poses.with_name('follow_reference_poses.json')
+        reference.write_text(json.dumps(dict(zip(('open', 'closed'), (poses[key] for key in ids)))), encoding='utf-8')
+        settings['finger_pose_follow'] = {'source': 'follow_reference'}
     points = articulated((0,))
     def current(sequence=1):
         return replace(frame(settings, dict.fromkeys(settings['joint_mapping'], 70), sequence),
@@ -121,8 +130,12 @@ def test_bridge_uses_skeleton_not_upstream_angle_and_stops_on_pose_edit(hand, re
         with pytest.raises(TrackingUnavailable):
             bridge.step(frame(settings, sequence=3))
         assert len(serial.writes) == writes
-        path = pose_path(hand)
-        path.write_text(path.read_text(encoding='utf-8') + ' ', encoding='utf-8')
+        if independent:
+            stamp = bridge._record_stamp()
+            game_poses.write_text('{}', encoding='utf-8')
+            assert bridge._record_stamp() == stamp
+            assert load_finger_path(hand, settings, limits).targets(finger_flexion(points)) == expected
+        reference.write_text(reference.read_text(encoding='utf-8') + ' ', encoding='utf-8')
         now = monotonic()
         bridge.last_time = now - .06
         with pytest.raises(ValueError, match='changed'):

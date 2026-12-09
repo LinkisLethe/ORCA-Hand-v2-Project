@@ -426,9 +426,17 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
     assert page._mapping_ready
     assert page._mapping_rows['index_pip'] == '2 / Ready'
     assert 'direction_at_max' in page._mapping_rows['index_abd']
+    with monkeypatch.context() as broken:
+        broken.setattr(ui, 'build_mappings', Mock(side_effect=ValueError('Missing reference')))
+        page._mapping_next_refresh = 0
+        page.refresh()
+        assert page.mapping_status.get() == 'Missing reference'
+        assert page.table.item('index_pip', 'values')[-1] in ('Mapping unavailable', '映射未就绪')
+    page._mapping_next_refresh = 0
+    page.refresh_mappings()
+    assert not hasattr(page, 'confirm_button')
     factory = Mock()
     monkeypatch.setattr(ui, 'LegacyFollowWorker', factory)
-    page.confirmed.set(True)
     page.arm()
     page._start_follow()  # The UI normally starts after fresh-frame readiness.
     factory.assert_called_once_with(page.tracker, page.tracker.settings, page.settings_path, ui_timeout_s=.35)

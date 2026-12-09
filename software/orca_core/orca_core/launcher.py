@@ -3,6 +3,7 @@ from .utils.ui_language import tr, display_var
 import argparse
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import sys
@@ -14,6 +15,7 @@ import webbrowser
 
 from .limit_debug import LimitDebugSession
 from .limit_debug_ui import LimitDebugWindow
+from .motor_poses import PoseValidationError
 from .utils.tk_display import display_scale, enable_high_dpi
 from .utils.tk_theme import apply_theme, BG, INK, MUTED, ACCENT, FONT
 from .utils.record_labels import direction_label, joint_label
@@ -82,9 +84,12 @@ class ConnectionController(GamePoseTasks):
                         return
                     self.state, self.message = 'recovering', 'Checking positions before enabling controls...'
                 from .connect_recovery import recover_on_connect
-                recovery_message = recover_on_connect(hand, self.recovery_settings, self._recovery_cancel,
-                    self._report_recovery, ui_alive=lambda: self._ui_timeout is None or
-                    time.monotonic() - self._heartbeat <= self._ui_timeout)
+                try:
+                    recovery_message = recover_on_connect(hand, self.recovery_settings, self._recovery_cancel,
+                        self._report_recovery, ui_alive=lambda: self._ui_timeout is None or
+                        time.monotonic() - self._heartbeat <= self._ui_timeout)
+                except PoseValidationError as exc:
+                    recovery_message = str(exc)
             with self._lock:
                 if self.state != 'closed' and not self._disconnect_requested:
                     self.hand = hand
@@ -117,10 +122,13 @@ class ConnectionController(GamePoseTasks):
             result, self._captured_pose = self._captured_pose, None
             return result
 
-    def read_pose(self):
+    def read_pose(self, motor_ids=None):
         from .motor_poses import capture_positions
         def read(hand):
-            data = capture_positions(hand, self.recovery_settings)
+            try:
+                data = capture_positions(hand, self.recovery_settings, motor_ids)
+            except ValueError as exc:
+                raise PoseValidationError(str(exc)) from exc
             with self._lock:
                 if not self._recovery_cancel.is_set():
                     self._captured_pose = data
@@ -134,13 +142,63 @@ class ConnectionController(GamePoseTasks):
             ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
             pose_id=pose_id, skip_unready=skip_unready), 'Starting selected pose...')
 
+    def move_pose_sequence(self, names, cycles, hold_s):
+        from .connect_recovery import PoseTargetNotReached, recover_on_connect
+        from .legacy_control import LegacyLimits
+        from .motor_poses import read_poses, validate_motors
+
+        names = tuple(names)
+        if not names or type(cycles) is not int or cycles < 1 or not math.isfinite(hold_s) or hold_s < 0:
+            raise ValueError('请填写姿态顺序、正整数循环次数和非负停留时间')
+
+        def ui_alive():
+            return self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout
+
+        def run(hand):
+            try:
+                poses = tuple(read_poses(hand)['poses'].values())
+                limits = LegacyLimits(hand, self.recovery_settings)
+                plan = []
+                for name in names:
+                    matches = [pose for pose in poses if pose['name'].casefold() == name.casefold()]
+                    if not matches:
+                        raise ValueError(f'请先保存姿态「{name}」')
+                    if len(matches) != 1:
+                        raise ValueError(f'姿态「{name}」有重名，请保留唯一名称')
+                    pose = matches[0]
+                    plan.append((pose['name'], validate_motors(hand, limits, pose['motors'], check_signature=True)))
+            except ValueError as exc:
+                raise PoseValidationError(str(exc)) from exc
+
+            for cycle in range(1, cycles + 1):
+                for index, pose in enumerate(plan, 1):
+                    if self._recovery_cancel.is_set() or not ui_alive():
+                        return '动作序列已停止，扭矩已释放'
+                    progress = f'第 {cycle}/{cycles} 轮 · 第 {index}/{len(plan)} 步 · {pose[0]}'
+                    self._report_recovery(progress)
+                    try:
+                        result = recover_on_connect(
+                            hand, self.recovery_settings, self._recovery_cancel,
+                            lambda message: self._report_recovery(f'{progress} / {message}'),
+                            ui_alive=ui_alive, require_all=True, target_pose=pose, hold_s=hold_s)
+                    except PoseTargetNotReached as exc:
+                        return f'{progress}未完成。{exc}'
+                    if not result.success:
+                        return '动作序列已停止，扭矩已释放'
+            return f'动作序列已完成，共 {cycles} 轮，扭矩已释放'
+
+        self._begin_pose_task(run, '正在检查动作序列…')
+
     def return_natural_open(self, vision_path):
         from .connect_recovery import recover_on_connect
         from .vision.recovery import natural_open_target
         from .vision.tracking import load_settings
         from .vision.demonstration import store_path
         def move(hand):
-            target = natural_open_target(hand, load_settings(vision_path), vision_path)
+            try:
+                target = natural_open_target(hand, load_settings(vision_path), vision_path)
+            except ValueError as exc:
+                raise PoseValidationError(str(exc)) from exc
             result = recover_on_connect(hand, self.recovery_settings, self._recovery_cancel,
                 self._report_recovery, ui_alive=lambda: self._ui_timeout is None or
                 time.monotonic() - self._heartbeat <= self._ui_timeout,
@@ -162,7 +220,10 @@ class ConnectionController(GamePoseTasks):
 
     def _run_pose_task(self, hand, task):
         try:
-            message = task(hand)
+            try:
+                message = task(hand)
+            except PoseValidationError as exc:
+                message = str(exc)
             with self._lock:
                 if self.state != 'closed' and not self._disconnect_requested:
                     self.hand, hand = hand, None
@@ -341,8 +402,6 @@ class LauncherWindow:
         self._label(heading, 'Device connection', size=14, bold=True, bg='white').pack(side='left')
         self.advanced_button = ttk.Button(heading, text=tr('Advanced settings'), command=self._toggle_advanced)
         self.advanced_button.pack(side='right')
-        ttk.Button(heading, text=tr('Default & special poses'), command=self.show_poses,
-                   style='Launch.TButton').pack(side='right', padx=p(8))
         self.config_summary = tk.StringVar(root, 'Configuration: STS3215 right hand / Automatic port')
         self.config_path.trace_add('write', self._update_config_summary)
         tk.Label(content, textvariable=display_var(self.config_summary), bg='white', fg=self.MUTED,

@@ -11,8 +11,15 @@ from .legacy_control import LegacyLimits, LegacyJogWorker
 from .manual_control import motor_records
 from .utils.tk_display import focus_in_window
 from .utils.tk_theme import show_pressed_arrow
-from .motor_poses import (calibration_signature, delete_pose, midpoint_motors, pose_path,
-                          read_poses, save_pose, set_startup_pose, validate_motors)
+from .motor_poses import (calibration_signature, delete_pose, midpoint_motors, pose_calibration_issue,
+                          pose_path, read_poses, save_pose, set_startup_pose, validate_motors)
+
+SEQUENCES = {
+    'open_close': ('paper', 'rock', 'paper'),
+    'pinch_cycle': ('paper', 'pinch', 'paper'),
+    'main': ('paper', 'power_grasp', 'pinch'),
+    'abduction': ('fan_out', 'fan_in', 'spread_grasp'),
+}
 
 
 class MotorPosesPage(ttk.Frame):
@@ -45,8 +52,6 @@ class MotorPosesPage(ttk.Frame):
         self.pose_box.bind('<<ComboboxSelected>>', self.load_selected)
         self.new_button = ttk.Button(row, text=tr('New pose'), command=self.new_pose)
         self.new_button.pack(side='left', padx=p(6))
-        self.capture_button = ttk.Button(row, text=tr('Read current positions'), command=self.capture)
-        self.capture_button.pack(side='left')
         ttk.Label(self, textvariable=display_var(self.startup), style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
         name_row = ttk.Frame(self)
         name_row.pack(fill='x', pady=(0, p(8)))
@@ -54,7 +59,7 @@ class MotorPosesPage(ttk.Frame):
         self.name_entry = ttk.Entry(name_row, textvariable=self.name)
         self.name_entry.pack(fill='x', expand=True)
         self.name_entry.bind('<KeyRelease>', lambda event: self.mark_dirty())
-        self.name_entry.bind('<Return>', lambda event: self.save())
+        self.name_entry.bind('<Return>', lambda event: self.capture())
 
         # Keep editing and stop controls visible while the table scrolls.
         dock = ttk.Frame(self, padding=p(8))
@@ -76,14 +81,10 @@ class MotorPosesPage(ttk.Frame):
         editor.pack(fill='x')
         ttk.Checkbutton(editor, text=tr('Include motor'), variable=self.include, command=self.mark_dirty).pack(side='left')
         ttk.Label(editor, text=tr('Target (counts)')).pack(side='left', padx=(p(12), p(6)))
-        entry = ttk.Entry(editor, textvariable=self.position, width=8)
-        entry.pack(side='left')
-        entry.bind('<KeyRelease>', lambda event: self.mark_dirty())
-        entry.bind('<Return>', lambda event: self.apply_motor())
-        ttk.Button(editor, text=tr('Apply motor'), command=self.apply_motor).pack(side='left', padx=p(8))
+        ttk.Label(editor, textvariable=self.position, width=8).pack(side='left')
         actions = ttk.Frame(dock)
         actions.pack(fill='x', pady=p(10))
-        self.save_button = ttk.Button(actions, text=tr('Save pose'), command=self.save, style='Primary.TButton')
+        self.save_button = ttk.Button(actions, text=tr('Save pose'), command=self.capture, style='Primary.TButton')
         self.save_button.pack(side='left')
         self.default_button = ttk.Button(actions, text=tr('Use on connection'), command=self.make_default)
         self.default_button.pack(side='left', padx=p(8))
@@ -99,6 +100,27 @@ class MotorPosesPage(ttk.Frame):
         self.partial_move_button.pack(side='left', padx=p(8))
         ttk.Button(motion, text=tr('Stop / Release torque'), command=self.stop,
                    style='Danger.TButton').pack(side='right')
+        sequence = ttk.LabelFrame(dock, text=tr('Pose sequences'), padding=p(6))
+        sequence.pack(fill='x', pady=(0, p(6)))
+        self.sequence_preset = ttk.Combobox(sequence, values=tuple(SEQUENCES), state='readonly', width=14)
+        self.sequence_preset.set('open_close')
+        self.sequence_preset.grid(row=0, column=0, sticky='w')
+        self.sequence_preset.bind('<<ComboboxSelected>>', self.load_sequence_preset)
+        self.sequence_order = tk.StringVar(self)
+        self.sequence_entry = ttk.Entry(sequence, textvariable=self.sequence_order)
+        self.sequence_entry.grid(row=0, column=1, columnspan=4, sticky='ew', padx=p(6))
+        ttk.Label(sequence, text=tr('Cycles')).grid(row=1, column=0, sticky='w', pady=(p(5), 0))
+        self.sequence_cycles = ttk.Spinbox(sequence, from_=1, to=100, width=5)
+        self.sequence_cycles.set('1')
+        self.sequence_cycles.grid(row=1, column=1, sticky='w', pady=(p(5), 0))
+        ttk.Label(sequence, text=tr('Hold seconds')).grid(row=1, column=2, sticky='e', pady=(p(5), 0))
+        self.sequence_hold = ttk.Spinbox(sequence, from_=0, to=60, increment=.5, width=6)
+        self.sequence_hold.set('0.5')
+        self.sequence_hold.grid(row=1, column=3, sticky='w', padx=p(6), pady=(p(5), 0))
+        self.sequence_button = ttk.Button(sequence, text=tr('Play sequence'), command=self.play_sequence)
+        self.sequence_button.grid(row=1, column=4, sticky='e', pady=(p(5), 0))
+        sequence.columnconfigure(1, weight=1)
+        self.load_sequence_preset()
         ttk.Label(dock, textvariable=display_var(self.status), wraplength=p(780)).pack(fill='x')
         table_frame = ttk.Frame(self)
         table_frame.pack(fill='both', expand=True)
@@ -190,8 +212,18 @@ class MotorPosesPage(ttk.Frame):
             return 'break'
 
     def stop(self):
+        recovering = self.controller.snapshot()[0] == 'recovering'
+        jogging = self.worker is not None
         self.controller.stop_recovery()
-        self.release_hand()
+        try:
+            self.release_hand()
+        except RuntimeError as exc:
+            self.status.set(str(exc))
+        else:
+            if recovering:
+                self.status.set('Stopping the current action...')
+            elif jogging:
+                self.status.set('Stopped / Selected joint torque released')
 
     def release_hand(self):
         self.release_arrow()
@@ -277,7 +309,7 @@ class MotorPosesPage(ttk.Frame):
         self.render()
         if event is not None:
             self.table.focus_set()
-        self.status.set('Edit a motor, then Save pose. Use on connection sets the default; saving alone does not move motors.')
+        self.status.set('Save pose reads the current motor positions. Use on connection selects a saved pose.')
 
     def new_pose(self):
         self.release_hand()
@@ -288,7 +320,7 @@ class MotorPosesPage(ttk.Frame):
         self.current_motor, self.dirty = None, True
         self._saved_values = self._draft_values()
         self.render()
-        self.status.set('Edit targets or read current positions, then save.')
+        self.status.set('Position the hand, then click Save pose.')
 
     def render(self):
         self.table.delete(*self.table.get_children())
@@ -309,8 +341,9 @@ class MotorPosesPage(ttk.Frame):
             return
         key = str(self.current_motor)
         if self.include.get():
-            self.draft[key] = dict(self.draft.get(key, {}), position_counts=int(self.position.get()),
-                                   speed_counts_s=int(self.speed.get()))
+            previous = self.draft.get(key, {})
+            position, speed = int(self.position.get()), int(self.speed.get())
+            self.draft[key] = dict(previous, position_counts=position, speed_counts_s=speed)
         else:
             self.draft.pop(key, None)
 
@@ -354,32 +387,22 @@ class MotorPosesPage(ttk.Frame):
         except Exception as exc:
             self.status.set(str(exc))
 
-    def apply_motor(self):
-        try:
-            original = self.position.get()
-            if self.include.get():
-                entry = self.normalize_motor(int(original), int(self.speed.get()))
-                self.position.set(str(entry['position_counts']))
-                self.draft[str(self.current_motor)] = entry
-            self._apply_editor()
-            self.dirty = True
-            self.render()
-            self.table.focus_set()
-            self.status.set((f'Target {original} limited to saved boundary {self.position.get()}. '
-                             if original != self.position.get() else '')
-                            + 'Motor updated in this draft. Save pose to keep the changes.')
-        except Exception as exc:
-            self.status.set(str(exc))
-
     def save(self):
         try:
             self.release_hand()
             if self.controller.snapshot()[0] in ('connecting', 'recovering', 'disconnecting'):
                 raise ValueError('Wait for movement to stop before saving')
             self._apply_editor()
-            key = save_pose(self.hand(), self.settings_path, self.pose_id, self.name.get(), self.draft)
+            hand = self.hand()
+            key = save_pose(hand, self.settings_path, self.pose_id, self.name.get(), self.draft)
             self.reload(key)
-            self.status.set('Pose saved / No movement sent')
+            limits = LegacyLimits(hand, self.settings_path)
+            pending = [mid for mid, row in self.draft.items()
+                       if pose_calibration_issue(hand, limits, int(mid), row)]
+            status = 'Pose saved / No movement sent'
+            if pending:
+                status += ' / Pose targets still pending: ' + ', '.join(pending)
+            self.status.set(status)
             return True
         except Exception as exc:
             self.status.set(str(exc))
@@ -401,8 +424,8 @@ class MotorPosesPage(ttk.Frame):
             self.release_hand()
             if self.controller.snapshot()[0] in ('connecting', 'recovering', 'disconnecting'):
                 raise ValueError('Wait for movement to stop before changing the default')
-            if (self.has_changes() or self.pose_id is None) and not self.save():
-                return
+            if self.has_changes() or self.pose_id is None:
+                raise ValueError('Save the pose before using it on connection')
             set_startup_pose(self.hand(), self.settings_path, self.pose_id)
             self.reload(self.pose_id)
             self.status.set('Default saved. It will be used on the next connection; no movement sent now.')
@@ -411,8 +434,13 @@ class MotorPosesPage(ttk.Frame):
 
     def capture(self):
         try:
+            if self._capturing:
+                return
             self.release_hand()
-            self.controller.read_pose()
+            self._apply_editor()
+            if not self.draft:
+                raise ValueError('Include at least one motor')
+            self.controller.read_pose(tuple(map(int, self.draft)))
             self._capturing = True
             self.status.set('Reading positions / No movement')
         except Exception as exc:
@@ -429,6 +457,20 @@ class MotorPosesPage(ttk.Frame):
                 self.controller.move_pose(self.pose_id)
             self._moving = True
             self.status.set('Starting saved pose / Stop or Esc to cancel')
+        except Exception as exc:
+            self.status.set(str(exc))
+
+    def load_sequence_preset(self, event=None):
+        self.sequence_order.set(', '.join(SEQUENCES[self.sequence_preset.get()]))
+
+    def play_sequence(self):
+        try:
+            self.release_hand()
+            names = [name.strip() for name in self.sequence_order.get().replace('，', ',').split(',') if name.strip()]
+            cycles, hold = int(self.sequence_cycles.get()), float(self.sequence_hold.get())
+            self.controller.move_pose_sequence(names, cycles, hold)
+            self._moving = True
+            self.status.set('正在检查动作序列…')
         except Exception as exc:
             self.status.set(str(exc))
 
@@ -455,13 +497,16 @@ class MotorPosesPage(ttk.Frame):
         for button in (self.minus, self.plus):
             button.configure(state='normal' if state == 'connected' else 'disabled')
         show_pressed_arrow(self.minus, self.plus, self._held[0] if self._held else None)
-        for button in (self.save_button, self.default_button, self.new_button):
+        for button in (self.default_button, self.new_button):
             button.configure(state='disabled' if busy else 'normal')
         self.name_entry.configure(state='disabled' if busy else 'normal')
         self.delete_button.configure(state='normal' if self.pose_id is not None and not busy else 'disabled')
         self.pose_box.configure(state='disabled' if busy else 'readonly')
-        for button in (self.capture_button, self.move_button, self.partial_move_button):
+        for button in (self.save_button, self.move_button, self.partial_move_button, self.sequence_button):
             button.configure(state='normal' if state == 'connected' and not busy else 'disabled')
+        self.sequence_preset.configure(state='disabled' if busy else 'readonly')
+        for field in (self.sequence_entry, self.sequence_cycles, self.sequence_hold):
+            field.configure(state='disabled' if busy else 'normal')
         if state in ('recovering', 'error'):
             self.status.set(message)
         if self._moving and not busy:
@@ -471,29 +516,37 @@ class MotorPosesPage(ttk.Frame):
             self._capturing = False
             data = self.controller.take_captured_pose()
             if data is not None:
-                for key, entry in data.items():
-                    entry['speed_counts_s'] = self.draft.get(key, entry)['speed_counts_s']
                 try:
                     hand = self.hand()
-                    normalized = validate_motors(hand, LegacyLimits(hand, self.settings_path), data)
-                    adjusted = [f"{key}: {data[key]['position_counts']} -> {value['position_counts']}"
-                                for key, value in normalized.items()
-                                if data[key]['position_counts'] != value['position_counts']]
-                    if self.pose_id is not None:
-                        saved = read_poses(hand)['poses'][self.pose_id]['motors']
-                        for key, row in saved.items():
-                            if key not in normalized:
-                                normalized[key] = row
-                            elif 'calibration' in row:
-                                normalized[key]['calibration'] = row['calibration']
-                            else:
-                                normalized[key].pop('calibration', None)
-                    self.draft, self.current_motor, self.dirty = normalized, None, True
-                    self.render()
-                    self.status.set('Positions captured. Save pose to keep them.'
-                                    + (' Limited to saved boundaries / ' + '; '.join(adjusted) if adjusted else ''))
+                    limits = LegacyLimits(hand, self.settings_path)
+                    captured, skipped = {}, []
+                    for key, previous in self.draft.items():
+                        if key not in data:
+                            skipped.append(f'{key}: limits/direction unconfirmed')
+                            continue
+                        position = data[key]['position_counts']
+                        row = dict(position_counts=position, speed_counts_s=previous['speed_counts_s'])
+                        target = validate_motors(hand, limits, {key: row})[key]
+                        if target['position_counts'] != position:
+                            skipped.append(f'{key}: {position} / Target outside the calibrated range')
+                            continue
+                        captured[key] = target
+                    if captured:
+                        if self.pose_id is None:
+                            self.draft = captured
+                        else:
+                            saved = read_poses(hand)['poses'][self.pose_id]['motors']
+                            self.draft = {key: saved[key] for key in self.draft if key in saved}
+                            self.draft.update(captured)
+                        self.current_motor, self.dirty = None, True
+                        if self.save() and skipped:
+                            self.status.set(self.status.get() + ' / Skipped motors: ' + '; '.join(skipped))
+                    else:
+                        self.status.set('No measured targets were saved / ' + '; '.join(skipped))
                 except ValueError as exc:
                     self.status.set(f'Capture not applied / {exc}')
+            else:
+                self.status.set(message)
         self._after = self.after(100, self.refresh)
 
     def close(self):

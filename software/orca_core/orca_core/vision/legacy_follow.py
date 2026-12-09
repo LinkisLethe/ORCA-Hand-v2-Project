@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..commissioning import limit_store_path, write_json_atomic
 from ..legacy_control import LegacyLimits, bus_for
-from ..legacy_motion import StepController, TORQUE
+from ..legacy_motion import StepController
 from ..manual_limits import direction_path
 from ..utils.timing import monotonic
 from .follow import FollowBridge, FollowWorker, TrackingUnavailable
@@ -17,7 +17,7 @@ from .demonstration import load_store, store_path as demonstration_path, build_d
 from .thumb_root import load_root_path, ROOT_JOINTS
 from .reversal import ReversalGate
 from .finger_pose import load_finger_path, finger_flexion
-from ..motor_poses import pose_path
+from .pose_references import reference_path
 
 
 @dataclass(frozen=True)
@@ -174,9 +174,10 @@ class LegacyFollowBridge(FollowBridge):
                  self.settings_path.with_name('servo_limits.json'), self.settings_path,
                  mapping_path(self.settings_path), collision_config_path(self.settings_path),
                  demonstration_path(self.settings_path))
-        if self.settings.get('thumb_root_hold') is not None or self.settings.get('finger_pose_follow') is not None:
-            paths += (pose_path(self.hand),)
-        return tuple(path.read_bytes() if path.exists() else None for path in paths)
+        refs = (self.settings[key] for key in ('thumb_root_hold', 'finger_pose_follow')
+                if self.settings.get(key) is not None)
+        paths += tuple(reference_path(self.hand, choice) for choice in refs)
+        return tuple(path.read_bytes() if path.exists() else None for path in dict.fromkeys(paths))
 
     def arm(self, hand, frame, cancelled=lambda: False):
         if self.hand is not None:
@@ -401,7 +402,7 @@ class LegacyFollowBridge(FollowBridge):
         reversing = [str(self.mappings[j].motor) for j, sample in self.feedback.items() if sample.get('reversal_wait')]
         return ('Following / Legacy controller / Motors ' + motors
                 + (' / 示范标定映射' if self.demonstration_enabled else '')
-                + (' / 四指独立骨架跟随：paper↔rock' if self.finger_path is not None else '')
+                + (' / 四指独立骨架跟随' if self.finger_path is not None else '')
                 + f' / 四指速度上限 {self.motor_speed}，拇指 {self.thumb_motor_speed} counts/s'
                 + ((' / 拇指根部路径约束：' if self.roots_ready else ' / 等待拇指根部到位：') +
                    ', '.join(f'{self.mappings[j].motor}={v}' for j, v in self.fixed_roots.items())
@@ -420,8 +421,6 @@ class LegacyFollowBridge(FollowBridge):
             for controller in self.controllers.values():
                 try:
                     controller.stop()
-                    for mid in controller.modified:
-                        self.bus.verify_byte(mid, TORQUE, 0)
                 except Exception as exc:
                     errors.append(str(exc))
             if not errors:

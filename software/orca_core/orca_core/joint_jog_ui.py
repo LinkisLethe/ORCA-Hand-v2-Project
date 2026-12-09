@@ -397,14 +397,17 @@ class JointJogPage(ttk.Frame):
     def stop(self):
         self.release()
         if self.worker:
-            self.worker.stop()
+            try:
+                self.worker.stop()
+            except RuntimeError as exc:
+                self.remember_failure(exc)
 
     def release_hand(self):
         self.stop()
         if self.worker:
             self.worker.close()
             self.worker = None
-        self.status.set('Stopped / Selected joint torque released')
+            self.status.set('Stopped / Selected joint torque released')
 
     def refresh(self):
         if self._closed:

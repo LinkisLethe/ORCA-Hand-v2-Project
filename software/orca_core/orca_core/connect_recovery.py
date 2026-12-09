@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from .commissioning import limit_store_path
 from .manual_limits import direction_path
 from .legacy_control import LegacyLimits, bus_for
-from .legacy_motion import StepController, TORQUE
-from .motor_poses import pose_path, resolve_calibrated_pose, resolve_pose
+from .legacy_motion import StepController
+from .motor_poses import PoseValidationError, pose_path, resolve_calibrated_pose, resolve_pose, validate_motors
 
 RECOVERY_SPEED = 180
 
@@ -36,30 +36,35 @@ class PoseMotionResult:
 
 
 def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None,
-                       *, require_all=False, target_pose=None, source_paths=(), skip_unready=False):
+                       *, require_all=False, target_pose=None, source_paths=(), skip_unready=False, hold_s=0.0):
     """Execute a bounded pose; strict callers receive a structured outcome.
 
     ``require_all`` is for game rounds: skipped motors fail preflight, and a
     cancelled or incompletely reached pose never counts as a successful throw.
     Existing connection/manual callers retain their string result behavior.
     """
-    limits = LegacyLimits(hand, settings_path)
+    try:
+        limits = LegacyLimits(hand, settings_path)
+    except ValueError as exc:
+        raise PoseValidationError(str(exc)) from exc
     if skip_unready and (require_all or target_pose is not None):
-        raise ValueError('Partial execution requires a manually selected saved pose')
+        raise PoseValidationError('Partial execution requires a manually selected saved pose')
 
     def resolve():
-        if skip_unready:
-            return resolve_calibrated_pose(hand, limits, pose_id)
-        if target_pose is None:
-            name, motors = resolve_pose(hand, limits, pose_id)
-            return name, motors, []
-        from .motor_poses import validate_motors
-        name, motors = target_pose
-        return name, validate_motors(hand, limits, motors, check_signature=True), []
+        try:
+            if skip_unready:
+                return resolve_calibrated_pose(hand, limits, pose_id)
+            if target_pose is None:
+                name, motors = resolve_pose(hand, limits, pose_id)
+                return name, motors, []
+            name, motors = target_pose
+            return name, validate_motors(hand, limits, motors, check_signature=True), []
+        except ValueError as exc:
+            raise PoseValidationError(str(exc)) from exc
 
     pose_name, custom, blocked = resolve()
     if require_all and (not (pose_id or target_pose) or not custom):
-        raise ValueError('Game movement requires a complete saved pose')
+        raise PoseValidationError('Game movement requires a complete saved pose')
     if custom == {}:
         if blocked:
             return f'{pose_name}: No motors moved / Skipped motors: ' + '; '.join(blocked)
@@ -131,7 +136,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                         speed = custom[str(mid)]['speed_counts_s']
                     plans.append((mid, (start, span, offset), speed))
         if require_all and (blocked or len(plans) != len(custom)):
-            raise ValueError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
+            raise PoseValidationError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
         if plans:
             hand.motor_client._stop_load_protection()
             message = f'Moving to {pose_name} / Motors move together / Esc to stop'
@@ -173,7 +178,6 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                             controller.halt()  # Hold torque while other fingers finish.
                         else:
                             controller.stop()
-                            bus.verify_byte(mid, TORQUE, 0)
                         completed.append(mid)
                         del active[mid]
                         continue
@@ -190,7 +194,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
             cancelled.wait(.005)
         if require_all:
             report(f'{pose_name}：等待整手稳定，必要时低速修正…')
-            settle_deadline = time.monotonic() + 5
+            settle_deadline = time.monotonic() + 5 + hold_s
             stable_since = None
             while True:
                 check()
@@ -222,7 +226,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     stable_since = None
                 elif stable_since is None:
                     stable_since = now
-                elif now - stable_since >= .2:
+                elif now - stable_since >= .2 + hold_s:
                     break
                 if now >= settle_deadline:
                     detail = '；'.join(errors) or '位置已到达，但尚未连续稳定0.2秒'
@@ -242,12 +246,6 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                         controller.stop()
                     except Exception as exc:
                         errors.append(f'{mid}: {exc}')
-                for mid, controller in controllers.items():
-                    if mid in controller.modified:
-                        try:
-                            bus.verify_byte(mid, TORQUE, 0)
-                        except Exception as exc:
-                            errors.append(f'{mid}: {exc}')
                 if errors:
                     raise RuntimeError('Pose stop unconfirmed: ' + '; '.join(errors))
             finally:

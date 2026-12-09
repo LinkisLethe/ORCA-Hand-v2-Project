@@ -1,5 +1,6 @@
 """Coupled thumb-root path between two operator-selected saved motor poses."""
-from ..motor_poses import pose_calibration_issue, read_poses, validate_motors
+from ..motor_poses import pose_calibration_issue, validate_motors
+from .pose_references import reference_pair
 from ..legacy_control import LegacyLimits
 import statistics
 
@@ -10,14 +11,7 @@ def load_root_path(hand, settings, limits):
     choice = settings.get('thumb_root_hold')
     if choice is None:
         return None
-    if (not isinstance(choice, dict) or set(choice) != {'pose_ids'} or
-            not isinstance(choice['pose_ids'], list) or len(choice['pose_ids']) != 2 or
-            any(not isinstance(p, str) for p in choice['pose_ids']) or len(set(choice['pose_ids'])) != 2):
-        raise ValueError('thumb_root_hold requires two distinct saved pose_ids: open, closed')
-    data = read_poses(hand)['poses']
-    poses = [data.get(key) for key in choice['pose_ids']]
-    if any(p is None for p in poses):
-        raise ValueError('拇指根部约束姿态已删除，请重新选择')
+    poses = reference_pair(hand, choice)
     joints = list(ROOT_JOINTS) + [j for j in hand.config.joint_to_motor_map
                                  if not j.startswith('thumb_') and j.endswith(('_mcp', '_pip'))]
     paired = []

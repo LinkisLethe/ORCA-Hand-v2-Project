@@ -44,8 +44,6 @@ class VisionPage(ttk.Frame):
         self._follow_fault = None
         self.camera_index = tk.StringVar(self, '0')
         self.side = tk.StringVar(self, 'Right hand')
-        self.confirmed = tk.BooleanVar(self, False)
-        self.confirmation_text = tk.StringVar(self, '① 确认跟随设置')
         self.arming_status = tk.StringVar(self, '')
         self.camera_status = tk.StringVar(self, 'Opening camera...')
         self.gesture_status = tk.StringVar(self, '手势（预训练模型）：等待右手')
@@ -103,13 +101,6 @@ class VisionPage(ttk.Frame):
         ttk.Label(self.follow_tab, textvariable=display_var(self.backend_status), wraplength=p(760)).pack(anchor='w')
         self.mapping_status = tk.StringVar(self, 'Connect the hand to load marked endpoints.')
         ttk.Label(self.follow_tab, textvariable=display_var(self.mapping_status), wraplength=p(760)).pack(anchor='w')
-        confirmation = ttk.Frame(self.follow_tab)
-        confirmation.pack(fill='x', pady=(p(12), p(8)))
-        self.confirm_button = ttk.Button(confirmation, textvariable=self.confirmation_text,
-                                        command=self._toggle_confirmation, style='Primary.TButton')
-        self.confirm_button.pack(side='left')
-        ttk.Label(confirmation, text='仅控制已就绪关节，沿用已标记方向和限位。',
-                  wraplength=p(460)).pack(side='left', padx=p(12))
         actions = ttk.Frame(self.follow_tab)
         actions.pack(fill='x', before=media)
         ttk.Label(self.follow_tab, textvariable=self.fault_status, foreground='#b42318',
@@ -202,7 +193,6 @@ class VisionPage(ttk.Frame):
         # subsequent manual stop when returning from another tab/page.
         if not self._shown_once and self.tracker.settings.get('auto_follow', False):
             self._auto_requested = True
-            self.confirmed.set(True)
         self._shown_once = True
 
     def arm(self):
@@ -211,7 +201,6 @@ class VisionPage(ttk.Frame):
         self._page_enabled = True
         self._follow_fault = None
         self._auto_requested = True
-        self.confirmed.set(True)
         self._auto_ready_since = None
         self._action_error = None
         if self.follower is not None:
@@ -223,8 +212,6 @@ class VisionPage(ttk.Frame):
         try:
             if self.notebook.select() != str(self.follow_tab) or self.demonstration_page.reading:
                 raise ValueError('请先结束示范采集并返回跟随页')
-            if not self.confirmed.get():
-                raise ValueError('请先点击上方「① 确认跟随设置」按钮')
             state, _, hand = self.hand_provider()
             if state != 'connected' or hand is None:
                 raise ValueError('Connect the hand on the Connection page first')
@@ -246,7 +233,6 @@ class VisionPage(ttk.Frame):
         self._action_error = None
         if self.follower:
             self.follower.stop()
-        self.confirmed.set(False)
 
     def return_natural_open(self):
         if self._return_pending or self._return_active:
@@ -302,18 +288,6 @@ class VisionPage(ttk.Frame):
             self._start_follow()
             self._auto_ready_since = None
 
-    def _confirmation_changed(self):
-        self._action_error = None
-        if not self.confirmed.get():
-            self.stop_follow()
-        else:
-            self.follow_status.set('跟随设置已确认；点击「开启跟随」后才会运动。')
-
-    def _toggle_confirmation(self):
-        self.confirmed.set(not self.confirmed.get())
-        self._confirmation_changed()
-        self.confirmation_text.set('✓ 已确认（点击取消）' if self.confirmed.get() else '① 确认跟随设置')
-
     def _arming_reason(self, frame, now):
         if self.follower is not None and self.follower.engaged:
             return '跟随正在启动、运行或停止中。'
@@ -328,8 +302,6 @@ class VisionPage(ttk.Frame):
             return '等待新鲜的右手画面，请将右手完整放入摄像头。'
         if frame.confidence < self.tracker.settings['min_confidence'] or frame.targets is None:
             return '尚无有效右手目标角度，请保持右手可见并等待模型就绪。'
-        if not self.confirmed.get():
-            return '请先点击「① 确认跟随设置」，然后点击「开启跟随」。'
         return ''
 
     def pause(self):
@@ -423,6 +395,7 @@ class VisionPage(ttk.Frame):
                     ' 四指屈伸按各自骨架独立跟随，以已保存的张开/握拳位置为参考。')
         except Exception as exc:
             self._mapping_ready = False
+            self._mapping_rows.clear()
             self.mapping_status.set(str(exc))
 
     def refresh(self):
@@ -469,7 +442,6 @@ class VisionPage(ttk.Frame):
         else:
             self.arming_status.set(self._action_error or
                 (('自动跟随已开启：' if self._auto_requested else '') + (reason or '已就绪，可以开启实时跟随。')))
-        self.confirmation_text.set('✓ 已确认（点击取消）' if self.confirmed.get() else '① 确认跟随设置')
         self.camera_status.set(self._camera_error or (status + (f' · 识别置信度 {frame.confidence:.0%}' if fresh else '')))
         if frame is not None and frame.rgb is not None and frame.sequence != self._last_sequence:
             try:
@@ -497,9 +469,11 @@ class VisionPage(ttk.Frame):
             draw_gesture(self.canvas, frame, GestureMatch(caption, score, 'pretrained'), self._image_size)
         else:
             self.canvas.delete('gesture')
+        state, _, hand = self.hand_provider()
+        fallback = 'Mapping unavailable' if state == 'connected' and hand is not None else 'Disconnected'
         for joint in self.table.get_children():
             value = frame.targets.get(joint) if fresh and frame.targets is not None else None
-            motor_text = self._mapping_rows.get(joint, 'Disconnected')
+            motor_text = self._mapping_rows.get(joint, fallback)
             row = feedback.get(joint)
             if row is not None:
                 state = ('等待拇指让位' if row.get('held_for_thumb') else

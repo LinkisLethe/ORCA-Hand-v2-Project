@@ -350,9 +350,14 @@ class CommissioningPage(ttk.Frame):
         self._probe_pending = False
         self._pending_action = None
         if self.worker:
-            self.worker.close()
+            try:
+                self.worker.close()
+            except RuntimeError as exc:
+                self.status.set(str(exc))
+                return False
             self.worker = None
-        self.status.set('Stopped / Torque released.')
+            self.status.set('Stopped / Torque released.')
+        return True
 
     def check_focus(self):
         if self._closed or not (self.worker or self._probe_pending):
@@ -412,7 +417,8 @@ class CommissioningPage(ttk.Frame):
         self._after = self.after(50, self.refresh)
 
     def release_hand(self):
-        self.stop()
+        if not self.stop():
+            raise RuntimeError(self.status.get())
 
     def close(self):
         self._closed = True
@@ -422,4 +428,4 @@ class CommissioningPage(ttk.Frame):
         self.top.unbind('<FocusOut>', self._focus)
         for sequence, binding in self._key_bindings:
             self.top.unbind(sequence, binding)
-        self.stop()
+        self.release_hand()

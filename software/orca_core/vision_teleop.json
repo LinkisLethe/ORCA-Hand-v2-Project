@@ -15,10 +15,10 @@
   "thumb_motor_speed_counts_s": 270,
   "thumb_follow_response": {"thumb_mcp": 2.0, "thumb_dip": 2.5},
   "thumb_root_hold": {
-    "pose_ids": ["b6066befe1c64b9ba2002c7bbf8ee623", "adf810512ef24c5b9103205072937750"]
+    "source": "follow_reference"
   },
   "finger_pose_follow": {
-    "pose_ids": ["b6066befe1c64b9ba2002c7bbf8ee623", "adf810512ef24c5b9103205072937750"]
+    "source": "follow_reference"
   },
   "command_hz": 20,
   "joint_mapping": {

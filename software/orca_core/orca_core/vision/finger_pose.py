@@ -2,7 +2,8 @@
 import numpy as np
 
 from ..legacy_control import LegacyLimits
-from ..motor_poses import pose_calibration_issue, read_poses, validate_motors
+from ..motor_poses import pose_calibration_issue, validate_motors
+from .pose_references import reference_pair
 from .tracking import FINGER_BASES, bend
 
 JOINTS = tuple(f'{finger}_{joint}' for finger in FINGER_BASES for joint in ('mcp', 'pip'))
@@ -38,17 +39,9 @@ def load_finger_path(hand, settings, limits):
     choice = settings.get('finger_pose_follow')
     if choice is None:
         return None
-    if (not isinstance(choice, dict) or set(choice) != {'pose_ids'}
-            or not isinstance(choice['pose_ids'], list) or len(choice['pose_ids']) != 2
-            or any(not isinstance(key, str) for key in choice['pose_ids'])
-            or len(set(choice['pose_ids'])) != 2):
-        raise ValueError('finger_pose_follow requires two distinct saved pose_ids: open, closed')
     if not set(JOINTS) <= set(settings['joint_mapping']):
         raise ValueError('逐指跟随需要四指的8个屈伸关节')
-    saved = read_poses(hand)['poses']
-    poses = [saved.get(key) for key in choice['pose_ids']]
-    if any(pose is None for pose in poses):
-        raise ValueError('四指张开/握拳参考姿态已删除，请重新选择')
+    poses = reference_pair(hand, choice)
     paired, arcs, skipped = [{}, {}], {}, {}
     for joint in JOINTS:
         motor = hand.config.joint_to_motor_map.get(joint)

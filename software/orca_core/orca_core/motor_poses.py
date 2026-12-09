@@ -10,6 +10,10 @@ from .legacy_control import LegacyLimits, bus_for
 MIDPOINT = 'midpoint'
 
 
+class PoseValidationError(ValueError):
+    """A pose was rejected before any motion commands were sent."""
+
+
 def pose_path(hand):
     return Path(hand.config.calibration_path).with_name('motor_poses.json')
 
@@ -81,9 +85,11 @@ def midpoint_motors(hand, settings_path):
     return rows
 
 
-def capture_positions(hand, settings_path):
+def capture_positions(hand, settings_path, motor_ids=None):
     """Read positions only; never change operating mode, speed, or torque."""
     rows = midpoint_motors(hand, settings_path)
+    if motor_ids is not None:
+        rows = {key: row for key, row in rows.items() if int(key) in motor_ids}
     with hand.motor_client._bus_lock:
         bus = bus_for(hand, 'capture_pose')
         for mid, entry in rows.items():

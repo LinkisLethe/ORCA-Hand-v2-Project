@@ -10,7 +10,7 @@ import pytest
 
 from tests.test_commissioning import hand, recorded_settings
 from tests.legacy_serial_fixture import SerialServo, attach_serial
-from orca_core.legacy_motion import LegacyBus, StepController
+from orca_core.legacy_motion import LegacyBus, StepController, TORQUE
 from orca_core.legacy_control import LegacyLimits, LegacyJogWorker, LegacyMarkSession, LegacyMarkWorker
 from orca_core.manual_limits import direction_path, confirm_direction
 from orca_core.commissioning import limit_store_path, recorded_endpoints, read_limit_store
@@ -24,6 +24,23 @@ def wait(worker, predicate):
             return
         time.sleep(0.01)
     pytest.fail(str(worker.snapshot()))
+
+
+def test_stop_reports_motor_with_unconfirmed_torque_and_checks_the_others():
+    bus = Mock()
+    controller = StepController(bus, Mock())
+    controller.modified.update((2, 3))
+
+    def readback(mid, address, expected):
+        assert (address, expected) == (TORQUE, 0)
+        if mid == 2:
+            raise RuntimeError('torque still on')
+
+    bus.verify_byte.side_effect = readback
+    with pytest.raises(RuntimeError, match='Torque release unconfirmed for motors: 2'):
+        controller.stop()
+    assert [call.args for call in bus.write_byte.call_args_list] == [(2, TORQUE, 0), (3, TORQUE, 0)]
+    assert [call.args for call in bus.verify_byte.call_args_list] == [(2, TORQUE, 0), (3, TORQUE, 0)]
 
 
 @pytest.mark.parametrize('code, reasons', [(1, ['输入电压异常']), (21, ['输入电压异常', '过热', '未知报警位 0x10'])])

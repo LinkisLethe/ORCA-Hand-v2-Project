@@ -158,8 +158,6 @@ class AngleSamplingSession:
         if self.controller is not None:
             with self.hand.motor_client._bus_lock:
                 self.controller.stop()
-                for mid in self.controller.modified:
-                    self.bus.verify_byte(mid, 40, 0)
             self.controller = None
 
     def close(self):

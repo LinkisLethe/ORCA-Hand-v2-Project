@@ -288,12 +288,16 @@ class StepController:
     def stop(self):
         if not self.modified:
             return
+        errors = []
         try:
             self.bus.sync_speed(sorted(self.modified), 0)
         finally:
             for motor_id in sorted(self.modified):
                 try:
                     self.bus.write_byte(motor_id, TORQUE, 0)
+                    self.bus.verify_byte(motor_id, TORQUE, 0)
                 except Exception as exc:
-                    print(f'ID {motor_id}: Torque disable failed: {exc}')
+                    errors.append(f'{motor_id} ({exc})')
             self.active.clear()
+            if errors:
+                raise RuntimeError('Torque release unconfirmed for motors: ' + ', '.join(errors))

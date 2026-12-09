@@ -3,7 +3,7 @@ import time
 import uuid
 
 from .legacy_control import LegacyLimits
-from .motor_poses import read_poses, validate_motors
+from .motor_poses import PoseValidationError, read_poses, validate_motors
 
 
 _NAMES = {'rock': 'Rock', 'paper': 'Paper', 'scissors': 'Scissors',
@@ -62,8 +62,12 @@ class GamePoseTasks:
 
         def move(hand):
             try:
-                if pose_id not in load_game_poses(hand, self.recovery_settings).values():
-                    raise ValueError('所选游戏姿态已更改，请重新开始本局')
+                try:
+                    poses = load_game_poses(hand, self.recovery_settings)
+                except ValueError as exc:
+                    raise PoseValidationError(str(exc)) from exc
+                if pose_id not in poses.values():
+                    raise PoseValidationError('所选游戏姿态已更改，请重新开始本局')
                 result = recover_on_connect(
                     hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
                     ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,

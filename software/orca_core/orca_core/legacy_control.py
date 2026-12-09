@@ -379,6 +379,12 @@ class LegacyJogWorker:
 
     def stop(self):
         self._stop.set()
+        if not self._thread.is_alive() and not self._released:
+            with self.hand.motor_client._bus_lock:
+                self.bus.action = 'release_torque'
+                self.controller.stop()
+            self._released = True
+            self._message = 'Stopped / Selected joint torque released'
 
     def close(self):
         self.stop()
