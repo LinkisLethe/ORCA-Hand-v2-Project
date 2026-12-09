@@ -157,6 +157,17 @@ class MotorPosesPage(ttk.Frame):
             self.mark_dirty()
 
     def _build_quick_view(self, p):
+        from .vision.axis_calibration import CAPTURE_LABELS
+
+        playback = ttk.Frame(self.quick_view)
+        playback.pack(fill='x', pady=(0, p(8)))
+        self.axis_sample = ttk.Combobox(playback, values=tuple(CAPTURE_LABELS.values()), state='readonly', width=12)
+        self.axis_sample.current(0)
+        self.axis_sample.pack(side='left', fill='x', expand=True, padx=(0, p(6)))
+        self.axis_play = ttk.Button(playback, text='回放采集', command=self.replay_axis_sample, style='Launch.TButton')
+        self.axis_play.pack(side='right')
+        self.thumb_record = ttk.Button(self.quick_view, text='补录拇指', command=self.record_axis_thumb)
+        self.thumb_record.pack(anchor='e', pady=(0, p(6)))
         self.quick_canvas = tk.Canvas(self.quick_view, background=BG,
                                       relief='flat', highlightthickness=0)
         scroll = ttk.Scrollbar(self.quick_view, orient='vertical', command=self.quick_canvas.yview)
@@ -414,6 +425,30 @@ class MotorPosesPage(ttk.Frame):
     def load_sequence_preset(self, event=None):
         self.sequence_order.set(', '.join(SEQUENCES[self.sequence_preset.get()]))
 
+    def selected_axis_slot(self):
+        from .vision.axis_calibration import CAPTURE_LABELS
+
+        index = self.axis_sample.current()
+        if index < 0:
+            raise ValueError('请选择一组分轴采集。')
+        return tuple(CAPTURE_LABELS)[index]
+
+    def replay_axis_sample(self):
+        try:
+            self.controller.replay_axis_sample(self.selected_axis_slot())
+            self._moving = True
+            self.status.set('正在检查分轴采集…')
+        except ValueError as exc:
+            self.status.set(str(exc))
+
+    def record_axis_thumb(self):
+        try:
+            self.controller.record_axis_thumb(self.selected_axis_slot())
+            self._moving = True
+            self.status.set('正在读取拇指位置…')
+        except ValueError as exc:
+            self.status.set(str(exc))
+
     def play_sequence(self, *, preset=None):
         try:
             if preset is None:
@@ -432,11 +467,16 @@ class MotorPosesPage(ttk.Frame):
             return
         state, message, _ = self.controller.snapshot()
         busy = state in ('connecting', 'recovering', 'disconnecting')
-        for button in (self.new_button, self.manage_button, self.include_button):
+        for button in (self.new_button, self.include_button):
             button.configure(state='disabled' if busy else 'normal')
+        manage_state = 'disabled' if busy else 'normal'
+        if str(self.manage_button.cget('state')) != manage_state:
+            self.manage_button.configure(state=manage_state)
         self.name_entry.configure(state='disabled' if busy else 'normal')
+        option_state = 'normal' if self.pose_id is not None and not busy else 'disabled'
         for index in (0, 1):
-            self.manage_menu.entryconfigure(index, state='normal' if self.pose_id is not None and not busy else 'disabled')
+            if str(self.manage_menu.entrycget(index, 'state')) != option_state:
+                self.manage_menu.entryconfigure(index, state=option_state)
         self.pose_box.configure(state='disabled' if busy else 'readonly')
         for button in (self.save_button, self.partial_move_button, self.sequence_button):
             button.configure(state='normal' if state == 'connected' and not busy else 'disabled')
@@ -454,6 +494,9 @@ class MotorPosesPage(ttk.Frame):
         else:
             self.stop_action.pack_forget()
         can_play = state == 'connected' and not busy
+        self.axis_sample.configure(state='readonly' if not busy else 'disabled')
+        self.axis_play.configure(state='normal' if can_play else 'disabled')
+        self.thumb_record.configure(state='normal' if can_play else 'disabled')
         for button in self.quick_pose_buttons:
             button.configure(state='normal' if can_play else 'disabled')
         for preset, (button, _) in self.quick_sequences.items():

@@ -175,6 +175,45 @@ class ConnectionController(GamePoseTasks):
 
         self._begin_pose_task(move, '正在检查关节目标…')
 
+    def replay_axis_sample(self, slot):
+        from .connect_recovery import PoseTargetNotReached, recover_on_connect
+        from .legacy_control import LegacyLimits
+        from .vision.axis_calibration import THUMB_JOINTS, replay_target, sample_path
+
+        def move(hand):
+            try:
+                limits = LegacyLimits(hand, self.recovery_settings)
+                target = replay_target(hand, limits, self.recovery_settings, slot)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                raise PoseValidationError(str(exc)) from exc
+            try:
+                result = recover_on_connect(
+                    hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
+                    ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
+                    require_all=True, target_pose=target, source_paths=(sample_path(self.recovery_settings),),
+                    stage_fist=slot == 'flex_closed')
+            except PoseTargetNotReached as exc:
+                return str(exc)
+            if not result.success:
+                return result.message
+            motors = hand.config.joint_to_motor_map
+            complete = all(str(motors.get(joint)) in target[1] for joint in THUMB_JOINTS)
+            return f'已回放「{target[0]}」' + ('' if complete else ' · 拇指待补录')
+
+        self._begin_pose_task(move, '正在检查分轴采集…')
+
+    def record_axis_thumb(self, slot):
+        from .vision.axis_calibration import record_replay_thumb
+
+        def read(hand):
+            try:
+                saved = record_replay_thumb(hand, self.recovery_settings, slot, self._recovery_cancel.is_set)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                raise PoseValidationError(str(exc)) from exc
+            return '拇指位置已保存' if saved else '已取消补录'
+
+        self._begin_pose_task(read, '正在读取拇指位置…')
+
     def move_pose_sequence(self, names, cycles, hold_s):
         from .connect_recovery import PoseTargetNotReached, recover_on_connect
         from .legacy_control import LegacyLimits

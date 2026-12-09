@@ -3,12 +3,16 @@ import json
 from pathlib import Path
 
 from ..commissioning import write_json_atomic
+from ..legacy_control import LegacyLimits
+from ..motor_poses import capture_positions, validate_motors
+from ..motion_speed import DEFAULT_ACTION_SPEED
 from .demonstration import DemonstrationMapping, context, signature
 from .tracking import FINGER_BASES
 
 
 FLEXION_JOINTS = tuple(f'{finger}_{axis}' for finger in FINGER_BASES for axis in ('mcp', 'pip'))
 SPREAD_JOINTS = tuple(f'{finger}_abd' for finger in FINGER_BASES)
+THUMB_JOINTS = ('thumb_cmc', 'thumb_abd', 'thumb_mcp', 'thumb_dip')
 CAPTURE_LABELS = {
     'flex_open': '屈伸 · 张手',
     'flex_closed': '屈伸 · 握拳',
@@ -35,6 +39,54 @@ def save_sample(settings_path, slot, record):
     poses = load_samples(settings_path)
     poses[slot] = record
     write_json_atomic(sample_path(settings_path), {'version': 1, 'poses': poses})
+
+
+def _sample_for_hand(hand, settings_path, slot):
+    sample = load_samples(settings_path).get(slot)
+    if slot not in CAPTURE_LABELS or not sample:
+        raise ValueError('请先在「示范标定」保存这组采集。')
+    motors = hand.config.joint_to_motor_map
+    hardware = sample['context']
+    if hardware.get('side') != hand.config.type or hardware.get('motors') != motors:
+        raise ValueError('这组采集的机械手配置已更改，请重新采集。')
+    return sample
+
+
+def record_replay_thumb(hand, settings_path, slot, cancelled=lambda: False):
+    """Read four thumb positions into a saved sample without changing its calibration pairs."""
+    sample = _sample_for_hand(hand, settings_path, slot)
+    limits = LegacyLimits(hand, settings_path)
+    motors = hand.config.joint_to_motor_map
+    selected = {joint: motors[joint] for joint in THUMB_JOINTS}
+    limits.require_ready(selected.values())
+    measured = capture_positions(hand, settings_path, tuple(selected.values()))
+    targets = validate_motors(hand, limits, measured)
+    sample['replay_thumb'] = {
+        joint: dict(position=targets[str(motor)]['position_counts'],
+                    observed_position=measured[str(motor)]['position_counts'],
+                    signature=signature(limits, motor))
+        for joint, motor in selected.items()
+    }
+    if cancelled():
+        return False
+    save_sample(settings_path, slot, sample)
+    return True
+
+
+def replay_target(hand, limits, settings_path, slot):
+    """Validate the original axis group and any separately captured thumb targets."""
+    sample = _sample_for_hand(hand, settings_path, slot)
+    joints = FLEXION_JOINTS if slot.startswith('flex_') else SPREAD_JOINTS
+    thumb = sample.get('replay_thumb', {})
+    motors = hand.config.joint_to_motor_map
+    targets = {}
+    for joint in (*joints, *(name for name in THUMB_JOINTS if name in thumb)):
+        motor = motors.get(joint)
+        row = thumb[joint] if joint in THUMB_JOINTS else sample['joints'].get(joint)
+        if row is None or not limits.ready(motor) or row.get('signature') != signature(limits, motor):
+            raise ValueError('这组采集缺少可用关节，或关节限位已更改，请重新采集。')
+        targets[str(motor)] = dict(position_counts=row['position'], speed_counts_s=DEFAULT_ACTION_SPEED)
+    return CAPTURE_LABELS[slot], validate_motors(hand, limits, targets)
 
 
 def build_axis_mappings(hand, settings, settings_path, limits):

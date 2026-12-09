@@ -318,6 +318,62 @@ def test_quick_view_runs_saved_pose_or_complete_sequence(pose_editor, hand, reco
     page.controller.stop_recovery.assert_called_once()
 
 
+def test_manage_menu_is_only_updated_when_its_state_changes(pose_editor, hand, recorded_settings, monkeypatch):
+    page, _ = pose_editor
+    pose_id = save_pose(hand, recorded_settings, None, 'paper', {'2': midpoint_motors(hand, recorded_settings)['2']})
+    page.reload(pose_id)
+    page.refresh()
+    update = Mock(wraps=page.manage_menu.entryconfigure)
+    monkeypatch.setattr(page.manage_menu, 'entryconfigure', update)
+    page.refresh()
+    update.assert_not_called()
+    page.controller.snapshot.return_value = ('recovering', 'Working', None)
+    page.refresh()
+    assert update.call_count == 2
+    page.refresh()
+    assert update.call_count == 2
+
+
+def test_existing_capture_can_add_thumb_positions_and_replay_without_changing_vision(hand, recorded_settings):
+    from orca_core.commissioning import recorded_endpoints
+    from orca_core.manual_limits import confirm_direction
+    from orca_core.vision.axis_calibration import (
+        FLEXION_JOINTS, THUMB_JOINTS, load_samples, record_replay_thumb, replay_target, save_sample,
+    )
+    from orca_core.vision.demonstration import context, make_record, signature
+    from tests.test_legacy_vision import make_bridge
+
+    _, settings, serial = make_bridge(hand, recorded_settings, (*FLEXION_JOINTS, *THUMB_JOINTS))
+    thumb_points = recorded_endpoints(hand, 'thumb_abd', recorded_settings)
+    for point in thumb_points.values():
+        point['direction'] = {'Left': 'Up', 'Right': 'Down'}.get(point['direction'], point['direction'])
+    confirm_direction(hand, 14, thumb_points, thumb_points['upper']['direction'])
+    limits = LegacyLimits(hand, recorded_settings)
+    motors = hand.config.joint_to_motor_map
+    positions, signatures = {}, {}
+    for joint in (*FLEXION_JOINTS, *THUMB_JOINTS):
+        motor = motors[joint]
+        signatures[joint] = signature(limits, motor)
+        start, span = limits.arc_for(motor, limits.directions)
+        positions[joint] = (start + span // 2) % 4096
+        hand.motor_client._pos[motor] = positions[joint] * RAD_PER_COUNT
+    measured_fingers = {joint: positions[joint] for joint in FLEXION_JOINTS}
+    sample = make_record('capture', {'angles': dict.fromkeys(FLEXION_JOINTS, 35)}, measured_fingers, signatures,
+                         context(hand, settings, recorded_settings))
+    save_sample(recorded_settings, 'flex_closed', sample)
+    _, before = replay_target(hand, limits, recorded_settings, 'flex_closed')
+    assert len(before) == 8
+    assert not record_replay_thumb(hand, recorded_settings, 'flex_closed', lambda: True)
+    assert load_samples(recorded_settings)['flex_closed'] == sample
+    assert record_replay_thumb(hand, recorded_settings, 'flex_closed')
+    after = load_samples(recorded_settings)['flex_closed']
+    assert after['visual'] == sample['visual'] and after['joints'] == sample['joints']
+    assert set(after['replay_thumb']) == set(THUMB_JOINTS)
+    _, targets = replay_target(hand, limits, recorded_settings, 'flex_closed')
+    assert set(targets) - set(before) == {str(motors[joint]) for joint in THUMB_JOINTS}
+    assert serial.writes == []
+
+
 def test_sequence_attains_saved_positions_and_releases_torque(hand, recorded_settings):
     serial = attach_serial(hand)
     row = midpoint_motors(hand, recorded_settings)['2']

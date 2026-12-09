@@ -8,7 +8,7 @@ from ..joint_jog import JOINT_LABELS
 from ..legacy_control import LegacyLimits
 from ..utils.timing import monotonic
 from ..utils.ui_language import tr, display_var
-from .axis_calibration import CAPTURE_LABELS, SPREAD_JOINTS, load_samples, save_sample
+from .axis_calibration import CAPTURE_LABELS, SPREAD_JOINTS, THUMB_JOINTS, load_samples, save_sample
 from .demonstration import (PoseSampler, load_store, save_store, context, ready_signatures,
                             read_pose, make_record, build_demo_mappings)
 from .finger_pose import finger_angles
@@ -211,6 +211,8 @@ class DemonstrationPage(ttk.Frame):
                 save_store(self.owner.settings_path, data)
                 self.name.set('')
             else:
+                record['replay_thumb'] = {joint: row for joint, row in record['joints'].items()
+                                          if joint in THUMB_JOINTS}
                 record['joints'] = {joint: row for joint, row in record['joints'].items()
                                     if joint in record['visual']['angles']}
                 if not record['joints']:
