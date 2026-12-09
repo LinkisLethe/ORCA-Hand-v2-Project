@@ -36,7 +36,7 @@ class MotorPosesPage(ttk.Frame):
         self._hold_timer = self._key_release = None
         self._bindings = []
         self.top = self.winfo_toplevel()
-        self.feedback = tk.StringVar(self, 'Select a motor. Tap an arrow to step; hold to move; release to stop.')
+        self.feedback = tk.StringVar(self, '')
         self._after = None
         self.pose_choice = tk.StringVar(self)
         self.name = tk.StringVar(self, 'Custom center')
@@ -98,8 +98,6 @@ class MotorPosesPage(ttk.Frame):
         self.partial_move_button = ttk.Button(motion, text=tr('Move calibrated motors only'),
                                               command=lambda: self.move(skip_unready=True))
         self.partial_move_button.pack(side='left', padx=p(8))
-        ttk.Button(motion, text=tr('Stop / Release torque'), command=self.stop,
-                   style='Danger.TButton').pack(side='right')
         sequence = ttk.LabelFrame(dock, text=tr('Pose sequences'), padding=p(6))
         sequence.pack(fill='x', pady=(0, p(6)))
         self.sequence_preset = ttk.Combobox(sequence, values=tuple(SEQUENCES), state='readonly', width=14)
@@ -121,7 +119,7 @@ class MotorPosesPage(ttk.Frame):
         self.sequence_button.grid(row=1, column=4, sticky='e', pady=(p(5), 0))
         sequence.columnconfigure(1, weight=1)
         self.load_sequence_preset()
-        ttk.Label(dock, textvariable=display_var(self.status), wraplength=p(780)).pack(fill='x')
+        ttk.Label(self, textvariable=display_var(self.status), wraplength=p(780)).pack(fill='x', pady=(0, p(6)))
         table_frame = ttk.Frame(self)
         table_frame.pack(fill='both', expand=True)
         self.table = ttk.Treeview(table_frame, columns=('use', 'motor', 'joint', 'target'),
@@ -152,15 +150,11 @@ class MotorPosesPage(ttk.Frame):
             state, _, hand = self.controller.snapshot()
             if state != 'connected' or hand is None or self.current_motor is None:
                 raise ValueError('Connect the hand and select a motor first')
-            speed = int(self.speed.get())
-            if not 30 <= speed <= 300:
-                raise ValueError('Speed must be in 30..300 counts/s')
             LegacyLimits(hand, self.settings_path).require_ready([self.current_motor])
             if self.worker:
                 self.release_hand()
             joint = next(j for j, mid in hand.config.joint_to_motor_map.items() if mid == self.current_motor)
             self.worker = LegacyJogWorker(hand, self.settings_path, [joint], sign)
-            self._jog_speed = speed
             self._held = (sign, source)
             show_pressed_arrow(self.minus, self.plus, sign)
             self._hold_timer = self.after(350, self.begin_hold)
@@ -172,7 +166,11 @@ class MotorPosesPage(ttk.Frame):
     def begin_hold(self):
         self._hold_timer = None
         if self.worker and self._held:
-            self._holding = self.worker.hold(self._held[0], self._jog_speed)
+            try:
+                self._holding = self.worker.hold(self._held[0])
+            except (OSError, ValueError) as exc:
+                self.stop()
+                self.status.set(str(exc))
 
     def release_arrow(self):
         for token in (self._hold_timer, self._key_release):
@@ -309,7 +307,7 @@ class MotorPosesPage(ttk.Frame):
         self.render()
         if event is not None:
             self.table.focus_set()
-        self.status.set('Save pose reads the current motor positions. Use on connection selects a saved pose.')
+        self.status.set('')
 
     def new_pose(self):
         self.release_hand()
@@ -320,7 +318,7 @@ class MotorPosesPage(ttk.Frame):
         self.current_motor, self.dirty = None, True
         self._saved_values = self._draft_values()
         self.render()
-        self.status.set('Position the hand, then click Save pose.')
+        self.status.set('')
 
     def render(self):
         self.table.delete(*self.table.get_children())

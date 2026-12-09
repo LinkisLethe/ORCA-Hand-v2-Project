@@ -43,7 +43,6 @@ class JointJogPage(ttk.Frame):
         self.selection_text = tk.StringVar(self, 'No joints selected')
         self.targets_text = tk.StringVar(self, '')
         self.direction_text = tk.StringVar(self, 'Select a joint to see its movement directions')
-        self.wrist_status = tk.StringVar(self, 'Motor 1 / Max 180 degrees / Locked until endpoints are measured')
         p = px
 
         # Reserve the control dock first so Stop remains visible while scrolling.
@@ -51,13 +50,6 @@ class JointJogPage(ttk.Frame):
         dock.pack(side='bottom', fill='x', pady=(p(12), 0))
         heading = tk.Frame(dock, bg=SURFACE)
         heading.pack(fill='x')
-        speed_row = tk.Frame(heading, bg=SURFACE)
-        speed_row.pack(side='right')
-        self.hold_speed = tk.IntVar(self, 180)
-        self.speed_input = ttk.Spinbox(speed_row, from_=30, to=300, increment=10,
-                                       textvariable=self.hold_speed, width=5)
-        self.speed_input.pack(side='right')
-        tk.Label(speed_row, text=tr('Hold speed (counts/s)'), bg=SURFACE, fg=MUTED).pack(side='right', padx=p(6))
         tk.Label(heading, textvariable=display_var(self.selection_text), bg=SURFACE, fg=INK,
                  font=(FONT, 10, 'bold'), anchor='w', wraplength=p(490)).pack(side='left')
         self.direction_label = tk.Label(dock, textvariable=display_var(self.direction_text), bg=SURFACE, fg=ACCENT,
@@ -80,9 +72,6 @@ class JointJogPage(ttk.Frame):
         self.minus.pack(side='left', padx=(0, p(6)))
         self.plus = ttk.Button(actions, text=tr('→'), style='Jog.TButton')
         self.plus.pack(side='left')
-        self.stop_button = ttk.Button(actions, text=tr('Stop / Release torque'), command=self.stop,
-                                      style='Danger.TButton')
-        self.stop_button.pack(side='right')
         for button, sign in ((self.minus, -1), (self.plus, 1)):
             button.bind('<ButtonPress-1>', lambda event, s=sign: self.press(s))
             button.bind('<ButtonRelease-1>', lambda event: self.release())
@@ -150,10 +139,6 @@ class JointJogPage(ttk.Frame):
             if wrist:
                 tk.Label(panel, text=tr('180° MAX'), bg=SURFACE, fg=MUTED,
                          font=(FONT, 9, 'bold')).pack(side='right')
-        ttk.Label(content, textvariable=display_var(self.wrist_status), style='Muted.TLabel',
-                  wraplength=p(730)).pack(anchor='w', pady=(p(10), p(5)))
-        ttk.Label(content, text=tr('Tap for a small step (11 counts). Hold to move; release to stop. Esc releases torque.'),
-                  style='Muted.TLabel', wraplength=p(730)).pack(anchor='w', pady=(0, p(6)))
         self.top = self.winfo_toplevel()
         for sequence, callback in (('<KeyPress-Left>', lambda e: self.key_press(e, -1)),
                                    ('<KeyPress-Right>', lambda e: self.key_press(e, 1)),
@@ -221,7 +206,6 @@ class JointJogPage(ttk.Frame):
             self._record_signature = None
             self._available = set()
             self._selectable = set()
-            self.wrist_status.set('Connect a device to load recorded limits')
             return set()
         try:
             paths = (self.settings_path, limit_store_path(hand), self.settings_path.with_name('servo_limits.json'), direction_path(hand))
@@ -237,7 +221,6 @@ class JointJogPage(ttk.Frame):
                 self._available = {row['joint'] for row in rows if limits.ready(row['motor'])}
                 self._record_signature = signature
                 wrist_ready = 'wrist' in self._available
-                self.wrist_status.set('Wrist / Motor 1 / Maximum 180 degrees / ' + ('Ready' if wrist_ready else 'Locked: mark both endpoints in Limit calibration'))
                 self.buttons['wrist'].configure(text=tr('Wrist rotation' if wrist_ready else 'Wrist rotation / Locked'))
             return self._available
         except Exception as exc:
@@ -312,9 +295,6 @@ class JointJogPage(ttk.Frame):
         if self._held is not None:
             return 'break'
         try:
-            speed = self.hold_speed.get()
-            if not 30 <= speed <= 300:
-                raise ValueError('Hold speed must be in 30..300 counts/s')
             state, _, hand = self.hand_provider()
             if state != 'connected' or hand is None:
                 raise ValueError('Connect the device first')
@@ -343,7 +323,7 @@ class JointJogPage(ttk.Frame):
         if self._held is None or self.worker is None:
             return
         try:
-            self._holding = self.worker.hold(self._held, self.hold_speed.get())
+            self._holding = self.worker.hold(self._held)
         except Exception as exc:
             self.stop()
             self.remember_failure(exc)
@@ -435,7 +415,6 @@ class JointJogPage(ttk.Frame):
             self.status.set('Locked / Motor ' + ', '.join(locked) + ': mark both endpoints and directions in Limit calibration first.'
                             if locked else 'Legacy control / Tap to step. Hold to move. Release to stop.')
         idle = ready and self._held is None
-        self.speed_input.configure(state='normal' if idle else 'disabled')
         for joint, button in self.buttons.items():
             button.configure(state='normal' if idle and joint in self._selectable else 'disabled')
             if not self.worker and joint not in self._selectable:

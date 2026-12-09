@@ -11,6 +11,7 @@ from tests.legacy_serial_fixture import attach_serial
 from orca_core.commissioning import recorded_endpoints, limit_store_path
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 from orca_core.manual_limits import confirm_direction, direction_path
+from orca_core.motion_speed import save_action_speed
 from orca_core.utils.timing import monotonic
 from orca_core.vision.legacy_follow import EndpointMapping, build_mappings, LegacyFollowBridge, LegacyFollowWorker, mapping_path
 from orca_core.vision.tracking import Frame, load_settings
@@ -106,7 +107,7 @@ def test_collision_configuration_blocks_arming_before_any_motor_write(hand, reco
 def test_collision_hold_stops_running_motors_before_feedback_check(hand, recorded_settings, monkeypatch):
     from orca_core.vision.collision_guard import CollisionGuard
     bridge, settings, serial = make_bridge(hand, recorded_settings)
-    settings['motor_speed_counts_s'] = 90
+    save_action_speed(recorded_settings, 90)
     _, maps, _ = build_mappings(hand, settings, recorded_settings)
     guard = Mock()
     guard.maps = maps
@@ -137,7 +138,7 @@ def test_collision_hold_stops_running_motors_before_feedback_check(hand, recorde
 
 def test_configured_camera_follow_speed_reaches_motor_and_retains_limit_stop(hand, recorded_settings):
     bridge, settings, serial = make_bridge(hand, recorded_settings)
-    settings['motor_speed_counts_s'] = 90
+    save_action_speed(recorded_settings, 90)
     try:
         bridge.arm(hand, frame(settings))
         assert not serial.writes
@@ -153,9 +154,10 @@ def test_configured_camera_follow_speed_reaches_motor_and_retains_limit_stop(han
         bridge.stop()
 
 
-def test_thumb_and_fingers_use_separate_command_speed_caps(hand, recorded_settings):
+def test_thumb_and_fingers_use_the_same_configured_speed(hand, recorded_settings):
     bridge, settings, serial = make_bridge(hand, recorded_settings, ('index_pip', 'thumb_mcp'))
     settings.update(motor_speed_counts_s=180, thumb_motor_speed_counts_s=270)
+    save_action_speed(recorded_settings, 220)
     _, maps, _ = build_mappings(hand, settings, recorded_settings)
     for m in maps.values():
         hand.motor_client._pos[m.motor] = ((m.start + m.span // 2) % 4096) * RAD_PER_COUNT
@@ -164,17 +166,17 @@ def test_thumb_and_fingers_use_separate_command_speed_caps(hand, recorded_settin
         for j, m in maps.items():
             bridge.targets[j] = m.high_deg
         bridge.step(frame(settings))
-        assert serial.registers[2][46] & 32767 == 180
-        assert serial.registers[15][46] & 32767 == 270
+        assert serial.registers[2][46] & 32767 == 220
+        assert serial.registers[15][46] & 32767 == 220
     finally:
         bridge.stop()
 
 
-@pytest.mark.parametrize('speed', [True, 0, 29, 301, 90.5])
+@pytest.mark.parametrize('speed', [True, 0, 29, 32768, 90.5])
 def test_invalid_follow_speed_is_rejected_before_writes(hand, recorded_settings, speed):
     bridge, settings, serial = make_bridge(hand, recorded_settings)
-    settings['motor_speed_counts_s'] = speed
-    with pytest.raises(ValueError, match='motor_speed_counts_s'):
+    recorded_settings.with_name('motion_speed.local.json').write_text(json.dumps({'speed_counts_s': speed}))
+    with pytest.raises(ValueError, match='Action speed'):
         bridge.arm(hand, frame(settings))
     assert not serial.writes
 

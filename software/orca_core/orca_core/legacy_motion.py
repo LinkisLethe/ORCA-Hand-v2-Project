@@ -20,6 +20,7 @@ MODE = 33
 TORQUE = 40
 ACCELERATION = 41
 GOAL_SPEED = 46
+MAX_MOTOR_SPEED = 0x7FFF  # GOAL_SPEED uses the high bit for direction.
 LOCK = 55
 GOAL_POSITION = 42
 POSITION = 56
@@ -142,9 +143,10 @@ class LegacyBus:
         self.sync_write(TORQUE, 1, {sid: bytes([enabled]) for sid in ids})
 
     def sync_speed(self, ids, speed):
-        if speed < 0:
-            speed = abs(speed) | 32768
-        data = struct.pack('<H', speed)
+        if type(speed) is not int or abs(speed) > MAX_MOTOR_SPEED:
+            raise ValueError('Speed cannot be encoded in the STS3215 speed register')
+        raw = abs(speed) | (0x8000 if speed < 0 else 0)
+        data = struct.pack('<H', raw)
         self.sync_write(GOAL_SPEED, 2, {sid: data for sid in ids})
 
     def set_mode(self, sid, target_mode):

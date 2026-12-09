@@ -26,11 +26,19 @@ class DemonstrationPage(ttk.Frame):
         self._image_sequence = None
         self.name = tk.StringVar(self)
         self.status = tk.StringVar(self, '先做一个稳定手势，采集 3 秒视觉角度；采集不会驱动电机。')
+        self.mode_enabled = tk.BooleanVar(self)
         self.mode_status = tk.StringVar(self)
         p = owner.px
         self.columnconfigure(0, weight=1)
         self.rowconfigure(5, weight=1)
-        ttk.Label(self, text='示范标定', style='CardTitle.TLabel').grid(row=0, column=0, sticky='w', pady=p(6))
+        header = ttk.Frame(self)
+        header.grid(row=0, column=0, sticky='ew', pady=p(6))
+        ttk.Label(header, text='示范标定', style='CardTitle.TLabel').pack(side='left')
+        self.mode_switch = ttk.Checkbutton(
+            header, text='使用示范映射', variable=self.mode_enabled,
+            command=lambda: self.set_mode(self.mode_enabled.get()),
+        )
+        self.mode_switch.pack(side='left', padx=p(16))
         ttk.Label(self, text='① 保持右手稳定并采集 → ② 手动调整机械手 → ③ 读取位置并保存配对',
                   wraplength=p(760)).grid(row=1, column=0, sticky='w')
         form = ttk.Frame(self)
@@ -224,12 +232,14 @@ class DemonstrationPage(ttk.Frame):
             save_store(self.owner.settings_path, data)
             self.refresh_records()
         except Exception as exc:
+            self.mode_enabled.set(not enabled)
             self.status.set(str(exc))
 
     def refresh_records(self):
         self.owner._mapping_next_refresh = 0
         try:
             data = load_store(self.owner.settings_path)
+            self.mode_enabled.set(data['enabled'])
             self.records.delete(*self.records.get_children())
             for pose in data['poses']:
                 self.records.insert('', 'end', iid=pose['id'], values=(pose['name'], len(pose['joints'])))
@@ -310,7 +320,7 @@ class DemonstrationPage(ttk.Frame):
                 self.positions = None
                 self.status.set(str(exc))
         busy = self.reading or self.sampler is not None or bool(self.owner.follower and self.owner.follower.engaged)
-        for button in (self.capture_button, self.delete_button):
+        for button in (self.capture_button, self.delete_button, self.mode_switch):
             button.configure(state='disabled' if busy else 'normal')
         for button in (self.manual_button, self.read_button):
             button.configure(state='normal' if self.sample is not None and not busy else 'disabled')

@@ -6,6 +6,12 @@ from tkinter import ttk
 
 
 CATALOG = {
+    'Action speed (counts/s)': '动作速度（计数／秒）', 'Apply speed': '应用',
+    'Action speed saved for the next movement': '动作速度已保存，下次启动动作时生效',
+    'Action speed must be an integer in 30..32767 counts/s': '动作速度须为 30～32767 计数／秒的整数',
+    'Choose an arrow direction': '请选择一个点动方向',
+    'Invalid local motion speed settings.': '本机动作速度设置格式无效。',
+    'Cannot read action speed': '无法读取动作速度', 'Cannot save action speed': '无法保存动作速度',
     'ORCA Core / Control Desk': 'ORCA 机械手控制台',
     '01   Connection': '01   设备连接', '02   Joint control': '02   关节控制',
     '03   Limit references': '03   限位记录', '04   Hand tracking': '04   手势跟随',
@@ -78,6 +84,7 @@ CATALOG = {
     'pose target needs confirmation': '此姿态下的目标位置待确认',
     'Pose targets still pending': '此姿态仍有舵机待确认',
     'Mapping unavailable': '映射未就绪',
+    'Connect the hand to check its motor limits.': '连接机械手后查看限位状态',
     'Pose sequences': '动作序列（用逗号分隔姿态名称）',
     'Cycles': '循环次数', 'Hold seconds': '每步停留（秒）', 'Play sequence': '播放序列',
     'calibration changed; review and save this pose again': '标定已更新，请摆好机械手后重新保存这个姿态',
@@ -105,6 +112,8 @@ CATALOG = {
     'Enter the joint name and its movement direction, then mark the limit.': '填写关节名称和运动方向，然后标记端点。',
     'Hold speed must be in 30..300 counts/s': '长按速度应为 30～300 计数/秒',
     'Speed must be in 30..300 counts/s': '速度应为 30～300 计数/秒',
+    'Hold speed must be in 30..32767 counts/s': '长按速度应为 30～32767 计数/秒',
+    'Speed must be in 30..32767 counts/s': '速度应为 30～32767 计数/秒',
     'Mark both endpoints and directions': '请标记两端限位并确认方向',
     'Locked / Mark limits first': '已锁定 / 请先标定限位',
     'Selected joints are locked. Mark both endpoints and directions in Limit calibration first.': '所选关节已锁定，请先在限位标定页标记两端并确认方向。',

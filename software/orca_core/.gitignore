@@ -97,6 +97,7 @@ celerybeat-schedule
 .conda/
 .conda-teleop/
 /orca_environment.local.json
+/motion_speed.local.json
 env/
 venv/
 ENV/

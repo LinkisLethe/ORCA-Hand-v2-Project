@@ -7,9 +7,7 @@ from .manual_limits import direction_path
 from .legacy_control import LegacyLimits, bus_for
 from .legacy_motion import StepController
 from .motor_poses import PoseValidationError, pose_path, resolve_calibrated_pose, resolve_pose, validate_motors
-
-RECOVERY_SPEED = 180
-
+from .motion_speed import load_action_speed, target_brake_distance
 
 def recovery_target(limits, mid, position):
     """Return the confirmed midpoint; out-of-range feedback retreats inward."""
@@ -69,6 +67,10 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
         if blocked:
             return f'{pose_name}: No motors moved / Skipped motors: ' + '; '.join(blocked)
         return 'No startup pose selected / No automatic movement'
+    try:
+        action_speed = load_action_speed(settings_path)
+    except (OSError, ValueError) as exc:
+        raise PoseValidationError(str(exc)) from exc
     bus = bus_for(hand, 'move_pose', pose_name)
     serial = bus.serial
     timeouts = serial.timeout, getattr(serial, 'write_timeout', None)
@@ -130,11 +132,9 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     continue
                 if target is not None:
                     start, span, offset = target
-                    speed = RECOVERY_SPEED
                     if custom is not None:
                         offset = (custom[str(mid)]['position_counts'] - start) % 4096
-                        speed = custom[str(mid)]['speed_counts_s']
-                    plans.append((mid, (start, span, offset), speed))
+                    plans.append((mid, (start, span, offset), action_speed))
         if require_all and (blocked or len(plans) != len(custom)):
             raise PoseValidationError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
         if plans:
@@ -151,6 +151,8 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                 offset = LegacyLimits.position_offset(position, (start, span))
                 if abs(target - offset) <= 3:
                     continue
+                if speed > 300 and abs(target - offset) <= target_brake_distance(speed):
+                    speed = 60
                 sign = 1 if target > offset else -1
                 check()
                 controller = StepController(command_bus, limits)
@@ -183,7 +185,8 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                         continue
                     if not controller.active:
                         raise RuntimeError(f'Motor {mid} stopped before the target')
-                    if abs(target - offset) <= 35 and controller.speed > 60 and mid not in controller.slowed:
+                    if (abs(target - offset) <= target_brake_distance(controller.speed)
+                            and controller.speed > 60 and mid not in controller.slowed):
                         controller.speed = 60
                         command_bus.sync_speed([mid], 60 * sign)
                 now = time.monotonic()

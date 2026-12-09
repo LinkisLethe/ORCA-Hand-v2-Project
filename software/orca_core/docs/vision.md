@@ -203,10 +203,9 @@ Do not infer Left/Right signs for spread joints from their motor numbers.
 Targets start at the measured motor position mapped back into the model range.
 They update at 20 Hz with 0.08-second smoothing and a model-angle rate limit of
 45 degrees/s. Each selected motor uses an original `StepController` on the shared
-bus. `motor_speed_counts_s` selects the four-finger command speed (currently 180;
-valid integer range 30–300). Configurations omitting it retain 60 for endpoint
-mapping and 30 for demonstration mapping. `thumb_motor_speed_counts_s` selects
-the thumb command cap (currently 270), defaulting to the main cap if omitted.
+bus. At the start of tracking, all fingers read the shared action speed from the
+desktop sidebar setting stored in `motion_speed.local.json`. It defaults to
+180 counts/s and also applies to pose playback and continuous jogging.
 `thumb_follow_response` increases learned motor-target displacement around the
 saved `Naturally open` reference: currently 2.0 for `thumb_mcp` and 2.5 for
 `thumb_dip`. Gains must be finite and between 1 and 3. This changes the thumb's

@@ -10,7 +10,7 @@ JOINTS = tuple(f'{finger}_{joint}' for finger in FINGER_BASES for joint in ('mcp
 DEGREES_PER_COUNT = 360.0 / 4096
 
 
-def finger_flexion(world):
+def finger_angles(world):
     """Estimate each joint independently; remove lateral spread from MCP flexion."""
     points = np.asarray(world, dtype=float)
     if points.shape != (21, 3) or not np.isfinite(points).all():
@@ -28,11 +28,18 @@ def finger_flexion(world):
         proximal -= np.dot(proximal, lateral) * lateral
         mcp = bend(-metacarpal, np.zeros(3), proximal)
         pip = bend(points[base], points[base + 1], points[base + 2])
-        # Small extension noise is neutral; reach the recorded fist without
-        # requiring the visual model to hit an exact theoretical 90 degrees.
-        result[f'{finger}_mcp'] = float(np.clip((mcp - 8) / 77, 0, 1))
-        result[f'{finger}_pip'] = float(np.clip((pip - 8) / 82, 0, 1))
+        result[f'{finger}_mcp'], result[f'{finger}_pip'] = mcp, pip
     return result
+
+
+def normalized_flexion(angles):
+    # Map the useful visual range onto each saved mechanical stroke.
+    return {joint: float(np.clip((angle - 8) / (77 if joint.endswith('_mcp') else 82), 0, 1))
+            for joint, angle in angles.items()}
+
+
+def finger_flexion(world):
+    return normalized_flexion(finger_angles(world))
 
 
 def load_finger_path(hand, settings, limits):

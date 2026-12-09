@@ -6,6 +6,7 @@ import uuid
 
 from .commissioning import write_json_atomic
 from .legacy_control import LegacyLimits, bus_for
+from .motion_speed import valid_motor_speed
 
 MIDPOINT = 'midpoint'
 
@@ -64,8 +65,8 @@ def validate_motors(hand, limits, motors, *, check_signature=False):
         position, speed = entry.get('position_counts'), entry.get('speed_counts_s')
         if type(position) is not int or not 0 <= position <= 4095:
             raise ValueError(f'Motor {mid}: target must be an integer in 0..4095 counts')
-        if type(speed) is not int or not 30 <= speed <= 300:
-            raise ValueError(f'Motor {mid}: speed must be an integer in 30..300 counts/s')
+        if not valid_motor_speed(speed):
+            raise ValueError(f'Motor {mid}: speed must be an integer in 30..32767 counts/s')
         start, span = limits.arc_for(mid, limits.directions)
         signature = calibration_signature(hand, limits, mid)
         if check_signature and entry.get('calibration') != signature:

@@ -71,7 +71,7 @@ def test_pose_arrow_at_limit_stops_and_turns_red(pose_editor, hand):
     assert serial.registers[2][40] == 0
 
 
-def test_hold_repeat_and_release_use_selected_motor_speed(pose_editor, monkeypatch):
+def test_hold_repeat_and_release_use_shared_speed(pose_editor, monkeypatch):
     page, _ = pose_editor
     worker = Mock(ids=[2], joints=['index_pip'])
     worker.snapshot.return_value = ('Stopped', True, {'index_pip': {'position_counts': 2100}})
@@ -86,7 +86,7 @@ def test_hold_repeat_and_release_use_selected_motor_speed(pose_editor, monkeypat
     assert page.minus.instate(['pressed']) and not page.plus.instate(['pressed'])
     page.after_cancel(page._hold_timer)
     page.begin_hold()
-    worker.hold.assert_called_once_with(-1, 240)
+    worker.hold.assert_called_once_with(-1)
     page.release_arrow()
     worker.halt.assert_called_once()
     page.release_hand()
@@ -152,7 +152,7 @@ def test_named_pose_and_default_persist_without_changing_calibration(hand, recor
 
 @pytest.mark.parametrize('field,value', [('position_counts', -1), ('position_counts', 4096),
     ('position_counts', True), ('speed_counts_s', 29),
-    ('speed_counts_s', 301), ('speed_counts_s', 60.5)])
+    ('speed_counts_s', 32768), ('speed_counts_s', 60.5)])
 def test_invalid_parameters_never_save(hand, recorded_settings, field, value):
     motors = {'2': midpoint_motors(hand, recorded_settings)['2']}
     motors['2'][field] = value
@@ -176,6 +176,7 @@ def test_cross_zero_targets_follow_marked_arc(hand, recorded_settings):
     limits.ENDPOINT_TOLERANCE = 3
     limits.directions = {1: 'Inward'}
     limits.endpoints = {1: {'Outward': 3643, 'Inward': 1191}}
+    limits.pose_revisions = {}
     limits.arc_for.return_value = (3643, 1644)
     assert validate_motors(hand, limits, {'1': dict(position_counts=0, speed_counts_s=180)})
     result = validate_motors(hand, limits, {'1': dict(position_counts=2000, speed_counts_s=180)})
@@ -190,7 +191,7 @@ def test_capture_reads_positions_without_any_register_write(hand, recorded_setti
     assert not serial.writes
 
 
-def test_custom_pose_moves_only_included_motors_at_individual_speeds(hand, recorded_settings):
+def test_custom_pose_moves_only_included_motors_at_shared_speed(hand, recorded_settings):
     serial = attach_serial(hand)
     motors = midpoint_motors(hand, recorded_settings)
     motors = {key: motors[key] for key in ('2', '3')}
@@ -208,7 +209,7 @@ def test_custom_pose_moves_only_included_motors_at_individual_speeds(hand, recor
     for key, entry in motors.items():
         mid = int(key)
         assert abs(hand.motor_client._pos[mid] / RAD_PER_COUNT - entry['position_counts']) <= 4
-        assert any(m == mid and addr == 46 and (value & 32767) == entry['speed_counts_s']
+        assert any(m == mid and addr == 46 and (value & 32767) == 180
                    for m, addr, value in serial.writes)
         assert serial.registers[mid][40] == 0
 
@@ -601,7 +602,7 @@ def test_boundary_replacement_follows_cross_zero_arc(hand, position, expected):
     limits = Mock(MARGIN=35,ENDPOINT_TOLERANCE=3)
     limits.directions = {1:'Inward'}
     limits.endpoints = {1:{'Outward':4000,'Inward':204}}
-    limits.arc_for.return_value = (4000,300)
     limits.pose_revisions = {}
+    limits.arc_for.return_value = (4000,300)
     result = validate_motors(hand,limits,{'1':dict(position_counts=position,speed_counts_s=180)})
     assert result['1']['position_counts'] == expected

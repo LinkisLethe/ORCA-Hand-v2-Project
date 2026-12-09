@@ -236,7 +236,9 @@ def test_acquisition_only_reads_positions_and_checks_saved_limits(hand, recorded
 
 
 def test_demo_follow_uses_recorded_targets_configured_speed_and_stops_on_edit(hand, recorded_settings):
+    from orca_core.motion_speed import save_action_speed
     bridge, settings, serial = make_bridge(hand, recorded_settings)
+    save_action_speed(recorded_settings, 120)
     data = install_demo(hand, settings, recorded_settings)
     hand.motor_client._pos[2] = 2300 * RAD_PER_COUNT
     try:
@@ -245,7 +247,7 @@ def test_demo_follow_uses_recorded_targets_configured_speed_and_stops_on_edit(ha
         bridge.targets['index_pip'] = 70
         bridge.step(frame(settings, {'index_pip': 70}))
         assert bridge.feedback['index_pip']['target_counts'] == 1900
-        assert serial.registers[2][46] & 32767 == settings.get('motor_speed_counts_s', 30)
+        assert serial.registers[2][46] & 32767 == 120
         assert set(mid for mid, _, _ in serial.writes) == {2}
         data['poses'].pop()
         save_store(recorded_settings, data)

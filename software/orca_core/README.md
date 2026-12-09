@@ -112,7 +112,7 @@ Do not open two programs on the same serial port.
 The desk automatically attempts a connection once at startup, using the configured
 automatic port discovery. Connection failure exposes **Retry connection**; manual
 disconnect stays disconnected until **Connect device** is clicked. When a saved
-connection pose is selected, its motors move together using their saved speeds and
+connection pose is selected, its motors move together using the shared action speed and
 the existing legacy controller. Each motor stops independently at its target;
 initialization finishes for all motors before movement starts.
 Within 35 counts of the target, speeds above 60 drop to 60 counts/s for the final approach.
@@ -145,11 +145,10 @@ Open **05 Pose settings** or **Default & special poses** on Connection.
    **Read current positions** fills the draft from
    live feedback without moving motors.
 2. Select a motor row. Set **Target (counts)** (0-4095), then **Apply motor**.
-   Speeds are retained internally from the saved pose (new entries use 180 counts/s).
    Clear **Include motor** to leave that motor
    untouched when executing this pose. The table includes all 17 configured motors.
    You can also use the on-screen arrows or keyboard Left/Right to move the selected
-   motor: tap for an 11-count step, hold for continuous motion at its selected speed,
+   motor: tap for an 11-count step, hold for continuous motion at the shared action speed,
    and release to stop. Recorded limits remain active; the blocked arrow turns red.
    After movement stops, its measured position fills Target in the unsaved draft.
    Select a table row to use keyboard arrows; while typing in an entry they edit
@@ -173,6 +172,9 @@ Changed endpoint/direction calibration requires reviewing and re-saving named po
 Pose files are saved as `motor_poses.json` beside the selected hand's
 `calibration.yaml`; they do not replace endpoint records or change the legacy motor
 controller. Without a startup selection, connecting sends no pose movement.
+
+## 动作速度
+在控制台左下角填写「动作速度（计数／秒）」，点「应用」保存到本机。默认值是 180。长按、姿态回放、猜拳和实时跟随在每次启动时读取同一个值，包含手势跟随中的拇指。旧版保存的倍率按 180 的基准换算。短按点动、限位标定和接近行程边界时的减速照常执行。较高速度接近姿态或跟随目标时会更早减速。
 
 ## Control and calibration
 

@@ -15,10 +15,12 @@ import webbrowser
 
 from .limit_debug import LimitDebugSession
 from .limit_debug_ui import LimitDebugWindow
+from .motion_speed import (
+    DEFAULT_ACTION_SPEED, MIN_MOTOR_SPEED, MAX_MOTOR_SPEED, load_action_speed, save_action_speed,
+)
 from .motor_poses import PoseValidationError
 from .utils.tk_display import display_scale, enable_high_dpi
 from .utils.tk_theme import apply_theme, BG, INK, MUTED, ACCENT, FONT
-from .utils.record_labels import direction_label, joint_label
 from .utils.process_lifetime import RELOAD_GUI, run_gui
 from .rps_motion import GamePoseTasks
 
@@ -332,6 +334,11 @@ class LauncherWindow:
         self.config_path = tk.StringVar(root)
         self.debug_enabled = tk.BooleanVar(root, value=False)
         self.status = tk.StringVar(root, value='Ready / Choose a configuration to connect')
+        self.action_speed = tk.StringVar(root, value=str(DEFAULT_ACTION_SPEED))
+        try:
+            self.action_speed.set(str(load_action_speed(self.settings_path)))
+        except (OSError, ValueError) as exc:
+            self.status.set(tr('Cannot read action speed') + '  ' + tr(str(exc)))
         self.connection = tk.StringVar(root, value='Disconnected')
         self.protection = tk.StringVar(root, value='Pending calibration')
         self.summary = tk.StringVar(root, value='Loading references...')
@@ -352,12 +359,21 @@ class LauncherWindow:
                  font=(FONT, 8)).pack(anchor='w', padx=p(28), pady=(p(2), p(34)))
         self._nav(sidebar, 'home', '01   Connection', self.show_home)
         self._nav(sidebar, 'joints', '02   Joint control', self.show_joints)
-        self._nav(sidebar, 'references', '03   Limit references', self.show_references)
         self._nav(sidebar, 'vision', '04   Hand tracking', self.show_vision)
         self._nav(sidebar, 'poses', '05   Pose settings', self.show_poses)
         self._nav(sidebar, 'game', '06   Rock Paper Scissors', self.show_game)
         sidebar_footer = tk.Frame(sidebar, bg='#122238')
         sidebar_footer.pack(side='bottom', fill='x', padx=p(18), pady=p(24))
+        tk.Label(sidebar_footer, text=tr('Action speed (counts/s)'), fg='white', bg='#122238',
+                 font=(FONT, 10)).pack(anchor='w', pady=(0, p(4)))
+        speed_row = tk.Frame(sidebar_footer, bg='#122238')
+        speed_row.pack(fill='x', pady=(0, p(12)))
+        speed_input = ttk.Spinbox(speed_row, from_=MIN_MOTOR_SPEED, to=MAX_MOTOR_SPEED, increment=10,
+                                  textvariable=self.action_speed, width=6)
+        speed_input.pack(side='left')
+        speed_input.bind('<Return>', lambda _event: self.apply_action_speed())
+        ttk.Button(speed_row, text=tr('Apply speed'), style='Launch.TButton',
+                   command=self.apply_action_speed).pack(side='right')
         self.reload_button = ttk.Button(sidebar_footer, text=tr('Reload version'),
                                         style='Launch.TButton', command=self.reload_version)
         self.reload_button.pack(fill='x', pady=(0, p(12)))
@@ -373,12 +389,10 @@ class LauncherWindow:
             label.bind('<Configure>', self._wrap_sidebar_label)
         workspace = tk.Frame(root, bg=self.BG)
         workspace.pack(side='left', fill='both', expand=True, padx=p(24), pady=p(22))
-        footer = tk.Frame(workspace, bg=self.BG)
-        footer.pack(side='bottom', fill='x', pady=(p(16), 0))
-        tk.Label(footer, textvariable=display_var(self.status), bg=self.BG, fg=self.MUTED,
+        self.footer = tk.Frame(workspace, bg=self.BG)
+        self.footer.pack(side='bottom', fill='x', pady=(p(12), 0))
+        tk.Label(self.footer, textvariable=display_var(self.status), bg=self.BG, fg=self.MUTED,
                  font=(FONT, 10), wraplength=p(760), justify='left').pack(anchor='w')
-        self._label(footer, 'Connection moves to the default pose. Configure it in Pose settings. Esc stops movement.',
-                    color=self.MUTED, size=9).pack(anchor='w', pady=(p(8), 0))
         self.page_host = tk.Frame(workspace, bg=self.BG)
         self.page_host.pack(fill='both', expand=True)
         body = tk.Frame(self.page_host, bg=self.BG)
@@ -424,8 +438,6 @@ class LauncherWindow:
         actions.pack(fill='x', pady=(p(18), 0))
         self.start_button = ttk.Button(actions, text=tr('Connect device  →'), style='Primary.TButton', command=self.start)
         self.start_button.pack(side='left')
-        self.check_button = ttk.Button(actions, text=tr('Setup details'), style='Launch.TButton', command=self.show_readiness)
-        self.check_button.pack(side='left', padx=p(8))
         self.observation_button = ttk.Button(actions, text=tr('Limit observation'), style='Launch.TButton', command=self.open_observation)
         self.observation_button.pack(side='left')
         self.live_view_button = ttk.Button(actions, text=tr('Open live 3D view'),
@@ -536,6 +548,10 @@ class LauncherWindow:
         if self.active_page is not None:
             self.pages[self.active_page].pack_forget()
         self.pages[key].pack(fill='both', expand=True)
+        if key in ('home', 'readiness'):
+            self.footer.pack(side='bottom', fill='x', pady=(self.px(12), 0), before=self.page_host)
+        else:
+            self.footer.pack_forget()
         self.active_page = key
         for name, button in self.nav_buttons.items():
             button.configure(bg='#24445b' if name == key else '#122238',
@@ -734,6 +750,16 @@ class LauncherWindow:
                 child.destroy()
             self.status.set(f'Cannot open debug window: {exc}')
 
+    def apply_action_speed(self):
+        try:
+            speed = int(self.action_speed.get())
+            save_action_speed(self.settings_path, speed)
+        except (OSError, ValueError) as exc:
+            self.status.set(tr('Cannot save action speed') + '  ' + tr(str(exc)))
+            return
+        self.action_speed.set(str(speed))
+        self.status.set(tr('Action speed saved for the next movement') + f'  {speed} counts/s')
+
     def toggle_live_view(self):
         if self.live_view is not None:
             self._close_live_view()
@@ -879,10 +905,14 @@ class LauncherWindow:
         self._after = self.root.after(200, self._poll)
 
     def _refresh_limit_status(self, hand):
-        """Display saved readiness automatically, without starting a serial sampler."""
+        """Report usable limits only for a connected hand."""
+        state = self.controller.snapshot()[0]
+        if state != 'connected' or hand is None:
+            self._limit_status_stamp = None
+            self.protection.set('Connection error' if state == 'error' else 'Disconnected')
+            self.summary.set('Connect the hand to check its motor limits.')
+            return
         try:
-            from types import SimpleNamespace
-            from .hand_config import OrcaHandConfig
             from .legacy_control import LegacyLimits
             from .commissioning import limit_store_path
             from .manual_limits import direction_path
@@ -890,12 +920,6 @@ class LauncherWindow:
             config_path = Path(self.config_path.get().strip() or DEFAULT_HAND_CONFIG)
             paths = [config_path, self.settings_path.parent / 'vision_teleop.json',
                      self.settings_path.parent / 'servo_limits.json']
-            config_stamp = (str(config_path), config_path.stat().st_mtime_ns)
-            if hand is None:
-                if getattr(self, '_limit_config_stamp', None) != config_stamp:
-                    self._limit_config = SimpleNamespace(config=OrcaHandConfig.from_config_path(str(config_path)))
-                    self._limit_config_stamp = config_stamp
-                hand = self._limit_config
             paths += [limit_store_path(hand), direction_path(hand)]
             stamp = (id(hand), *(p.stat().st_mtime_ns if p.exists() else None for p in paths))
             if stamp == getattr(self, '_limit_status_stamp', None):
@@ -910,62 +934,6 @@ class LauncherWindow:
         except Exception as exc:
             self.protection.set('Cannot load limits')
             self.summary.set(str(exc))
-
-    def show_references(self):
-        try:
-            session = reference_session(self.settings_path)
-            _, _, hand = self.controller.snapshot()
-            if hand is not None:
-                from .manual_control import motor_records
-                for record in motor_records(hand, self.settings_path.parent / 'vision_teleop.json'):
-                    if not record['saved']:
-                        continue
-                    session.endpoints[record['motor']] = dict(joint_description=record['label'], endpoints=[
-                        dict(point, direction=point.get('direction', 'Unlabelled'),
-                             single_turn_angle_deg=point['position_counts'] * 360 / 4096,
-                             current_at_mark_ma=point.get('current_ma'))
-                        for point in record['endpoints'].values()])
-            motion_path = self.settings_path.parent / 'vision_teleop.json'
-            hardware = json.loads(motion_path.read_text(encoding='utf-8')).get('hardware', {}) if motion_path.exists() else {}
-            limits = hardware.get('position_limits_counts', {})
-            imported = hardware.get('legacy_limit_import', {})
-            pending = isinstance(imported, dict) and bool(imported) and imported.get('coordinates_confirmed') is not True
-            page = self._new_page('references', 'Limit references',
-                                  'Recorded motor endpoints supply bounded manual calibration. Joint-angle mapping is separate.')
-            if pending:
-                self._label(page, 'Recorded limits loaded / Joint control uses each motor independently; current position is checked before movement.',
-                            color=self.MUTED, size=10).pack(anchor='w', pady=(0, self.px(8)))
-            ttk.Button(page, text=tr('Refresh'), command=self.show_references, style='Launch.TButton').pack(anchor='e', pady=(0, self.px(12)))
-            table = tk.Frame(page, bg='white')
-            table.pack(fill='both', expand=True)
-            tree = ttk.Treeview(table, columns=('id', 'joint', 'direction', 'angle', 'current', 'source', 'limits'),
-                                show='headings', style='Launch.Treeview')
-            for key, title, width in zip(tree['columns'], ('Motor', 'Joint', 'Direction', 'Servo shaft angle', 'Marked current', 'Source', 'Control limits (counts)'), (60, 150, 70, 110, 110, 140, 190)):
-                tree.heading(key, text=tr(title), anchor='center')
-                tree.column(key, width=self.px(width), minwidth=self.px(width),
-                            anchor='center', stretch=key not in ('id', 'direction'))
-            scrollbar = ttk.Scrollbar(table, orient='vertical', command=tree.yview)
-            horizontal = ttk.Scrollbar(table, orient='horizontal', command=tree.xview)
-            tree.configure(yscrollcommand=scrollbar.set, xscrollcommand=horizontal.set)
-            tree.grid(row=0, column=0, sticky='nsew')
-            scrollbar.grid(row=0, column=1, sticky='ns')
-            horizontal.grid(row=1, column=0, sticky='ew')
-            table.rowconfigure(0, weight=1)
-            table.columnconfigure(0, weight=1)
-            self.reference_tree = tree
-            for mid, entry in sorted(session.endpoints.items()):
-                pair = limits.get(str(mid))
-                interval = f'{pair[0]}..{pair[1]}' if pair else 'Not configured'
-                if pair and pending and mid in imported.get('motor_ids', []):
-                    interval += ' / Recorded' if mid not in imported.get('verified_motor_ids', []) else ' / Verified'
-                for endpoint in entry['endpoints']:
-                    current = endpoint.get('current_at_mark_ma')
-                    tree.insert('', 'end', values=tr((mid, joint_label(entry['joint_description']), direction_label(endpoint['direction']),
-                                f'{endpoint["single_turn_angle_deg"]:.3f}°',
-                                f'{current:.1f} mA' if current is not None else 'Not marked',
-                                'Manual mark' if endpoint.get('source') == 'operator_mark' else 'Original record', interval)))
-        except Exception as exc:
-            self.status.set(f'Cannot read references: {exc}')
 
     def _text_page(self, key, title, description, content, refresh=None):
         from tkinter.scrolledtext import ScrolledText

@@ -34,7 +34,6 @@ class RPSPage(ttk.Frame):
         self._after = None
         self._next_ready = 0
         self._capture_started = False
-        self.camera_index = tk.StringVar(self, '0')
         self.camera_status = tk.StringVar(self, '相机未开启')
         self.readiness = tk.StringVar(self, '请连接机械手，并保存 Rock、Paper、Scissors 三个姿态。')
         self.status = tk.StringVar(self, '点击“开始一局”，倒计时结束后保持手势。')
@@ -43,9 +42,6 @@ class RPSPage(ttk.Frame):
         p = px
         controls = ttk.Frame(self)
         controls.pack(fill='x', pady=(0, p(8)))
-        ttk.Label(controls, text='摄像头').pack(side='left')
-        self.camera_input = ttk.Spinbox(controls, from_=0, to=20, width=3, textvariable=self.camera_index)
-        self.camera_input.pack(side='left', padx=p(6))
         self.camera_button = ttk.Button(controls, text='开启 / 重试相机', command=self.start_camera)
         self.camera_button.pack(side='left')
         ttk.Button(controls, text='停止相机', command=self.release_hand).pack(side='left', padx=p(6))
@@ -53,11 +49,9 @@ class RPSPage(ttk.Frame):
         ttk.Label(self, textvariable=self.status, font=('Segoe UI', 17, 'bold'),
                   wraplength=p(760)).pack(anchor='w', pady=p(6))
         ttk.Label(self, textvariable=self.choices, font=('Segoe UI', 12)).pack(anchor='w', pady=(0, p(6)))
-        # Dock instructions/actions first, so they remain visible on short windows.
+        ttk.Label(self, textvariable=self.readiness, wraplength=p(680)).pack(anchor='w', pady=(0, p(4)))
         dock = ttk.Frame(self)
         dock.pack(side='bottom', fill='x')
-        ttk.Label(dock, textvariable=self.camera_status, wraplength=p(760)).pack(anchor='w', pady=p(4))
-        ttk.Label(dock, textvariable=self.readiness, wraplength=p(760)).pack(anchor='w', pady=p(4))
         actions = ttk.Frame(dock)
         actions.pack(fill='x', pady=p(8))
         self.start_button = ttk.Button(actions, text='开始一局', command=self.start_round, style='Primary.TButton')
@@ -65,9 +59,6 @@ class RPSPage(ttk.Frame):
         ttk.Button(actions, text='停止本局 / Esc', command=self.stop, style='Danger.TButton').pack(side='left', padx=p(8))
         self.reset_button = ttk.Button(actions, text='清零比分', command=self.reset_scores)
         self.reset_button.pack(side='right')
-        ttk.Label(dock, text='3 秒倒计时，剩 1 秒时灵巧手提前运动；识别你的手势并等待动作完成后结算。\n'
-                  '可随时重新开局；离开页面或按 Esc 会停止。',
-                  wraplength=p(760)).pack(anchor='w')
         self.canvas = tk.Canvas(self, width=p(640), height=p(300), background='#14243b', highlightthickness=0)
         self.canvas.pack(fill='both', expand=True, pady=p(8))
         self.top = self.winfo_toplevel()
@@ -88,10 +79,11 @@ class RPSPage(ttk.Frame):
                 self.tracker = self.tracker_provider()
             if not self.tracker.running:
                 self._reset_recognition()
-                self.tracker.start(int(self.camera_index.get()), 'Right')
+                self.tracker.start(0, 'Right')
             self.camera_status.set('正在开启相机…')
         except Exception as exc:
             self.camera_status.set(f'相机未开启：{exc}')
+            self.status.set(self.camera_status.get())
 
     def _reset_recognition(self):
         self.stabilizer.reset()
@@ -327,7 +319,6 @@ class RPSPage(ttk.Frame):
                                         or self.game.phase != 'idle' else '开始一局')
             self.reset_button.configure(state='disabled' if active else 'normal')
             running = self.tracker is not None and self.tracker.running
-            self.camera_input.configure(state='disabled' if running or active else 'normal')
             self.camera_button.configure(state='disabled' if running or active else 'normal')
         self._after = self.after(50, self.refresh)
 

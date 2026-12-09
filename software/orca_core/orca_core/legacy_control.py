@@ -10,6 +10,7 @@ from .joint_jog import JOINT_LABELS
 from .legacy_motion import LegacyBus, ServoAlarm, StepController, VOLTAGE, position_delta
 from .manual_limits import arc_for, confirm_direction
 from .commissioning import read_limit_store, recorded_endpoints, limit_store_path, write_json_atomic
+from .motion_speed import load_action_speed, valid_motor_speed
 
 
 class LegacyLimits:
@@ -227,8 +228,13 @@ class LegacyJogWorker:
             return True
 
     def hold(self, sign, speed=180):
-        if sign not in (-1, 1) or not 30 <= speed <= 300:
-            raise ValueError('Choose a direction and hold speed in 30..300 counts/s')
+        if sign not in (-1, 1):
+            raise ValueError('Choose an arrow direction')
+        if self.calibration:
+            if not valid_motor_speed(speed) or speed > 300:
+                raise ValueError('Hold speed must be in 30..300 counts/s')
+        else:
+            speed = load_action_speed(self.settings_path)
         with self._lock:
             if self._stop.is_set():
                 return False

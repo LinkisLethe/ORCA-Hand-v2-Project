@@ -270,17 +270,6 @@ def test_home_starts_ready_for_hardware_without_connecting(launcher):
     launcher.controller.factory.assert_not_called()
 
 
-def test_reference_page_displays_imported_control_limits_as_recorded(launcher):
-    settings = json.loads((Path(__file__).resolve().parents[1] / 'vision_teleop.json').read_text(encoding='utf-8'))
-    (launcher.settings_path.parent / 'vision_teleop.json').write_text(json.dumps(settings), encoding='utf-8')
-    launcher.show_references()
-    rows = [launcher.reference_tree.item(item, 'values') for item in launcher.reference_tree.get_children()]
-    assert len(rows) == 32
-    assert {row[-1] for row in rows if row[0] == '2'} == {'1594..3061 / Recorded'}
-    assert {row[-1] for row in rows if row[0] == '17'} == {'419..809 / Recorded'}
-    launcher.controller.factory.assert_not_called()
-
-
 def connect_test_hand(launcher):
     hand = fake_hand()
     hand.motor_client = create_mock_motor_client('sts3215', [2], 'mock', 1_000_000)
@@ -325,11 +314,10 @@ def test_connection_completion_does_not_open_observation(launcher):
     assert launcher.panel is None
 
 
-def test_home_references_are_offline(launcher):
+def test_readiness_and_return_home_are_offline(launcher):
     launcher.config_path.set('chosen.yaml')
-    launcher.show_references()
-    assert launcher.active_page == 'references'
-    assert len(launcher.reference_tree.get_children()) == 32
+    launcher.show_readiness()
+    assert launcher.active_page == 'readiness'
     launcher.show_home()
     assert launcher.active_page == 'home'
     assert launcher.config_path.get() == 'chosen.yaml'
@@ -364,16 +352,15 @@ def test_vision_page_auto_starts_camera_only_on_entry_without_enabling_motors(la
     assert not page.tracker.running
     page.tracker.start.assert_called_once_with(0, 'Right')
     assert page.follower is None
-    assert len(page.table.get_children()) == 16
+    assert len(page.tracker.settings['joint_mapping']) == 16
     page.pause()
     page.refresh()
     page.tracker.start.assert_called_once_with(0, 'Right')
-    page.camera_index.set(1)
     launcher.show_home()
     page.tracker.preload.assert_not_called()
     launcher.show_vision()
     assert page.tracker.start.call_count == 2
-    page.tracker.start.assert_called_with(1, 'Right')
+    page.tracker.start.assert_called_with(0, 'Right')
     assert launcher.vision_page is page
     launcher.controller.factory.assert_not_called()
     assert not any(child.winfo_class() == 'Toplevel' for child in launcher.root.winfo_children())
@@ -424,14 +411,16 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
     page._mapping_next_refresh = 0
     page.refresh_mappings()
     assert page._mapping_ready
-    assert page._mapping_rows['index_pip'] == '2 / Ready'
-    assert 'direction_at_max' in page._mapping_rows['index_abd']
+    _, mappings, skipped = ui.build_mappings(raw_hand, page.tracker.settings, page.settings_path)
+    assert mappings['index_pip'].motor == 2
+    assert 'direction_at_max' in skipped['index_abd']
+    assert page.mapping_status.get() == f'{len(mappings)} 个关节可用 · {len(skipped)} 个暂不参与'
     with monkeypatch.context() as broken:
         broken.setattr(ui, 'build_mappings', Mock(side_effect=ValueError('Missing reference')))
         page._mapping_next_refresh = 0
         page.refresh()
         assert page.mapping_status.get() == 'Missing reference'
-        assert page.table.item('index_pip', 'values')[-1] in ('Mapping unavailable', '映射未就绪')
+        assert not page._mapping_ready
     page._mapping_next_refresh = 0
     page.refresh_mappings()
     assert not hasattr(page, 'confirm_button')
@@ -444,7 +433,7 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
 
 
 def test_joint_controls_are_named_and_embedded_without_hardware(launcher):
-    assert set(launcher.nav_buttons) == {'home', 'joints', 'references', 'vision', 'poses', 'game'}
+    assert set(launcher.nav_buttons) == {'home', 'joints', 'vision', 'poses', 'game'}
     launcher.show_joints()
     page = launcher.joint_page
     assert launcher.active_page == 'joints'
@@ -644,7 +633,9 @@ def test_unconfirmed_joint_is_selectable_but_cannot_move_or_confirm_here(launche
     page.refresh()
     assert page.selected() == ['wrist']
     assert str(page.plus['state']) == 'disabled'
-    assert 'Motor 1' in page.wrist_status.get()
+    page.press(1)
+    assert page.worker is None
+    assert raw_hand.motor_client.port_handler.ser.writes == []
 
 
 def test_switching_control_pages_finishes_previous_controller(launcher):
@@ -703,11 +694,11 @@ def test_joint_dock_stays_visible_at_minimum_window_size(launcher, raw_hand):
     launcher.root.geometry(f'{width}x{height}')
     launcher.root.deiconify()
     launcher.root.update()
-    for button in (page.minus, page.plus, page.stop_button):
+    for button in (page.minus, page.plus):
         assert button.winfo_ismapped()
         assert button.winfo_width() >= button.winfo_reqwidth()
         assert button.winfo_rooty() + button.winfo_height() <= launcher.root.winfo_rooty() + height
-    assert page.plus.winfo_rootx() + page.plus.winfo_width() <= page.stop_button.winfo_rootx()
+    assert page.minus.winfo_rootx() + page.minus.winfo_width() <= page.plus.winfo_rootx()
 
 
 def test_calibration_motor_table_and_mark_without_motion(launcher, raw_hand, monkeypatch):
@@ -808,7 +799,7 @@ def test_mouse_hold_keeps_release_target_enabled_and_stops_on_release(launcher, 
     page.press(1)
     page.after_cancel(page._hold_after)
     page.begin_hold()
-    worker.hold.assert_called_once_with(1, 180)
+    worker.hold.assert_called_once_with(1)
     page.refresh()
     assert str(page.plus['state']) == 'normal'
     assert str(page.minus['state']) == 'disabled'

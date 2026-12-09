@@ -50,12 +50,6 @@ def load_settings(path):
             raise ValueError(f'{key} must be a finite positive number')
     if not 1 <= settings['command_hz'] <= 50:
         raise ValueError('command_hz must be between 1 and 50')
-    speed = settings.get('motor_speed_counts_s')
-    if speed is not None and (type(speed) is not int or not 30 <= speed <= 300):
-        raise ValueError('motor_speed_counts_s must be an integer between 30 and 300')
-    thumb_speed = settings.get('thumb_motor_speed_counts_s', speed)
-    if thumb_speed is not None and (type(thumb_speed) is not int or not 30 <= thumb_speed <= 300):
-        raise ValueError('thumb_motor_speed_counts_s must be an integer between 30 and 300')
     if isinstance(settings['min_confidence'], bool) or not 0.5 <= settings['min_confidence'] <= 1:
         raise ValueError('min_confidence must be between 0.5 and 1')
     supported = {'thumb_mcp', 'thumb_dip'} | {f'{finger}_{joint}' for finger in FINGER_BASES for joint in ('mcp', 'pip')}

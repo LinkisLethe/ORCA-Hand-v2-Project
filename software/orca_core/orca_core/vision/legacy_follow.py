@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from ..commissioning import limit_store_path, write_json_atomic
+from ..motion_speed import DEFAULT_ACTION_SPEED, load_action_speed, target_brake_distance
 from ..legacy_control import LegacyLimits, bus_for
 from ..legacy_motion import StepController
 from ..manual_limits import direction_path
@@ -16,7 +17,7 @@ from .collision_guard import CollisionGuard
 from .demonstration import load_store, store_path as demonstration_path, build_demo_mappings
 from .thumb_root import load_root_path, ROOT_JOINTS
 from .reversal import ReversalGate
-from .finger_pose import load_finger_path, finger_flexion
+from .finger_pose import finger_angles, load_finger_path, normalized_flexion
 from .pose_references import reference_path
 
 
@@ -76,6 +77,17 @@ def _build_unconstrained_mappings(hand, settings, settings_path):
     if demonstration['enabled']:
         limits = LegacyLimits(hand, settings_path)
         mappings, skipped = build_demo_mappings(hand, settings, settings_path, limits, demonstration)
+        # Retargeted thumb-tip flexion already has a signed angle. Other
+        # fingers must not change its target through the full-hand regression.
+        joint = 'thumb_dip'
+        motor = hand.config.joint_to_motor_map.get(joint)
+        if joint in settings['joint_mapping'] and limits.ready(motor):
+            if set(limits.endpoints[motor]) == {'Inward', 'Outward'}:
+                start, span = limits.arc_for(motor, limits.directions)
+                low, high = hand.config.joint_roms_dict[joint]
+                mappings[joint] = EndpointMapping(motor, start, span, low, high,
+                                                  limits.directions[motor] == 'Inward')
+                skipped.pop(joint, None)
         return limits, mappings, skipped
     path = mapping_path(settings_path)
     overrides = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
@@ -127,10 +139,19 @@ class VisualCommandBus:
         return self.bus.sync_speed(ids, speed)
 
 
+def accept_visual_angles(samples, accepted, threshold):
+    """Hold each visual angle until it moves far enough from its accepted value."""
+    for joint, value in samples.items():
+        if joint not in accepted or abs(value - accepted[joint]) >= threshold:
+            accepted[joint] = value
+    return accepted
+
+
 class LegacyFollowBridge(FollowBridge):
     """One bus owner, one original StepController per independently moving motor."""
     poll_interval_s = 0.005
     deadband_counts = 11
+    visual_deadband_deg = 5.0
 
     def __init__(self, settings, settings_path):
         super().__init__(settings)
@@ -141,8 +162,7 @@ class LegacyFollowBridge(FollowBridge):
         self.feedback = {}
         self.collision_guard = None
         self.demonstration_enabled = False
-        self.motor_speed = 60
-        self.thumb_motor_speed = 60
+        self.motor_speed = DEFAULT_ACTION_SPEED
         self.fixed_roots = {}
         self.root_path = None
         self.root_progress = 0.
@@ -151,13 +171,15 @@ class LegacyFollowBridge(FollowBridge):
         self._cancelled = lambda: False
         self.finger_path = None
         self._finger_frame = None
-        self._finger_flexion = {}
+        self._finger_angles = {}
+        self._accepted_angles = {}
+        self._accepted_finger_angles = {}
 
     def validate_frame(self, frame, now):
         super().validate_frame(frame, now)
         if self.settings.get('finger_pose_follow') is not None and frame is not self._finger_frame:
             try:
-                self._finger_flexion = finger_flexion(frame.world_landmarks)
+                self._finger_angles = finger_angles(frame.world_landmarks)
             except (ValueError, TypeError) as exc:
                 raise TrackingUnavailable(f'四指骨架暂不可用：{exc}；等待新画面') from exc
             self._finger_frame = frame
@@ -183,6 +205,8 @@ class LegacyFollowBridge(FollowBridge):
         if self.hand is not None:
             raise ValueError('Stop following before enabling it again')
         self.side = None
+        self._accepted_angles.clear()
+        self._accepted_finger_angles.clear()
         self.validate_frame(frame, monotonic())
         if not hand.is_connected() or hand.motor_client.motor_type != 'sts3215':
             raise ValueError('Connect the STS3215 hand first')
@@ -195,12 +219,7 @@ class LegacyFollowBridge(FollowBridge):
         if not mappings:
             raise ValueError('No visual joints are ready. Mark both endpoints and their directions first.')
         self.demonstration_enabled = load_store(self.settings_path)['enabled']
-        self.motor_speed = self.settings.get('motor_speed_counts_s', 30 if self.demonstration_enabled else 60)
-        if type(self.motor_speed) is not int or not 30 <= self.motor_speed <= 300:
-            raise ValueError('motor_speed_counts_s must be an integer between 30 and 300')
-        self.thumb_motor_speed = self.settings.get('thumb_motor_speed_counts_s', self.motor_speed)
-        if type(self.thumb_motor_speed) is not int or not 30 <= self.thumb_motor_speed <= 300:
-            raise ValueError('thumb_motor_speed_counts_s must be an integer between 30 and 300')
+        self.motor_speed = load_action_speed(self.settings_path)
         if self.demonstration_enabled:
             from .collision import readiness
             if readiness(self.settings_path) is not None:
@@ -311,9 +330,15 @@ class LegacyFollowBridge(FollowBridge):
                 alpha = -math.expm1(-dt / self.settings['smoothing_s'])
                 max_step = dt * self.settings['max_joint_speed_deg_s']
                 model = next((m.model for m in self.mappings.values() if getattr(m, 'model', None) is not None), None)
-                desired = model.targets(frame.targets) if model is not None else frame.targets
+                angles = accept_visual_angles(frame.targets, self._accepted_angles, self.visual_deadband_deg)
+                desired = dict(angles)
+                if model is not None:
+                    desired.update((joint, value) for joint, value in model.targets(angles).items()
+                                   if getattr(self.mappings.get(joint), 'model', None) is model)
                 if self.finger_path is not None:
-                    desired = dict(desired, **self.finger_path.targets(self._finger_flexion))
+                    fingers = accept_visual_angles(self._finger_angles, self._accepted_finger_angles,
+                                                   self.visual_deadband_deg)
+                    desired = dict(desired, **self.finger_path.targets(normalized_flexion(fingers)))
                 if self.root_path is not None:
                     progress = self.root_path.progress_for(self.mappings, desired)
                     cap = max_step / max(self.root_path.extent_deg, 1e-6)
@@ -383,10 +408,16 @@ class LegacyFollowBridge(FollowBridge):
                             if self._cancelled():
                                 raise ValueError('Following stopped')
                             # Preserve endpoint handling; guarded mode caps motor speed.
-                            speed = self.thumb_motor_speed if joint.startswith('thumb_') else self.motor_speed
-                            controller.start([mapping.motor], sign, continuous=True,
-                                             speed=min(speed, collision_speed)
-                                             if collision_speed is not None else speed)
+                            speed = self.motor_speed
+                            if collision_speed is not None:
+                                speed = min(speed, collision_speed)
+                            if speed > 300 and abs(error) <= target_brake_distance(speed):
+                                speed = 60
+                            controller.start([mapping.motor], sign, continuous=True, speed=speed)
+                    elif (controller.speed > 300 and abs(error) <= target_brake_distance(controller.speed)
+                          and mapping.motor not in controller.slowed):
+                        controller.speed = 60
+                        controller.bus.sync_speed([mapping.motor], 60 * sign)
                 self.feedback[joint] = dict(position_counts=position,
                     target_counts=round(mapping.start + target) % 4096,
                     limit_direction=sign if blocked else None,
@@ -403,7 +434,7 @@ class LegacyFollowBridge(FollowBridge):
         return ('Following / Legacy controller / Motors ' + motors
                 + (' / 示范标定映射' if self.demonstration_enabled else '')
                 + (' / 四指独立骨架跟随' if self.finger_path is not None else '')
-                + f' / 四指速度上限 {self.motor_speed}，拇指 {self.thumb_motor_speed} counts/s'
+                + f' / 动作速度 {self.motor_speed} counts/s'
                 + ((' / 拇指根部路径约束：' if self.roots_ready else ' / 等待拇指根部到位：') +
                    ', '.join(f'{self.mappings[j].motor}={v}' for j, v in self.fixed_roots.items())
                    if self.fixed_roots else '')

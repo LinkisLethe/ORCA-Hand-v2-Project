@@ -6,7 +6,6 @@ import webbrowser
 
 from ..utils.timing import monotonic
 from ..utils.tk_theme import FONT, ACCENT
-from ..joint_jog import JOINT_LABELS
 from .tracking import load_settings
 from .upstream import create_tracker
 from .legacy_follow import LegacyFollowWorker, build_mappings
@@ -28,7 +27,7 @@ class VisionPage(ttk.Frame):
         self._after = None
         self._closed = False
         self._image = None
-        self._image_size = None
+        self._preview_size = None
         self._last_sequence = None
         self._camera_error = None
         self._camera_view = None
@@ -36,31 +35,22 @@ class VisionPage(ttk.Frame):
         self._action_error = None
         self._mapping_next_refresh = 0
         self._mapping_ready = False
-        self._mapping_rows = {}
         self._auto_requested = False
         self._auto_ready_since = None
         self._page_enabled = False
         self._shown_once = False
         self._follow_fault = None
-        self.camera_index = tk.StringVar(self, '0')
-        self.side = tk.StringVar(self, 'Right hand')
         self.arming_status = tk.StringVar(self, '')
         self.camera_status = tk.StringVar(self, 'Opening camera...')
-        self.gesture_status = tk.StringVar(self, '手势（预训练模型）：等待右手')
         self.follow_status = tk.StringVar(self, 'View only / No motor commands')
         p = px
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill='both', expand=True)
         self.follow_tab = ttk.Frame(self.notebook)
         self.notebook.add(self.follow_tab, text=tr('Hand tracking'))
-        controls = ttk.Frame(self.follow_tab, style='Card.TFrame', padding=p(12))
-        controls.pack(fill='x', pady=(0, p(12)))
+        controls = ttk.Frame(self.follow_tab, style='Card.TFrame', padding=p(8))
+        controls.pack(fill='x', pady=(0, p(6)))
         self._camera_controls = controls
-        ttk.Label(controls, text=tr('CAMERA'), style='CardTitle.TLabel').pack(side='left')
-        self.camera_input = ttk.Spinbox(controls, from_=0, to=20, textvariable=self.camera_index, width=3)
-        self.camera_input.pack(side='left', padx=(p(6), p(12)))
-        self.side_input = ttk.Label(controls, text='单手跟随（掌心 / 手背）', style='Card.TLabel')
-        self.side_input.pack(side='left', padx=(0, p(12)))
         self.start_button = ttk.Button(controls, text=tr('Retry camera'), command=self.start_camera, style='Primary.TButton')
         self.start_button.pack(side='left')
         ttk.Button(controls, text=tr('Stop camera'), command=self.pause, style='Launch.TButton').pack(side='left', padx=p(8))
@@ -71,47 +61,37 @@ class VisionPage(ttk.Frame):
                                            command=self._open_camera_view_browser)
         # Keep stop/fault reasons above the expanding camera area, visible even
         # when the bottom of the page is clipped on smaller screens.
-        ttk.Label(self.follow_tab, textvariable=self.arming_status, wraplength=p(760)).pack(anchor='w', pady=p(6))
+        ttk.Label(self.follow_tab, textvariable=self.arming_status, wraplength=p(680)).pack(anchor='w', pady=(0, p(3)))
+        self.mapping_status = tk.StringVar(self, 'Connect the hand to load marked endpoints.')
+        ttk.Label(self.follow_tab, textvariable=display_var(self.mapping_status), wraplength=p(680)).pack(anchor='w', pady=(0, p(5)))
         media = ttk.Frame(self.follow_tab)
         media.pack(fill='both', expand=True)
-        media.columnconfigure(0, weight=3)
-        media.columnconfigure(1, weight=2)
+        media.columnconfigure(0, weight=3, minsize=p(250))
         media.rowconfigure(0, weight=1)
-        self.canvas = tk.Canvas(media, width=p(380), height=p(220), background='#14243b', highlightthickness=0)
-        self.canvas.grid(row=0, column=0, sticky='nsew', padx=(0, p(12)))
+        show_model = self.tracker.settings.get('show_retarget_preview') is True
+        self.canvas = tk.Canvas(media, width=p(340), height=p(280), background='#14243b', highlightthickness=0)
+        self.canvas.grid(row=0, column=0, sticky='nsew', padx=(0, p(8) if show_model else 0))
         self.canvas.bind('<Configure>', self._empty_camera)
-        table_frame = ttk.Frame(media)
-        table_frame.grid(row=0, column=1, sticky='nsew')
-        self.table = ttk.Treeview(table_frame, columns=('joint', 'angle', 'motor'), show='headings', height=5, style='Launch.Treeview')
-        self.table.heading('joint', text=tr('Joint'), anchor='center')
-        self.table.heading('angle', text='骨架角度', anchor='center')
-        self.table.heading('motor', text='电机 / 实测 → 目标', anchor='center')
-        self.table.column('joint', width=p(190), minwidth=p(140), anchor='center')
-        self.table.column('angle', width=p(65), minwidth=p(55), anchor='center')
-        self.table.column('motor', width=p(200), minwidth=p(120), anchor='w')
-        scroll = ttk.Scrollbar(table_frame, command=self.table.yview)
-        self.table.configure(yscrollcommand=scroll.set)
-        scroll.pack(side='right', fill='y')
-        self.table.pack(fill='both', expand=True)
-        for joint in self.tracker.settings['joint_mapping']:
-            self.table.insert('', 'end', iid=joint, values=tr((JOINT_LABELS.get(joint, joint), '—')))
-        ttk.Label(self.follow_tab, textvariable=display_var(self.camera_status), wraplength=p(760)).pack(anchor='w', pady=(p(12), p(6)))
-        ttk.Label(self.follow_tab, textvariable=self.gesture_status, wraplength=p(760)).pack(anchor='w')
-        self.backend_status = tk.StringVar(self, self._backend_label())
-        ttk.Label(self.follow_tab, textvariable=display_var(self.backend_status), wraplength=p(760)).pack(anchor='w')
-        self.mapping_status = tk.StringVar(self, 'Connect the hand to load marked endpoints.')
-        ttk.Label(self.follow_tab, textvariable=display_var(self.mapping_status), wraplength=p(760)).pack(anchor='w')
+        self.retarget_preview = None
+        if show_model:
+            from .retarget_preview import BACKGROUND, RetargetPreview
+
+            media.columnconfigure(1, weight=2, minsize=p(285))
+            model_panel = ttk.Frame(media)
+            model_panel.grid(row=0, column=1, sticky='nsew')
+            ttk.Label(model_panel, text='ORCA 重定向预览', style='CardTitle.TLabel').pack(anchor='w', pady=(0, p(4)))
+            self.model_canvas = tk.Canvas(model_panel, width=p(340), height=p(250), background=BACKGROUND, highlightthickness=0)
+            self.model_canvas.pack(fill='both', expand=True)
+            self.retarget_preview = RetargetPreview(self.model_canvas, self.settings_path)
         actions = ttk.Frame(self.follow_tab)
-        actions.pack(fill='x', before=media)
-        ttk.Label(self.follow_tab, textvariable=self.fault_status, foreground='#b42318',
-                  wraplength=p(760)).pack(fill='x', before=actions)
-        self.arm_button = ttk.Button(actions, text=tr('Enable following'), command=self.arm, style='Primary.TButton')
+        actions.pack(fill='x', before=media, pady=(0, p(6)))
+        self.fault_label = ttk.Label(self.follow_tab, textvariable=self.fault_status, foreground='#b42318',
+                                     wraplength=p(680))
+        self.arm_button = ttk.Button(actions, text=tr('Enable following'), command=self.toggle_follow, style='Primary.TButton')
         self.arm_button.pack(side='left')
-        ttk.Button(actions, text=tr('Stop / Release torque'), command=self.stop_follow, style='Danger.TButton').pack(side='left', padx=p(8))
         self.return_button = ttk.Button(actions, text='一键返回自然张开', command=self.return_natural_open)
         self.return_button.pack(side='left', padx=p(4))
         ttk.Button(actions, text=tr('Reload settings'), command=self.reload, style='Launch.TButton').pack(side='right')
-        ttk.Label(self.follow_tab, textvariable=display_var(self.follow_status), wraplength=p(760), foreground=ACCENT).pack(anchor='w', pady=(p(10), 0))
         from .demonstration_ui import DemonstrationPage
         self.demonstration_page = DemonstrationPage(self.notebook, self, manual_callback)
         self.notebook.add(self.demonstration_page, text='示范标定')
@@ -132,16 +112,14 @@ class VisionPage(ttk.Frame):
             return
         self.canvas.delete('placeholder')
         x, y = self.canvas.winfo_width() / 2, self.canvas.winfo_height() / 2
-        self.canvas.create_text(x, y - self.px(14), text=tr('CAMERA VIEW'), fill='#dce8f2',
+        self.canvas.create_text(x, y, text=tr('CAMERA VIEW'), fill='#dce8f2',
                                 font=(FONT, 16, 'bold'), tags='placeholder')
-        self.canvas.create_text(x, y + self.px(16), text=tr('Camera opens automatically on this page'),
-                                fill='#92a8bf', font=(FONT, 10), tags='placeholder')
 
     def start_camera(self):
         self._page_enabled = True
         self._camera_error = None
         try:
-            self.tracker.start(int(self.camera_index.get()), 'Right')
+            self.tracker.start(0, 'Right')
         except Exception as exc:
             self._camera_error = str(exc)
 
@@ -175,7 +153,8 @@ class VisionPage(ttk.Frame):
         if view is None:
             return
         if view.error:
-            self.follow_status.set('虚拟手 3D 打开失败：' + tr(view.error))
+            self._action_error = '虚拟手 3D 打开失败：' + tr(view.error)
+            self.follow_status.set(self._action_error)
             self._close_camera_view()
             return
         if view.url and not self._camera_view_opened:
@@ -206,6 +185,12 @@ class VisionPage(ttk.Frame):
         if self.follower is not None:
             self.follower.fault = None
         self.follow_status.set('跟随开关已打开；丢手时暂停运动，重新识别后继续，开关由你手动关闭。')
+
+    def toggle_follow(self):
+        if self._auto_requested or self._return_pending or self._return_active:
+            self.stop_follow()
+        else:
+            self.arm()
 
     def _start_follow(self):
         self._action_error = None
@@ -310,8 +295,6 @@ class VisionPage(ttk.Frame):
             self.stop_follow()
         self._page_enabled = False
         self.demonstration_page.pause()
-        self.gesture_status.set('手势（预训练模型）：等待右手')
-        self.canvas.delete('gesture')
         self._camera_error = None
         self._suspend_follow()
         if hasattr(self.tracker, 'suspend'):
@@ -319,7 +302,7 @@ class VisionPage(ttk.Frame):
         else:
             self.tracker.stop()
         self._image = None
-        self._image_size = None
+        self._preview_size = None
         self._last_sequence = None
         self.canvas.delete('all')
         self._empty_camera()
@@ -348,13 +331,10 @@ class VisionPage(ttk.Frame):
                 raise ValueError('Camera is still closing; try again shortly')
             self.tracker = create_tracker(load_settings(self.settings_path), self.settings_path)
             self._mapping_next_refresh = 0
-            self.backend_status.set(self._backend_label())
-            self.table.delete(*self.table.get_children())
-            for joint in self.tracker.settings['joint_mapping']:
-                self.table.insert('', 'end', iid=joint, values=tr((JOINT_LABELS.get(joint, joint), '—')))
             self.follow_status.set('Settings reloaded / View only')
             self.start_camera()
         except Exception as exc:
+            self._action_error = str(exc)
             self.follow_status.set(str(exc))
 
     def refresh_mappings(self):
@@ -362,40 +342,17 @@ class VisionPage(ttk.Frame):
             return
         self._mapping_next_refresh = monotonic() + 0.5
         self._mapping_ready = False
-        self._mapping_rows = {}
         state, _, hand = self.hand_provider()
         if state != 'connected' or hand is None:
             self.mapping_status.set('Connect the hand to load marked endpoints.')
             return
         try:
             _, mappings, skipped = build_mappings(hand, self.tracker.settings, self.settings_path)
-            for joint, mapping in mappings.items():
-                self._mapping_rows[joint] = f'{mapping.motor} / Ready'
-            for joint, reason in skipped.items():
-                self._mapping_rows[joint] = f'{hand.config.joint_to_motor_map.get(joint, "--")} / {reason}'
             self._mapping_ready = bool(mappings)
             collision_readiness(self.settings_path)
-            from .demonstration import load_store
-            demos = load_store(self.settings_path)
-            if demos['enabled']:
-                label = (f'示范学习（{len(demos["poses"])} 组）'
-                         if demos.get('method') in ('pose_learning_v1', 'pose_learning_v2') else '示范标定映射')
-                self.mapping_status.set(f'{label}：{len(mappings)} 个关节可用 / {len(skipped)} 个暂不参与；骨架连续驱动、示范修正，保留限位余量。')
-                if self.tracker.settings.get('thumb_root_hold') is not None:
-                    self.mapping_status.set(self.mapping_status.get() + ' 拇指根部仅沿已选两组姿态的配对路径变化。')
-                gains = self.tracker.settings.get('thumb_follow_response', {})
-                if gains:
-                    self.mapping_status.set(self.mapping_status.get() +
-                        f' 拇指屈伸响应：近端×{gains.get("thumb_mcp", 1):g}，末端×{gains.get("thumb_dip", 1):g}。')
-            else:
-                self.mapping_status.set(f'{len(mappings)} joints ready / {len(skipped)} excluded. '
-                    'Model angle range maps to marked travel; legacy 35-count margins remain active. Wrist is manual only.')
-            if self.tracker.settings.get('finger_pose_follow') is not None:
-                self.mapping_status.set(self.mapping_status.get() +
-                    ' 四指屈伸按各自骨架独立跟随，以已保存的张开/握拳位置为参考。')
+            self.mapping_status.set(f'{len(mappings)} 个关节可用 · {len(skipped)} 个暂不参与')
         except Exception as exc:
             self._mapping_ready = False
-            self._mapping_rows.clear()
             self.mapping_status.set(str(exc))
 
     def refresh(self):
@@ -407,83 +364,62 @@ class VisionPage(ttk.Frame):
         frame, status = self.tracker.snapshot()
         self.demonstration_page.tick(frame)
         self.start_button.configure(state='disabled' if self.tracker.running else 'normal')
-        self.camera_input.configure(state='disabled' if self.tracker.running else 'normal')
         fresh = frame is not None and 0 <= monotonic() - frame.timestamp <= self.tracker.settings['frame_timeout_s']
         self._refresh_camera_view(frame, fresh)
+        if self.retarget_preview is not None and self.notebook.select() == str(self.follow_tab):
+            targets = frame.targets if fresh and frame.confidence >= self.tracker.settings['min_confidence'] else None
+            self.retarget_preview.refresh(targets, frame.sequence if fresh else None)
         reason = self._arming_reason(frame, monotonic())
         self._auto_tick(frame, monotonic())
         self._return_tick()
         self.return_button.configure(state='disabled' if self._return_pending or self._return_active else 'normal')
+        phase, feedback = (self.follower.control_snapshot() if self.follower is not None
+                           and hasattr(self.follower, 'control_snapshot') else ('idle', {}))
+        watching = self._auto_requested or self._return_pending or self._return_active
+        stop_message = self.follower.snapshot() if self.follower is not None and not watching else ''
         fault = self._follow_fault or (getattr(self.follower, 'fault', None) if self._auto_requested else None)
+        if isinstance(stop_message, str) and 'Legacy stop not confirmed' in stop_message:
+            fault = stop_message
         if fault:
             from .recovery import explain_fault
             hand = self.hand_provider()[2]
             self.fault_status.set(explain_fault(fault, getattr(getattr(hand, 'config', None), 'joint_to_motor_map', {})))
         else:
-            self.fault_status.set(self._action_error or '')
-        phase, feedback = (self.follower.control_snapshot() if self.follower is not None
-                           and hasattr(self.follower, 'control_snapshot') else ('idle', {}))
-        title = {'running': '实时跟随中', 'starting': '正在启动', 'stopping': '正在停止',
-                 'fault': '故障暂停，请查看原因'}.get(
-            phase, '等待手部，自动跟随' if self._auto_requested else '开启实时跟随')
-        if self._auto_requested and self._follow_fault and phase not in ('starting', 'stopping'):
-            title = '故障暂停，请查看原因'
-        elif not self._auto_requested and phase == 'fault':
-            title = '开启实时跟随'
-        self.arm_button.configure(text=title, state='disabled' if self._auto_requested or self._return_pending or self._return_active or phase in
-                                  ('starting', 'stopping', 'running') else 'normal')
+            self.fault_status.set(self._action_error or self._camera_error or '')
+        if self.fault_status.get() and not self.fault_label.winfo_manager():
+            self.fault_label.pack(fill='x', before=self.canvas.master, pady=(0, self.px(5)))
+        elif not self.fault_status.get():
+            self.fault_label.pack_forget()
+        title = '正在停止…' if phase == 'stopping' else ('停止跟随' if watching else '开启实时跟随')
+        self.arm_button.configure(text=title, state='disabled' if phase == 'stopping' else 'normal')
         if phase == 'running':
             driving = sum(bool(row['moving']) for row in feedback.values())
-            self.arming_status.set(f'实时跟随运行中：{driving} 个电机正在下发运动指令；右表显示实测位置 → 目标位置。')
+            self.arming_status.set(f'实时跟随中 · {driving} 个舵机正在移动')
         elif phase == 'starting':
             self.arming_status.set('正在启动控制器并读取当前位置。')
         elif phase == 'stopping':
             self.arming_status.set('正在停止并释放扭矩。')
+        elif isinstance(stop_message, str) and stop_message.startswith('Following stopped / Torque released'):
+            self.arming_status.set('已停止跟随，扭矩已释放')
         else:
             self.arming_status.set(self._action_error or
                 (('自动跟随已开启：' if self._auto_requested else '') + (reason or '已就绪，可以开启实时跟随。')))
         self.camera_status.set(self._camera_error or (status + (f' · 识别置信度 {frame.confidence:.0%}' if fresh else '')))
-        if frame is not None and frame.rgb is not None and frame.sequence != self._last_sequence:
+        size = (max(1, self.canvas.winfo_width()), max(1, self.canvas.winfo_height()))
+        if frame is not None and frame.rgb is not None and (frame.sequence != self._last_sequence or size != self._preview_size):
             try:
                 from PIL import Image, ImageTk
                 image = Image.fromarray(frame.rgb)
-                image.thumbnail((max(1, self.canvas.winfo_width()), max(1, self.canvas.winfo_height())))
+                scale = min(size[0] / image.width, size[1] / image.height)
+                image = image.resize(tuple(max(1, round(n * scale)) for n in image.size), Image.Resampling.BILINEAR)
                 self._image = ImageTk.PhotoImage(image, master=self)
-                self._image_size = image.size
                 self.canvas.delete('all')
                 self.canvas.create_image(self.canvas.winfo_width() / 2, self.canvas.winfo_height() / 2, image=self._image)
                 self._last_sequence = frame.sequence
+                self._preview_size = size
             except Exception as exc:
-                self.camera_status.set(f'Image display failed: {exc}')
-        from .pretrained_gestures import LABELS, validated_gesture
-        visible_hand = (fresh and frame.confidence >= self.tracker.settings['min_confidence']
-                        and getattr(frame, 'world_landmarks', None) is not None)
-        gesture, score = (validated_gesture(getattr(frame, 'gesture', None), getattr(frame, 'gesture_score', 0))
-                          if visible_hand else (None, 0.0))
-        label = LABELS[gesture] if gesture else ('未识别' if visible_hand else '等待右手')
-        caption = label + (f' {score:.0%}' if gesture else '')
-        self.gesture_status.set('手势（预训练模型）：' + caption)
-        if visible_hand and self._image_size is not None:
-            from .gesture_ui import draw_gesture
-            from .gestures import GestureMatch
-            draw_gesture(self.canvas, frame, GestureMatch(caption, score, 'pretrained'), self._image_size)
-        else:
-            self.canvas.delete('gesture')
-        state, _, hand = self.hand_provider()
-        fallback = 'Mapping unavailable' if state == 'connected' and hand is not None else 'Disconnected'
-        for joint in self.table.get_children():
-            value = frame.targets.get(joint) if fresh and frame.targets is not None else None
-            motor_text = self._mapping_rows.get(joint, fallback)
-            row = feedback.get(joint)
-            if row is not None:
-                state = ('等待拇指让位' if row.get('held_for_thumb') else
-                         '等待换向停稳' if row.get('reversal_wait') else
-                         '限位' if row['limit_direction'] else '驱动中' if row['moving'] else '已到目标')
-                if row.get('fixed_root'):
-                    state += '（根部路径约束）'
-                motor_text = f'{motor_text.split(" / ")[0]} / {row["position_counts"]} → {row["target_counts"]} · {state}'
-            self.table.item(joint, values=tr((JOINT_LABELS.get(joint, joint), f'{value:.1f}°' if value is not None else '—',
-                                          motor_text)))
+                self._camera_error = f'Image display failed: {exc}'
+                self.camera_status.set(self._camera_error)
         if not fresh and frame is not None:
             self.camera_status.set('Stale frame / No new following commands')
         if self.follower:
@@ -495,10 +431,7 @@ class VisionPage(ttk.Frame):
         self.winfo_toplevel().unbind('<Escape>', self._escape_binding)
         if self._after:
             self.after_cancel(self._after)
+        if self.retarget_preview is not None:
+            self.retarget_preview.close()
         self.release_hand()
         self.tracker.stop()
-
-    def _backend_label(self):
-        if self.tracker.settings.get('source') == 'upstream':
-            return '画面只放一只手 / 掌心、手背均参与骨架跟踪 / 16 个手指关节 / 不含手腕'
-        return 'Local geometry / 10 flexion joints'

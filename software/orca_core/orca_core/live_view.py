@@ -75,6 +75,28 @@ def preview_angle(counts, measured, estimated):
     return None, False
 
 
+def load_right_urdf(settings_path):
+    from yourdfpy import URDF
+
+    root = Path(settings_path).parent
+    config = json.loads((root / 'upstream_teleop.json').read_text(encoding='utf-8'))
+    model_path = root / config['models']['Right']['urdf']
+    package = model_path.parents[3]
+
+    def mesh_file(fname):
+        return str(package / fname.removeprefix('package://orcahand_description/'))
+
+    xml = ET.parse(model_path)
+    if any(not Path(mesh_file(mesh.attrib['filename'])).is_file()
+           for mesh in xml.findall('.//visual/geometry/mesh')):
+        raise FileNotFoundError('scripts/setup_live_view.py')
+    return URDF.load(str(model_path), filename_handler=mesh_file, load_collision_meshes=False)
+
+
+def camera_model_angles(targets, ranges):
+    return [min(high, max(low, targets.get(joint, 0))) for joint, (low, high) in ranges.items()]
+
+
 class HandModelView:
     """Host the shared browser model in one worker."""
 
@@ -95,20 +117,7 @@ class HandModelView:
         try:
             import viser
             from viser.extras import ViserUrdf
-            from yourdfpy import URDF
-
-            root = self.settings_path.parent
-            config = json.loads((root / 'upstream_teleop.json').read_text(encoding='utf-8'))
-            model_path = root / config['models']['Right']['urdf']
-            package = model_path.parents[3]
-            xml = ET.parse(model_path)
-            def mesh_file(fname):
-                return str(package / fname.removeprefix('package://orcahand_description/'))
-
-            if any(not Path(mesh_file(mesh.attrib['filename'])).is_file()
-                   for mesh in xml.findall('.//visual/geometry/mesh')):
-                raise FileNotFoundError('scripts/setup_live_view.py')
-            model = URDF.load(str(model_path), filename_handler=mesh_file, load_collision_meshes=False)
+            model = load_right_urdf(self.settings_path)
             if self._stop.is_set():
                 return
             server = viser.ViserServer(host='127.0.0.1', port=8098, label=self._title)
@@ -187,7 +196,7 @@ class CameraHandView(HandModelView):
                 if tracked:
                     status.content = '等待右手。画面保留上一次识别的姿态。'
                 continue
-            angles = [min(high, max(low, targets.get(joint, 0))) for joint, (low, high) in ranges.items()]
+            angles = camera_model_angles(targets, ranges)
             view.update_cfg(np.radians(angles))
             count = len(ranges.keys() & targets.keys())
             status.content = f'右手已识别 · 预览 {count} 个关节。'
