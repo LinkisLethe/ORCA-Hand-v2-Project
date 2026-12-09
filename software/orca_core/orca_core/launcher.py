@@ -191,7 +191,7 @@ class ConnectionController(GamePoseTasks):
                     hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
                     ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
                     require_all=True, target_pose=target, source_paths=(sample_path(self.recovery_settings),),
-                    stage_fist=slot == 'flex_closed')
+                    stage_fist=slot == 'flex_closed', stage_open=slot == 'flex_open')
             except PoseTargetNotReached as exc:
                 return str(exc)
             if not result.success:

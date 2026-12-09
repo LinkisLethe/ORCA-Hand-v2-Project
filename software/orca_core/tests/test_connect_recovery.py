@@ -11,6 +11,8 @@ from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 from orca_core.launcher import ConnectionController
 from orca_core.commissioning import limit_store_path, recorded_endpoints
 from orca_core.manual_limits import confirm_direction
+from orca_core.motor_poses import save_pose
+from orca_core.vision.axis_calibration import FLEXION_JOINTS, THUMB_JOINTS
 from tests.test_commissioning import hand, recorded_settings
 from tests.legacy_serial_fixture import attach_serial
 from tests.test_launcher import fake_hand
@@ -76,6 +78,49 @@ def test_stop_during_motion_releases_before_return(hand, recorded_settings):
     assert 'cancelled' in recover_on_connect(hand, recorded_settings, cancel, Mock(), pose_id='midpoint')
     assert serial.registers[2][TORQUE] == 0
     assert serial.registers[2][46] == 0
+
+
+@pytest.mark.parametrize('name', ['rock', 'paper'])
+def test_finger_and_thumb_overlap_uses_measured_halfway_across_encoder_zero(hand, recorded_settings, name):
+    serial = attach_serial(hand)
+    ids = hand.config.joint_to_motor_map
+    finger_ids, thumb_ids = {ids[j] for j in FLEXION_JOINTS}, {ids[j] for j in THUMB_JOINTS}
+    lead, follow = (finger_ids, thumb_ids) if name == 'rock' else (thumb_ids, finger_ids)
+    arc = (3500, 1500)
+    points = {'lower': {'direction': 'Inward', 'position_counts': arc[0]},
+              'upper': {'direction': 'Outward', 'position_counts': (arc[0] + arc[1]) % 4096}}
+    rows, targets, origins, goals = {}, {}, {}, {}
+    for mid in sorted(finger_ids | thumb_ids):
+        rows[str(mid)] = {'endpoints': points}
+        confirm_direction(hand, mid, points, 'Outward')
+        low, high = 350, 750 + 10 * mid
+        origins[mid], goals[mid] = (low, high) if name == 'rock' else (high, low)
+        hand.motor_client._pos[mid] = ((arc[0] + origins[mid]) % 4096) * RAD_PER_COUNT
+        targets[str(mid)] = dict(position_counts=(arc[0] + goals[mid]) % 4096, speed_counts_s=180)
+    limit_store_path(hand).write_text(json.dumps({'motors': rows}), encoding='utf-8')
+    pose = save_pose(hand, recorded_settings, None, name, targets)
+    original_store = serial.store
+    first_nonzero = []
+    gate_observation = {}
+
+    def observe(mid, address, data):
+        if address == 46 and int.from_bytes(data, 'little'):
+            first_nonzero.append(mid)
+            if mid in follow and not gate_observation:
+                for motor in lead:
+                    position = round(hand.motor_client._pos[motor] / RAD_PER_COUNT) % 4096
+                    gate_observation[motor] = LegacyLimits.position_offset(position, arc)
+        return original_store(mid, address, data)
+
+    serial.store = observe
+    cancel = threading.Event()
+    cancel.wait = lambda seconds: False
+    assert 'Moved to' in recover_on_connect(hand, recorded_settings, cancel, Mock(), pose_id=pose)
+    assert first_nonzero[0] in lead and set(gate_observation) == lead
+    progress = [(gate_observation[mid] - origins[mid]) / (goals[mid] - origins[mid]) for mid in lead]
+    assert min(progress) >= .5
+    assert min(progress) < .95
+    assert all(serial.registers[mid][TORQUE] == 0 for mid in finger_ids | thumb_ids)
 
 
 def test_all_17_marked_motors_center_including_cross_zero_wrist(hand, recorded_settings):

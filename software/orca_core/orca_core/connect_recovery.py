@@ -35,7 +35,7 @@ class PoseMotionResult:
 
 def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None,
                        *, require_all=False, target_pose=None, source_paths=(), skip_unready=False, hold_s=0.0,
-                       speed_cap=None, stage_fist=False):
+                       speed_cap=None, stage_fist=False, stage_open=False):
     """Execute a bounded pose; strict callers receive a structured outcome.
 
     ``require_all`` is for game rounds: skipped motors fail preflight, and a
@@ -85,14 +85,18 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     pose_name, custom, blocked = resolve()
     joint_to_motor = hand.config.joint_to_motor_map
     thumb_motors = {mid for joint, mid in joint_to_motor.items() if joint.startswith('thumb_')}
-    staged = bool(custom and (stage_fist or pose_name.strip().casefold() in ('rock', '握拳', '石头'))
-                  and thumb_motors.intersection(map(int, custom)))
-    if staged:
-        flexion_motors = {str(mid) for joint, mid in joint_to_motor.items()
-                          if joint.startswith(('index_', 'middle_', 'ring_', 'pinky_'))
-                          and joint.endswith(('_mcp', '_pip'))}
-        if len(flexion_motors) != 8 or not flexion_motors <= custom.keys():
-            raise PoseValidationError('握拳需要四指的全部屈伸目标，才能在四指到位后收拇指。')
+    chosen = {int(mid) for mid in custom} if custom is not None else set()
+    name = pose_name.strip().casefold()
+    closing = bool(chosen & thumb_motors and (stage_fist or name in ('rock', '握拳', '石头')))
+    opening = bool(chosen & thumb_motors and chosen - thumb_motors
+                   and (stage_open or name in ('paper', '张手', '布', 'naturally open', '自然张开')))
+    staged = closing or opening
+    flexion_motors = {mid for joint, mid in joint_to_motor.items()
+                      if joint.startswith(('index_', 'middle_', 'ring_', 'pinky_'))
+                      and joint.endswith(('_mcp', '_pip'))}
+    if closing and (len(flexion_motors) != 8 or not flexion_motors <= chosen):
+        raise PoseValidationError('握拳需要四指的全部屈伸目标，才能在四指过半后收拇指。')
+    gate_motors = thumb_motors if opening else flexion_motors
     strict = require_all or staged
 
     def check():
@@ -115,6 +119,9 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                 if self.staging:
                     self.pending.update({mid: speed for mid in ids})
                     return
+            if self.staging and not speed:
+                for mid in ids:
+                    self.pending.pop(mid, None)
             return bus.sync_speed(ids, speed)
 
         def launch(self):
@@ -129,6 +136,50 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     command_bus = GuardedBus()
     controllers, active = {}, {}
     plans, completed = [], []
+    positions, gates = {}, {}
+
+    def controller_for(mid):
+        controller = controllers.get(mid)
+        if controller is None:
+            controller = StepController(command_bus, limits)
+            controller.directions = dict(limits.directions)
+            controllers[mid] = controller
+        return controller
+
+    def start_batch(batch, *, first=False):
+        command_bus.staging = True
+        new = {}
+        for mid, (start, span, target), speed in batch:
+            check()
+            with hand.motor_client._bus_lock:
+                position = bus.read_position(mid)
+                offset = LegacyLimits.position_offset(position, (start, span))
+                positions[mid] = offset
+                if abs(target - offset) <= 3:
+                    continue
+                if speed > 300 and abs(target - offset) <= target_brake_distance(speed):
+                    speed = 60
+                sign = 1 if target > offset else -1
+                controller = controller_for(mid)
+                check()
+                controller.start([mid], sign, continuous=True, speed=speed)
+                baseline = controller.start_positions.get(mid, bus.positions[mid])
+                origin = LegacyLimits.position_offset(baseline, (start, span))
+                positions[mid] = origin
+                if (target - origin) * sign <= 3:
+                    controller.halt()
+                    completed.append(mid)
+                    continue
+                if first and staged and mid in gate_motors:
+                    gates[mid] = ((origin + target) / 2, sign)
+                new[mid] = dict(start=start, span=span, target=target, sign=sign, position=baseline)
+        with hand.motor_client._bus_lock:
+            command_bus.launch()
+        started = time.monotonic()
+        for sample in new.values():
+            sample.update(progress=started, deadline=started + 120)
+        active.update(new)
+
     try:
         with hand.motor_client._bus_lock:
             serial.timeout, serial.write_timeout = .005, .2
@@ -154,118 +205,107 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
             raise PoseValidationError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
         if plans:
             hand.motor_client._stop_load_protection()
-        phases = ([plan for plan in plans if plan[0] not in thumb_motors],
-                  [plan for plan in plans if plan[0] in thumb_motors]) if staged else (plans,)
-        for phase_index, phase in enumerate(phases):
-            command_bus.staging = True
-            phase_hold = hold_s if phase_index == len(phases) - 1 else 0.0
-            settle_plans = plans if staged and phase_index == 1 else phase
-            if staged:
-                message = '握拳 1/2 · 收四指' if phase_index == 0 else '握拳 2/2 · 收拇指'
-            else:
-                message = f'Moving to {pose_name} / Motors move together / Esc to stop'
-            if blocked:
-                message += ' / Skipped motors: ' + '; '.join(blocked)
-            if phase:
-                report(message)
-            for mid, (start, span, target), speed in phase:
+        first, deferred = (plans, [])
+        if staged:
+            first = [plan for plan in plans if (plan[0] in thumb_motors) == opening]
+            deferred = [plan for plan in plans if (plan[0] in thumb_motors) != opening]
+            # Set up the second batch at zero speed before the first one moves.
+            # At the halfway point only fresh position checks and starts remain.
+            for mid, (start, span, target), _ in deferred:
                 check()
                 with hand.motor_client._bus_lock:
                     position = bus.read_position(mid)
-                    limits.distance_to_limit(position, 1, (start, span))
+                    if abs(target - LegacyLimits.position_offset(position, (start, span))) > 3:
+                        controller_for(mid).prepare([mid])
+        message = ('张手 1/2 · 打开拇指' if opening else '握拳 1/2 · 收四指') if staged else (
+            f'Moving to {pose_name} / Motors move together / Esc to stop')
+        if blocked:
+            message += ' / Skipped motors: ' + '; '.join(blocked)
+        if first:
+            report(message)
+        start_batch(first, first=True)
+        while active or deferred:
+            for mid, sample in list(active.items()):
+                check()
+                controller = controllers[mid]
+                start, span, target, sign = (sample[key] for key in ('start', 'span', 'target', 'sign'))
+                with hand.motor_client._bus_lock:
+                    controller.poll()
+                    position = bus.positions[mid]
                     offset = LegacyLimits.position_offset(position, (start, span))
-                    if abs(target - offset) <= 3:
+                    positions[mid] = offset
+                    if (target - offset) * sign <= 3:
+                        if strict:
+                            controller.halt()
+                        else:
+                            controller.stop()
+                        completed.append(mid)
+                        del active[mid]
                         continue
-                    if speed > 300 and abs(target - offset) <= target_brake_distance(speed):
-                        speed = 60
-                    sign = 1 if target > offset else -1
-                    check()
-                    controller = StepController(command_bus, limits)
-                    controller.directions = dict(limits.directions)
-                    controllers[mid] = controller
-                    controller.start([mid], sign, continuous=True, speed=speed)
-                    active[mid] = dict(start=start, span=span, target=target, sign=sign,
-                                       position=position, progress=0)
-            with hand.motor_client._bus_lock:
-                command_bus.launch()
-            started = time.monotonic()
-            for sample in active.values():
-                sample['progress'] = started
-            while active:
-                for mid, sample in list(active.items()):
-                    check()
-                    controller = controllers[mid]
-                    start, span, target, sign = (sample[key] for key in ('start', 'span', 'target', 'sign'))
-                    with hand.motor_client._bus_lock:
-                        controller.poll()
-                        position = bus.positions[mid]
-                        offset = LegacyLimits.position_offset(position, (start, span))
-                        if (target - offset) * sign <= 3:
-                            if strict:
-                                controller.halt()  # Hold torque while other fingers finish.
-                            else:
-                                controller.stop()
-                            completed.append(mid)
-                            del active[mid]
-                            continue
-                        if not controller.active:
-                            raise RuntimeError(f'Motor {mid} stopped before the target')
-                        if (abs(target - offset) <= target_brake_distance(controller.speed)
-                                and controller.speed > 60 and mid not in controller.slowed):
-                            controller.speed = 60
-                            command_bus.sync_speed([mid], 60 * sign)
-                    now = time.monotonic()
-                    if position != sample['position']:
-                        sample['position'], sample['progress'] = position, now
-                    if now - sample['progress'] > 2 or now - started > 120:
-                        raise RuntimeError(f'Motor {mid}: pose movement stalled or timed out')
-                cancelled.wait(.005)
-            if strict:
-                if staged:
-                    report(('握拳 1/2 · 确认四指到位' if phase_index == 0 else '握拳 2/2 · 确认拇指到位') + '…')
-                else:
-                    report(f'{pose_name}：等待整手稳定，必要时低速修正…')
-                settle_deadline = time.monotonic() + 5 + phase_hold
-                stable_since = None
-                while True:
-                    check()
-                    errors = []
-                    for mid, (start, span, target), _ in settle_plans:
+                    if not controller.active:
+                        raise RuntimeError(f'Motor {mid} stopped before the target')
+                    if (abs(target - offset) <= target_brake_distance(controller.speed)
+                            and controller.speed > 60 and mid not in controller.slowed):
+                        controller.speed = 60
+                        command_bus.sync_speed([mid], 60 * sign)
+                now = time.monotonic()
+                if position != sample['position']:
+                    sample['position'], sample['progress'] = position, now
+                if now - sample['progress'] > 2 or now > sample['deadline']:
+                    raise RuntimeError(f'Motor {mid}: pose movement stalled or timed out')
+            if deferred and all((positions[mid] - half) * sign >= 0 for mid, (half, sign) in gates.items()):
+                for mid, (start, span, _), _ in first:
+                    if mid in gates and mid not in active:
                         check()
                         with hand.motor_client._bus_lock:
-                            controller = controllers.get(mid)
-                            if controller is not None:
-                                controller.poll()
                             position = bus.read_position(mid)
-                            limits.distance_to_limit(position, 1, (start, span))
-                            error = target - LegacyLimits.position_offset(position, (start, span))
-                            if abs(error) <= 8:
-                                if controller is not None:
-                                    controller.halt()
-                                continue
-                            detail = f'{mid}号：当前{position}，目标{round(start + target) % 4096}，差{abs(error):.0f}计数'
-                            if staged and phase_index == 1 and mid not in thumb_motors:
-                                raise PoseTargetNotReached('收拇指时四指偏离目标，已停止：' + detail)
-                            errors.append(detail)
-                            if controller is None:
-                                controller = controllers[mid] = StepController(command_bus, limits)
-                                controller.directions = dict(limits.directions)
-                            sign = 1 if error > 0 else -1
-                            if controller.active and controller.direction != sign:
+                        positions[mid] = LegacyLimits.position_offset(position, (start, span))
+                if all((positions[mid] - half) * sign >= 0 for mid, (half, sign) in gates.items()):
+                    report('张手 2/2 · 拇指过半，打开四指' if opening else '握拳 2/2 · 四指过半，收拇指')
+                    start_batch(deferred)
+                    deferred = []
+            if deferred and not active:
+                raise PoseTargetNotReached('第一阶段未达到一半，第二阶段未启动。')
+            if active:
+                cancelled.wait(.005)
+        if strict:
+            report(f'{pose_name}：等待整手稳定，必要时低速修正…')
+            settle_deadline = time.monotonic() + 5 + hold_s
+            stable_since = None
+            while True:
+                check()
+                errors = []
+                for mid, (start, span, target), _ in plans:
+                    check()
+                    with hand.motor_client._bus_lock:
+                        controller = controllers.get(mid)
+                        if controller is not None:
+                            controller.poll()
+                        position = bus.read_position(mid)
+                        limits.distance_to_limit(position, 1, (start, span))
+                        error = target - LegacyLimits.position_offset(position, (start, span))
+                        if abs(error) <= 8:
+                            if controller is not None:
                                 controller.halt()
-                            if not controller.active:
-                                controller.start([mid], sign, continuous=True, speed=30)
-                    now = time.monotonic()
-                    if errors:
-                        stable_since = None
-                    elif stable_since is None:
-                        stable_since = now
-                    elif now - stable_since >= .2 + phase_hold:
-                        break
-                    if now >= settle_deadline:
-                        detail = '；'.join(errors) or '位置已到达，但尚未连续稳定0.2秒'
-                        raise PoseTargetNotReached('姿态稳定修正超过5秒，未完成：' + detail)
-                    cancelled.wait(.02)
+                            continue
+                        errors.append(f'{mid}号：当前{position}，目标{round(start + target) % 4096}，差{abs(error):.0f}计数')
+                        controller = controller_for(mid)
+                        sign = 1 if error > 0 else -1
+                        if controller.active and controller.direction != sign:
+                            controller.halt()
+                        if not controller.active:
+                            controller.start([mid], sign, continuous=True, speed=30)
+                now = time.monotonic()
+                if errors:
+                    stable_since = None
+                elif stable_since is None:
+                    stable_since = now
+                elif now - stable_since >= .2 + hold_s:
+                    break
+                if now >= settle_deadline:
+                    detail = '；'.join(errors) or '位置已到达，但尚未连续稳定0.2秒'
+                    raise PoseTargetNotReached('姿态稳定修正超过5秒，未完成：' + detail)
+                cancelled.wait(.02)
     except RecoveryCancelled:
         message = 'Recovery cancelled / Motion stopped'
         return PoseMotionResult(False, message) if require_all else message
