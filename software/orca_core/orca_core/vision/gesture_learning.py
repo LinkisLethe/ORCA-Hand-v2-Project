@@ -56,7 +56,7 @@ class GestureSampler:
         if now - self.started < self.duration:
             return None
         if len(self.frames) < self.min_frames or self.frames[-1][0] - self.frames[0][0] < self.min_coverage:
-            raise ValueError('有效帧不足：需要至少 15 帧并覆盖 2 秒，请重新采集')
+            raise ValueError('有效画面不够，请重新采集。需要至少 15 帧，且覆盖 2 秒。')
 
         values = np.asarray([row for _, row in self.frames])
         center = np.median(values, axis=0)

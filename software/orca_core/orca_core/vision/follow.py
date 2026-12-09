@@ -43,7 +43,7 @@ class FollowBridge:
 
     def validate_frame(self, frame, now):
         if frame is None or frame.targets is None or not 0 <= now - frame.timestamp <= self.settings['frame_timeout_s']:
-            raise TrackingUnavailable('手部丢失或画面过期；已停止，等待新画面')
+            raise TrackingUnavailable('手部丢失或画面过期，跟随已暂停，等待新的画面。')
         if not math.isfinite(frame.confidence) or frame.confidence < self.settings['min_confidence'] or frame.side not in ('Left', 'Right') or (self.side is not None and frame.side != self.side):
             raise TrackingUnavailable('手部识别置信度不足或身份变化；已停止，等待新画面')
         if set(frame.targets) != set(self.settings['joint_mapping']) or not all(math.isfinite(v) for v in frame.targets.values()):

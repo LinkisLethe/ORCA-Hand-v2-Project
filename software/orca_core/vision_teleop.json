@@ -13,7 +13,10 @@
   "max_joint_speed_deg_s": 45.0,
   "motor_speed_counts_s": 180,
   "thumb_motor_speed_counts_s": 270,
-  "thumb_follow_response": {"thumb_mcp": 2.0, "thumb_dip": 2.5},
+  "thumb_follow_response": {
+    "thumb_mcp": 2.0,
+    "thumb_dip": 2.5
+  },
   "natural_open_reference": {
     "source": "follow_reference"
   },
@@ -87,68 +90,68 @@
     "confirmed": false,
     "position_limits_counts": {
       "2": [
-        1594,
-        3061
+        1579,
+        3076
       ],
       "3": [
-        650,
-        3031
+        635,
+        3046
       ],
       "4": [
-        1313,
-        1597
+        1298,
+        1612
       ],
       "5": [
-        3287,
-        3694
+        3272,
+        3709
       ],
       "6": [
-        668,
-        1472
+        653,
+        1487
       ],
       "7": [
-        852,
-        3258
+        837,
+        3273
       ],
       "8": [
-        1182,
-        3248
+        1167,
+        3263
       ],
       "9": [
-        86,
-        2323
+        71,
+        2338
       ],
       "10": [
-        693,
-        2241
+        678,
+        2256
       ],
       "11": [
-        1429,
-        3035
+        1414,
+        3050
       ],
       "12": [
-        191,
-        1498
+        176,
+        1513
       ],
       "13": [
-        1282,
-        1858
+        1267,
+        1873
       ],
       "14": [
-        2932,
-        3450
+        2917,
+        3465
       ],
       "15": [
-        2819,
-        3583
+        2804,
+        3598
       ],
       "16": [
-        913,
-        2525
+        898,
+        2540
       ],
       "17": [
-        419,
-        809
+        404,
+        824
       ]
     },
     "load_protection": {},
@@ -156,8 +159,8 @@
     "position_speed_counts_s": null,
     "legacy_limit_import": {
       "source_file": "servo_limits.json",
-      "margin_source": "Legacy robo test/joint_motion.py: MARGIN = 35",
-      "margin_counts": 35,
+      "margin_source": "orca_core.manual_limits.ENDPOINT_MARGIN_COUNTS",
+      "margin_counts": 20,
       "motor_ids": [
         2,
         3,
@@ -178,6 +181,24 @@
       ],
       "coordinates_confirmed": false,
       "note": "Candidate non-wrapping intervals from recorded endpoints. Verify travel direction, zero reference and clearance before use. Motor 1 has no recorded endpoints."
+    }
+  },
+  "finger_tip_open_deg": {
+    "middle_pip": 28.5,
+    "ring_pip": 14.7,
+    "pinky_pip": 11.8
+  },
+  "thumb_tip_straight": {
+    "position_counts": 1478,
+    "calibration": {
+      "motor": 16,
+      "start": 770,
+      "span": 1551,
+      "endpoints": {
+        "Outward": 2321,
+        "Inward": 770
+      },
+      "positive": "Outward"
     }
   }
 }

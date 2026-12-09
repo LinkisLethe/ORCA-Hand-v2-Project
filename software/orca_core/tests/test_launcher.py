@@ -206,8 +206,31 @@ def launcher(settings_path, monkeypatch, request):
     window.close()
 
 
+def test_reloaded_window_keeps_startup_auto_connect(monkeypatch):
+    import sys
+    from orca_core import launcher as desk
+
+    root = Mock()
+    window = Mock(reload_requested=False)
+    create = Mock(return_value=window)
+    monkeypatch.setenv('ORCA_RELOADED', '1')
+    monkeypatch.setenv('ORCA_LANGUAGE', 'en_US')
+    monkeypatch.setattr(sys, 'argv', ['orca'])
+    monkeypatch.setattr(desk, 'enable_high_dpi', Mock())
+    monkeypatch.setattr(desk.tk, 'Tk', Mock(return_value=root))
+    monkeypatch.setattr(desk, 'LauncherWindow', create)
+    monkeypatch.setattr('orca_core.utils.tk_lifecycle.run_window', Mock())
+    assert desk.main() == 0
+    create.assert_called_once_with(root, 'servo_debug.json')
+
+
+@pytest.mark.parametrize('reloaded', [False, True])
 @pytest.mark.parametrize('launcher', [True], indirect=True)
-def test_startup_connects_once_and_does_not_reconnect_after_disconnect(launcher):
+def test_startup_connects_once_and_does_not_reconnect_after_disconnect(launcher, monkeypatch, reloaded):
+    if reloaded:
+        monkeypatch.setenv('ORCA_RELOADED', '1')
+    else:
+        monkeypatch.delenv('ORCA_RELOADED', raising=False)
     launcher.controller.connect = Mock(return_value=True)
     launcher.root.update_idletasks()
     launcher.controller.connect.assert_called_once_with('')

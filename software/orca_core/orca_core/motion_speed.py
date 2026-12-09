@@ -19,9 +19,14 @@ def valid_motor_speed(speed):
 
 
 def load_action_speed(settings_path):
-    try:
-        data = json.loads(_speed_path(settings_path).read_text(encoding='utf-8'))
-    except FileNotFoundError:
+    local = _speed_path(settings_path)
+    for path in (local, local.with_name('motion_speed.json')):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            break
+        except FileNotFoundError:
+            continue
+    else:
         return DEFAULT_ACTION_SPEED
     if not isinstance(data, dict):
         raise ValueError('Invalid local motion speed settings.')

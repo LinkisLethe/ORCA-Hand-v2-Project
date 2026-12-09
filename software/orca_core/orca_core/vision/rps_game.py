@@ -39,7 +39,7 @@ class RPSGame:
         self.phase = 'idle'
         self.robot = self.human = self.outcome = None
         self.started = self.reveal_at = self.deadline = None
-        self.message = '点击开始一局，倒计时后对摄像头出手势。'
+        self.message = '点击“开始一局”，倒计时结束后对着镜头亮出你的手势。'
         self.scores = {'player': 0, 'robot': 0, 'draw': 0}
 
     def start(self, now):
@@ -76,14 +76,14 @@ class RPSGame:
             self.cancel('未在规定时间内识别到稳定的石头、剪刀或布，本局不计分。')
             return None
         self.phase = 'waiting'
-        self.message = '请做出 Rock、Paper 或 Scissors，并保持稳定。'
+        self.message = '请亮出石头、剪刀或布，保持手别晃。'
         if (label not in CHOICES or not _valid_time(observed_at)
                 or observed_at < self.reveal_at
                 or not 0 <= now - observed_at <= MAX_OBSERVATION_AGE):
             return None
         self.human = label
         self.phase = 'moving'
-        self.message = '已锁定手势，灵巧手正在出招…'
+        self.message = '看清了！机械手正在出招…'
         return self.robot
 
     def complete(self, success, message=''):

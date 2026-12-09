@@ -7,8 +7,22 @@ from ..rps_motion import load_game_poses
 from ..utils.timing import monotonic
 from ..utils.tk_display import focus_in_window
 from .gesture_ui import draw_gesture
-from .gestures import GestureStabilizer, classify, load_samples
-from .rps_game import RPSGame
+from .gestures import GestureMatch, GestureStabilizer, classify, load_samples
+from .pretrained_gestures import validated_gesture
+from .rps_game import CHOICES, RPSGame
+
+
+_CAMERA_CHOICES = {'Closed_Fist': 'Rock', 'Open_Palm': 'Paper', 'Victory': 'Scissors'}
+_ROUND_ACTIVE = ('countdown', 'waiting', 'moving')
+_RESULT_PAUSE_S = .6
+
+
+def classify_game_gesture(frame, samples):
+    label, score = validated_gesture(frame.gesture, frame.gesture_score)
+    if label in _CAMERA_CHOICES:
+        return GestureMatch(_CAMERA_CHOICES[label], score, 'mediapipe')
+    raw = classify(frame.world_landmarks, frame.image_landmarks, samples, paper_thumb_optional=True)
+    return raw if raw and raw.label in CHOICES else None
 
 
 class RPSPage(ttk.Frame):
@@ -26,8 +40,7 @@ class RPSPage(ttk.Frame):
         self._image = self._image_size = self._image_sequence = None
         self._motion_token = None
         self._restart_requested = False
-        self._robot_dispatched = False
-        self._motion_result = None
+        self._return_at = None
         self._round_hand = None
         self._round_poses = {}
         self._closed = False
@@ -35,7 +48,7 @@ class RPSPage(ttk.Frame):
         self._next_ready = 0
         self._capture_started = False
         self.camera_status = tk.StringVar(self, '相机未开启')
-        self.readiness = tk.StringVar(self, '请连接机械手，并保存 Rock、Paper、Scissors 三个姿态。')
+        self.readiness = tk.StringVar(self, '请先连上机械手，并保存三个姿态：rock（石头）、paper（布）、scissors（剪刀）。')
         self.status = tk.StringVar(self, '点击“开始一局”，倒计时结束后保持手势。')
         self.choices = tk.StringVar(self, '你：—     灵巧手：—')
         self.score = tk.StringVar(self, '你 0  :  0 灵巧手    平局 0')
@@ -96,6 +109,9 @@ class RPSPage(ttk.Frame):
                 and frame.confidence >= self.tracker.settings['min_confidence']
                 and getattr(frame, 'world_landmarks', None) is not None)
 
+    def _round_busy(self):
+        return self.game.phase in _ROUND_ACTIVE or self._motion_token is not None or self._return_at is not None
+
     def start_round(self):
         if not self.is_visible():
             return
@@ -117,7 +133,7 @@ class RPSPage(ttk.Frame):
             return
         frame, _ = self.tracker.snapshot() if self.tracker else (None, '')
         if not self._fresh(frame, monotonic()):
-            self.status.set('已请求重开：将手放入画面后自动开始倒计时。')
+            self.status.set('准备重开：把手放到镜头前就会自动倒计时。')
             return
         self._restart_requested = False
         self._begin_round()
@@ -126,22 +142,21 @@ class RPSPage(ttk.Frame):
         try:
             if not self.is_visible():
                 return
-            if self.game.phase in ('countdown', 'waiting', 'moving') or self._motion_token is not None:
+            if self._round_busy():
                 raise ValueError('请先完成或停止当前一局')
             state, _, hand = self.controller.snapshot()
             if state != 'connected' or hand is None:
-                raise ValueError('请先连接机械手，并等待当前动作结束')
+                raise ValueError('请先连接机械手，等它停稳了再说。')
             poses = load_game_poses(hand, self.settings_path)
             now = monotonic()
             frame, _ = self.tracker.snapshot() if self.tracker else (None, '')
             if not self._fresh(frame, now):
-                raise ValueError('请开启摄像头，并将右手完整放入画面')
-            self.samples = load_samples(self.settings_path)
+                raise ValueError('请打开摄像头，把右手完整露出来。')
+            self.samples = [sample for sample in load_samples(self.settings_path)
+                            if sample['name'] in CHOICES and sample['side'] == frame.side]
             self._round_hand, self._round_poses = hand, poses
             self._reset_recognition()
             self._capture_started = False
-            self._robot_dispatched = False
-            self._motion_result = None
             self.game.start(now)
             self.choices.set('你：—     灵巧手：已选招，等待揭晓')
             self.status.set('准备出拳：3')
@@ -150,7 +165,7 @@ class RPSPage(ttk.Frame):
 
     def stop(self, message=None):
         self._restart_requested = False
-        active = self.game.phase in ('countdown', 'waiting', 'moving')
+        active = self.game.phase in _ROUND_ACTIVE
         if message is None:
             message = ('本局已停止，不计分' if active else
                        '游戏已停止；已结算的比分保留')
@@ -159,8 +174,7 @@ class RPSPage(ttk.Frame):
         if active:
             self.game.cancel(message)
         self._motion_token = None
-        self._motion_result = None
-        self._robot_dispatched = False
+        self._return_at = None
         self._round_hand = None
         self._reset_recognition()
         self.status.set(message)
@@ -175,9 +189,12 @@ class RPSPage(ttk.Frame):
             self.after_idle(self._check_focus)
 
     def _check_focus(self):
-        if (not self._closed and self.is_visible() and (self._restart_requested or self.game.phase in ('countdown', 'waiting', 'moving'))
+        if (not self._closed and self.is_visible() and (self._restart_requested or self._round_busy())
                 and not focus_in_window(self.top)):
-            self.stop('窗口失去焦点，本局已停止，不计分')
+            message = '窗口失去焦点，已停止返回，保留比分' if self.game.phase == 'result' else (
+                '窗口失去焦点，本局已停止，不计分'
+            )
+            self.stop(message)
 
     def release_hand(self):
         self.stop()
@@ -191,7 +208,7 @@ class RPSPage(ttk.Frame):
         self.camera_status.set('相机已停止')
 
     def reset_scores(self):
-        if self.game.phase in ('countdown', 'waiting', 'moving'):
+        if self._round_busy():
             return
         self.game.reset_scores()
         self._render_scores()
@@ -212,7 +229,7 @@ class RPSPage(ttk.Frame):
             load_game_poses(hand, self.settings_path)
             self.readiness.set('Rock / Paper / Scissors 姿态及限位已就绪')
         except Exception as exc:
-            self.readiness.set(f'{exc}；请到“05 姿态设置”检查并保存')
+            self.readiness.set(f'{exc}；请到「02 关节与姿态」检查并保存')
 
     def tick(self, frame, now):
         """Advance one UI observation; motion requests happen only once per round."""
@@ -224,12 +241,29 @@ class RPSPage(ttk.Frame):
             result = self.controller.game_pose_result(self._motion_token)
             if result is not None:
                 self._motion_token = None
-                self._motion_result = result
-                if not result['success']:
-                    self.stop('出招未完成，不计分：' + result['message'])
+                if self.game.phase == 'result':
+                    message = '已返回默认姿态' if result['success'] else '返回默认姿态失败：' + result['message']
+                    self.status.set(f'{self.game.message} {message}')
+                elif not result['success']:
+                    self.stop('机械手没能顺利出招，这局不计分：' + result['message'])
                     return
+                else:
+                    self.game.complete(True)
+                    self.status.set(self.game.message)
+                    self._render_scores()
+                    self._return_at = now + _RESULT_PAUSE_S
+        if self._return_at is not None and now >= self._return_at:
+            self._return_at = None
+            try:
+                state, _, hand = self.controller.snapshot()
+                if state != 'connected' or hand is not self._round_hand:
+                    raise ValueError('机械手连接已改变')
+                self._motion_token = self.controller.move_game_pose()
+                self.status.set(f'{self.game.message} 正在返回默认姿态…')
+            except Exception as exc:
+                self.status.set(f'{self.game.message} 返回默认姿态失败：{exc}')
         fresh = self._fresh(frame, now)
-        if self.game.phase in ('countdown', 'waiting', 'moving'):
+        if self.game.phase in _ROUND_ACTIVE:
             state, _, hand = self.controller.snapshot()
             own_motion = state == 'recovering' and self._motion_token is not None
             if not own_motion and (state != 'connected' or hand is not self._round_hand):
@@ -237,7 +271,7 @@ class RPSPage(ttk.Frame):
                 return
         if self.game.phase in ('countdown', 'waiting'):
             if now >= self.game.deadline:
-                self.stop('未识别到稳定的石头、剪刀或布，本局取消，不计分')
+                self.stop('没看清你出的是石头、剪刀还是布，本局作废，不计分。')
                 return
             # Require stability entirely after the countdown, not an old held label.
             if now >= self.game.reveal_at and not self._capture_started:
@@ -248,43 +282,33 @@ class RPSPage(ttk.Frame):
         elif frame.sequence != self._sequence:
             self._sequence = frame.sequence
             try:
-                samples = [s for s in self.samples if s['side'] == frame.side]
-                raw = classify(frame.world_landmarks, frame.image_landmarks, samples)
+                raw = classify_game_gesture(frame, self.samples)
                 if (self.game.phase in ('countdown', 'waiting')
                         and frame.timestamp < self.game.reveal_at):
                     raw = None
                 self.match = self.stabilizer.update(raw, frame.timestamp)
             except (ValueError, TypeError):
                 self._reset_recognition()
-        if (self.game.phase in ('countdown', 'waiting') and not self._robot_dispatched
-                and now >= self.game.reveal_at - 1):
-            try:
-                current = load_game_poses(self._round_hand, self.settings_path)
-                if current != self._round_poses:
-                    raise ValueError('姿态记录已改变，请重新开始')
-                self._motion_token = self.controller.move_game_pose(current[self.game.robot])
-                self._robot_dispatched = True
-            except Exception as exc:
-                self.stop(f'出招失败，不计分：{exc}')
-                return
         if self.game.phase in ('countdown', 'waiting'):
             robot = self.game.update(now, self.match.label if fresh and self.match else None,
                                      frame.timestamp if fresh else None)
             if robot is not None:
+                try:
+                    current = load_game_poses(self._round_hand, self.settings_path)
+                    if current != self._round_poses:
+                        raise ValueError('姿态记录已改变，请重新开始')
+                    self._motion_token = self.controller.move_game_pose(current[robot])
+                except Exception as exc:
+                    self.stop(f'出招失败，不计分：{exc}')
+                    return
                 self.choices.set(f'你：{self.game.human}     灵巧手：{robot}')
-                self.status.set(f'已识别你的手势，等待灵巧手完成 {robot}…')
+                self.status.set(f'已识别 {self.game.human}，灵巧手正在出 {robot}…')
             elif self.game.phase == 'countdown':
-                self.status.set(f'准备出拳：{max(1, math.ceil(self.game.reveal_at - now))}'
-                                + ('；灵巧手已开始运动' if self._robot_dispatched else ''))
+                self.status.set(f'准备出拳：{max(1, math.ceil(self.game.reveal_at - now))}')
             elif self.game.phase == 'waiting':
-                self.status.set(f'出拳！保持 Rock / Paper / Scissors（剩余 {max(0, math.ceil(self.game.deadline - now))} 秒）')
+                self.status.set(f"""出拳！保持石头/剪刀/布别动（还有 {max(0, math.ceil(self.game.deadline - now))} 秒）""")
             elif self.game.phase == 'cancelled':
-                self.stop('未识别到稳定的石头、剪刀或布，本局取消，不计分')
-        if self._motion_result is not None and self.game.phase == 'moving':
-            result, self._motion_result = self._motion_result, None
-            outcome = self.game.complete(result['success'], result['message'])
-            self.status.set({'player': '你赢了！', 'robot': '灵巧手获胜！', 'draw': '平局！'}[outcome])
-            self._render_scores()
+                self.stop('没看清你出的是石头、剪刀还是布，本局作废，不计分。')
 
     def _preview(self, frame, now):
         if frame is not None and frame.rgb is not None and frame.sequence != self._image_sequence:
@@ -314,7 +338,7 @@ class RPSPage(ttk.Frame):
             self.camera_status.set(message)
             self.tick(frame, now)
             self._preview(frame, now)
-            active = self.game.phase in ('countdown', 'waiting', 'moving')
+            active = self._round_busy()
             self.start_button.configure(state='normal', text='重新开局' if active or self._restart_requested
                                         or self.game.phase != 'idle' else '开始一局')
             self.reset_button.configure(state='disabled' if active else 'normal')

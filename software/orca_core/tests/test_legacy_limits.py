@@ -21,8 +21,8 @@ def test_imported_intervals_match_every_original_endpoint_with_legacy_margin():
     assert set(limits) == {str(mid) for mid in range(2, 18)}
     for motor in original['motors']:
         endpoints = [point['position_counts'] for point in motor['endpoints']]
-        assert limits[str(motor['id'])] == [min(endpoints) + 35, max(endpoints) - 35]
-    assert hardware['legacy_limit_import']['margin_counts'] == 35
+        assert limits[str(motor['id'])] == [min(endpoints) + 20, max(endpoints) - 20]
+    assert hardware['legacy_limit_import']['margin_counts'] == 20
     assert hardware['legacy_limit_import']['coordinates_confirmed'] is False
     assert hardware['confirmed'] is False
     assert hardware['load_protection'] == {}
@@ -49,6 +49,6 @@ def test_readiness_distinguishes_imported_data_from_coordinate_confirmation(tmp_
     path.write_text(json.dumps(settings), encoding='utf-8')
     rows = {name: (ready, detail) for name, ready, detail in check_motion_settings(path, range(1, 18))}
     assert not rows['Legacy limit coordinates'][0]
-    assert '35 counts' in rows['Legacy limit coordinates'][1]
+    assert '20 counts' in rows['Legacy limit coordinates'][1]
     assert 'Missing motors [1]' in rows['Position soft limits'][1]
     assert not rows['Hardware confirmation'][0]

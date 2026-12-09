@@ -95,7 +95,7 @@ class VisionPage(ttk.Frame):
                                      wraplength=p(680))
         self.arm_button = ttk.Button(actions, text=tr('Enable following'), command=self.toggle_follow, style='Primary.TButton')
         self.arm_button.pack(side='left')
-        self.return_button = ttk.Button(actions, text='一键返回自然张开', command=self.return_natural_open)
+        self.return_button = ttk.Button(actions, text='一键返回默认姿态', command=self.return_default_pose)
         self.return_button.pack(side='left', padx=p(4))
         self.diagnostic_button = ttk.Button(actions, text='关节诊断', command=self.toggle_diagnostics)
         self.diagnostic_button.pack(side='left', padx=p(4))
@@ -213,7 +213,7 @@ class VisionPage(ttk.Frame):
         self._action_error = None
         if self.follower is not None:
             self.follower.fault = None
-        self.follow_status.set('跟随开关已打开；丢手时暂停运动，重新识别后继续，开关由你手动关闭。')
+        self.follow_status.set('跟随已开启。手离开画面时会暂停运动，重新识别后继续。结束时请手动关闭跟随。')
 
     def toggle_follow(self):
         if self._auto_requested or self._return_pending or self._return_active:
@@ -249,7 +249,7 @@ class VisionPage(ttk.Frame):
         if self.follower:
             self.follower.stop()
 
-    def return_natural_open(self):
+    def return_default_pose(self):
         if self._return_pending or self._return_active:
             return
         self.stop_follow()
@@ -257,7 +257,7 @@ class VisionPage(ttk.Frame):
             self._action_error = '当前窗口未接入姿态返回控制器'
             return
         self._return_pending = True
-        self._action_error = '正在停止跟随，停止完成后返回自然张开…'
+        self._action_error = '正在停止跟随，停止完成后返回默认姿态…'
 
     def _return_tick(self):
         if self._return_pending:
@@ -267,11 +267,11 @@ class VisionPage(ttk.Frame):
                     return
             try:
                 self._return_pending = False
-                self.return_callback(self.settings_path)
+                self.return_callback()
                 self._return_active = True
-                self._action_error = '正在返回自然张开…'
+                self._action_error = '正在返回默认姿态…'
             except Exception as exc:
-                self._action_error = '返回自然张开失败：' + str(exc)
+                self._action_error = '返回默认姿态失败：' + str(exc)
         if self._return_active:
             state, message, _ = self.hand_provider()
             self._action_error = message
@@ -289,7 +289,7 @@ class VisionPage(ttk.Frame):
         fault = self._follow_fault or getattr(self.follower, 'fault', None)
         if fault:
             self._follow_fault = fault
-            self._action_error = f'跟随开关保持开启，故障暂停：{fault}；处理后手动关闭再开启重试。'
+            self._action_error = f"""因故障暂停跟随（{fault}）。排查完毕后，请把开关关掉再重新打开。"""
             self.follow_status.set(self._action_error)
             return
         if self._arming_reason(frame, now):
@@ -314,7 +314,7 @@ class VisionPage(ttk.Frame):
         if not self._mapping_ready:
             return '暂无可用映射，请查看上方关节状态说明。'
         if frame is None or not 0 <= now - frame.timestamp <= self.tracker.settings['frame_timeout_s']:
-            return '等待新鲜的右手画面，请将右手完整放入摄像头。'
+            return '等你的右手入镜，请把整只右手放到镜头前。'
         if frame.confidence < self.tracker.settings['min_confidence'] or frame.targets is None:
             return '尚无有效右手目标角度，请保持右手可见并等待模型就绪。'
         return ''
@@ -446,7 +446,7 @@ class VisionPage(ttk.Frame):
             self.arming_status.set(self._action_error or
                 (('自动跟随已开启：' if self._auto_requested else '') + (reason or '已就绪，可以开启实时跟随。')))
         if self._return_pending or self._return_active:
-            mode = '返回自然张开'
+            mode = '返回默认姿态'
         elif phase == 'running':
             self._has_followed = True
             mode = '实时发送'

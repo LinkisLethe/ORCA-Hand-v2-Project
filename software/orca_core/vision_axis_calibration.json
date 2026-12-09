@@ -1,0 +1,1743 @@
+{
+  "version": 1,
+  "poses": {
+    "flex_open": {
+      "id": "cf419950c00b4c92b53befaab5f68a29",
+      "name": "\u624b\u6307\u5b8c\u5168\u4f38\u5c55",
+      "created_at": "2026-12-09T19:17:20.543648+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "index_mcp": 14.249390843851145,
+          "index_pip": 5.443155626977838,
+          "middle_mcp": 10.814662783702538,
+          "middle_pip": 33.61815175133218,
+          "ring_mcp": 12.33706329732394,
+          "ring_pip": 18.325463665619786,
+          "pinky_mcp": 3.927603544236627,
+          "pinky_pip": 15.072577583009625
+        },
+        "spreads": {
+          "index_mcp": 1.2407638947034378,
+          "index_pip": 1.5236527841251855,
+          "middle_mcp": 1.459244937626913,
+          "middle_pip": 1.3850543610888693,
+          "ring_mcp": 1.590665187168634,
+          "ring_pip": 1.1388022558785806,
+          "pinky_mcp": 1.3818334906038308,
+          "pinky_pip": 1.7370210223541012
+        },
+        "drifts": {
+          "index_mcp": 0.1980404715253954,
+          "index_pip": 0.5810931878612546,
+          "middle_mcp": 0.5393798176483884,
+          "middle_pip": 0.31273645677180895,
+          "ring_mcp": 0.8128081177906115,
+          "ring_pip": 0.9215753539423446,
+          "pinky_mcp": 1.0148018999456712,
+          "pinky_pip": 0.673710634981985
+        },
+        "noisy_joints": [],
+        "frames": 26
+      },
+      "joints": {
+        "index_mcp": {
+          "position": 77,
+          "observed_position": 77,
+          "signature": {
+            "motor": 3,
+            "start": 3172,
+            "span": 1457,
+            "endpoints": {
+              "Inward": 3172,
+              "Outward": 533
+            },
+            "positive": "Outward"
+          }
+        },
+        "index_pip": {
+          "position": 2420,
+          "observed_position": 2420,
+          "signature": {
+            "motor": 2,
+            "start": 1157,
+            "span": 1955,
+            "endpoints": {
+              "Inward": 1157,
+              "Outward": 3112
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_mcp": {
+          "position": 1776,
+          "observed_position": 1776,
+          "signature": {
+            "motor": 10,
+            "start": 740,
+            "span": 1259,
+            "endpoints": {
+              "Inward": 740,
+              "Outward": 1999
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_pip": {
+          "position": 3346,
+          "observed_position": 3346,
+          "signature": {
+            "motor": 9,
+            "start": 2408,
+            "span": 1151,
+            "endpoints": {
+              "Outward": 3559,
+              "Inward": 2408
+            },
+            "positive": "Outward"
+          }
+        },
+        "ring_mcp": {
+          "position": 3702,
+          "observed_position": 3702,
+          "signature": {
+            "motor": 7,
+            "start": 3287,
+            "span": 1452,
+            "endpoints": {
+              "Outward": 3287,
+              "Inward": 643
+            },
+            "positive": "Inward"
+          }
+        },
+        "ring_pip": {
+          "position": 2515,
+          "observed_position": 2515,
+          "signature": {
+            "motor": 8,
+            "start": 1217,
+            "span": 1979,
+            "endpoints": {
+              "Inward": 1217,
+              "Outward": 3196
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_mcp": {
+          "position": 1289,
+          "observed_position": 1289,
+          "signature": {
+            "motor": 12,
+            "start": 242,
+            "span": 1283,
+            "endpoints": {
+              "Inward": 242,
+              "Outward": 1525
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_pip": {
+          "position": 2481,
+          "observed_position": 2481,
+          "signature": {
+            "motor": 11,
+            "start": 1932,
+            "span": 1697,
+            "endpoints": {
+              "Outward": 1932,
+              "Inward": 3629
+            },
+            "positive": "Inward"
+          }
+        }
+      },
+      "replay_thumb": {
+        "thumb_cmc": {
+          "position": 846,
+          "observed_position": 846,
+          "signature": {
+            "motor": 17,
+            "start": 384,
+            "span": 515,
+            "endpoints": {
+              "Outward": 899,
+              "Inward": 384
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_abd": {
+          "position": 3091,
+          "observed_position": 3091,
+          "signature": {
+            "motor": 14,
+            "start": 2761,
+            "span": 616,
+            "endpoints": {
+              "Left": 2761,
+              "Right": 3377
+            },
+            "positive": "Right"
+          }
+        },
+        "thumb_mcp": {
+          "position": 3462,
+          "observed_position": 3462,
+          "signature": {
+            "motor": 15,
+            "start": 2689,
+            "span": 1326,
+            "endpoints": {
+              "Inward": 2689,
+              "Outward": 4015
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_dip": {
+          "position": 1478,
+          "observed_position": 1478,
+          "signature": {
+            "motor": 16,
+            "start": 770,
+            "span": 1551,
+            "endpoints": {
+              "Outward": 2321,
+              "Inward": 770
+            },
+            "positive": "Outward"
+          }
+        }
+      },
+      "replay_spread": {
+        "index_abd": {
+          "position": 1004,
+          "observed_position": 1004,
+          "signature": {
+            "motor": 4,
+            "start": 850,
+            "span": 476,
+            "endpoints": {
+              "Right": 850,
+              "Left": 1326
+            },
+            "positive": "Left"
+          }
+        },
+        "middle_abd": {
+          "position": 3424,
+          "observed_position": 3424,
+          "signature": {
+            "motor": 5,
+            "start": 3137,
+            "span": 476,
+            "endpoints": {
+              "Right": 3137,
+              "Left": 3613
+            },
+            "positive": "Left"
+          }
+        },
+        "ring_abd": {
+          "position": 1163,
+          "observed_position": 1163,
+          "signature": {
+            "motor": 6,
+            "start": 820,
+            "span": 537,
+            "endpoints": {
+              "Right": 820,
+              "Left": 1357
+            },
+            "positive": "Left"
+          }
+        },
+        "pinky_abd": {
+          "position": 1523,
+          "observed_position": 1523,
+          "signature": {
+            "motor": 13,
+            "start": 1338,
+            "span": 545,
+            "endpoints": {
+              "Left": 1338,
+              "Right": 1883
+            },
+            "positive": "Right"
+          }
+        }
+      }
+    },
+    "flex_closed": {
+      "id": "ea6b871dd43245e3b7295306f0819775",
+      "name": "\u624b\u6307\u7528\u529b\u63e1\u7d27",
+      "created_at": "2026-12-09T19:18:16.504217+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "index_mcp": 50.65656190780678,
+          "index_pip": 93.18276210996588,
+          "middle_mcp": 64.77155201016275,
+          "middle_pip": 99.16109421390783,
+          "ring_mcp": 63.122412087784525,
+          "ring_pip": 92.57231626752852,
+          "pinky_mcp": 39.88593241059826,
+          "pinky_pip": 83.94086594595069
+        },
+        "spreads": {
+          "index_mcp": 1.3944726447134244,
+          "index_pip": 2.4067482715171025,
+          "middle_mcp": 1.7142439756824785,
+          "middle_pip": 1.3175629794416892,
+          "ring_mcp": 1.6495505757606992,
+          "ring_pip": 1.1711228643978302,
+          "pinky_mcp": 1.5006033132677672,
+          "pinky_pip": 1.8084409954455225
+        },
+        "drifts": {
+          "index_mcp": 0.3961422358155602,
+          "index_pip": 0.6901766087695336,
+          "middle_mcp": 0.8833032978249804,
+          "middle_pip": 0.3316330654050432,
+          "ring_mcp": 0.7766993761450749,
+          "ring_pip": 0.7780419498270561,
+          "pinky_mcp": 0.5957409276366832,
+          "pinky_pip": 0.5290792325589422
+        },
+        "noisy_joints": [],
+        "frames": 26
+      },
+      "joints": {
+        "index_mcp": {
+          "position": 3346,
+          "observed_position": 3346,
+          "signature": {
+            "motor": 3,
+            "start": 3172,
+            "span": 1457,
+            "endpoints": {
+              "Inward": 3172,
+              "Outward": 533
+            },
+            "positive": "Outward"
+          }
+        },
+        "index_pip": {
+          "position": 1198,
+          "observed_position": 1198,
+          "signature": {
+            "motor": 2,
+            "start": 1157,
+            "span": 1955,
+            "endpoints": {
+              "Inward": 1157,
+              "Outward": 3112
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_mcp": {
+          "position": 857,
+          "observed_position": 857,
+          "signature": {
+            "motor": 10,
+            "start": 740,
+            "span": 1259,
+            "endpoints": {
+              "Inward": 740,
+              "Outward": 1999
+            },
+            "positive": "Outward"
+          }
+        },
+        "middle_pip": {
+          "position": 2444,
+          "observed_position": 2444,
+          "signature": {
+            "motor": 9,
+            "start": 2408,
+            "span": 1151,
+            "endpoints": {
+              "Outward": 3559,
+              "Inward": 2408
+            },
+            "positive": "Outward"
+          }
+        },
+        "ring_mcp": {
+          "position": 495,
+          "observed_position": 495,
+          "signature": {
+            "motor": 7,
+            "start": 3287,
+            "span": 1452,
+            "endpoints": {
+              "Outward": 3287,
+              "Inward": 643
+            },
+            "positive": "Inward"
+          }
+        },
+        "ring_pip": {
+          "position": 1269,
+          "observed_position": 1269,
+          "signature": {
+            "motor": 8,
+            "start": 1217,
+            "span": 1979,
+            "endpoints": {
+              "Inward": 1217,
+              "Outward": 3196
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_mcp": {
+          "position": 452,
+          "observed_position": 452,
+          "signature": {
+            "motor": 12,
+            "start": 242,
+            "span": 1283,
+            "endpoints": {
+              "Inward": 242,
+              "Outward": 1525
+            },
+            "positive": "Outward"
+          }
+        },
+        "pinky_pip": {
+          "position": 3493,
+          "observed_position": 3493,
+          "signature": {
+            "motor": 11,
+            "start": 1932,
+            "span": 1697,
+            "endpoints": {
+              "Outward": 1932,
+              "Inward": 3629
+            },
+            "positive": "Inward"
+          }
+        }
+      },
+      "replay_thumb": {
+        "thumb_cmc": {
+          "position": 748,
+          "observed_position": 748,
+          "signature": {
+            "motor": 17,
+            "start": 384,
+            "span": 515,
+            "endpoints": {
+              "Outward": 899,
+              "Inward": 384
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_abd": {
+          "position": 3111,
+          "observed_position": 3111,
+          "signature": {
+            "motor": 14,
+            "start": 2761,
+            "span": 616,
+            "endpoints": {
+              "Left": 2761,
+              "Right": 3377
+            },
+            "positive": "Right"
+          }
+        },
+        "thumb_mcp": {
+          "position": 3015,
+          "observed_position": 3015,
+          "signature": {
+            "motor": 15,
+            "start": 2689,
+            "span": 1326,
+            "endpoints": {
+              "Inward": 2689,
+              "Outward": 4015
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_dip": {
+          "position": 1159,
+          "observed_position": 1159,
+          "signature": {
+            "motor": 16,
+            "start": 770,
+            "span": 1551,
+            "endpoints": {
+              "Outward": 2321,
+              "Inward": 770
+            },
+            "positive": "Outward"
+          }
+        }
+      },
+      "replay_spread": {
+        "index_abd": {
+          "position": 1052,
+          "observed_position": 1052,
+          "signature": {
+            "motor": 4,
+            "start": 850,
+            "span": 476,
+            "endpoints": {
+              "Right": 850,
+              "Left": 1326
+            },
+            "positive": "Left"
+          }
+        },
+        "middle_abd": {
+          "position": 3423,
+          "observed_position": 3423,
+          "signature": {
+            "motor": 5,
+            "start": 3137,
+            "span": 476,
+            "endpoints": {
+              "Right": 3137,
+              "Left": 3613
+            },
+            "positive": "Left"
+          }
+        },
+        "ring_abd": {
+          "position": 1128,
+          "observed_position": 1128,
+          "signature": {
+            "motor": 6,
+            "start": 820,
+            "span": 537,
+            "endpoints": {
+              "Right": 820,
+              "Left": 1357
+            },
+            "positive": "Left"
+          }
+        },
+        "pinky_abd": {
+          "position": 1571,
+          "observed_position": 1571,
+          "signature": {
+            "motor": 13,
+            "start": 1338,
+            "span": 545,
+            "endpoints": {
+              "Left": 1338,
+              "Right": 1883
+            },
+            "positive": "Right"
+          }
+        }
+      }
+    },
+    "spread_open": {
+      "id": "8620be4f25ac4f1f86da27c6c979a448",
+      "name": "\u624b\u6307\u5de6\u53f3\u53c9\u5f00",
+      "created_at": "2026-12-09T19:51:23.890464+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "index_abd": -0.8356515169143677,
+          "middle_abd": -6.291083812713623,
+          "ring_abd": -5.80370569229126,
+          "pinky_abd": -5.356257677078247
+        },
+        "spreads": {
+          "index_abd": 2.821318179368973,
+          "middle_abd": 1.7449945211410522,
+          "ring_abd": 2.4835134744644165,
+          "pinky_abd": 3.687075138092041
+        },
+        "drifts": {
+          "index_abd": 1.1052558422088623,
+          "middle_abd": 0.7461929321289062,
+          "ring_abd": 0.9470891952514648,
+          "pinky_abd": 2.0740623474121094
+        },
+        "noisy_joints": [],
+        "frames": 26
+      },
+      "joints": {
+        "index_abd": {
+          "position": 998,
+          "observed_position": 998,
+          "signature": {
+            "motor": 4,
+            "start": 850,
+            "span": 476,
+            "endpoints": {
+              "Right": 850,
+              "Left": 1326
+            },
+            "positive": "Left"
+          }
+        },
+        "middle_abd": {
+          "position": 3361,
+          "observed_position": 3361,
+          "signature": {
+            "motor": 5,
+            "start": 3137,
+            "span": 476,
+            "endpoints": {
+              "Right": 3137,
+              "Left": 3613
+            },
+            "positive": "Left"
+          }
+        },
+        "ring_abd": {
+          "position": 1133,
+          "observed_position": 1133,
+          "signature": {
+            "motor": 6,
+            "start": 820,
+            "span": 537,
+            "endpoints": {
+              "Right": 820,
+              "Left": 1357
+            },
+            "positive": "Left"
+          }
+        },
+        "pinky_abd": {
+          "position": 1567,
+          "observed_position": 1567,
+          "signature": {
+            "motor": 13,
+            "start": 1338,
+            "span": 545,
+            "endpoints": {
+              "Left": 1338,
+              "Right": 1883
+            },
+            "positive": "Right"
+          }
+        }
+      },
+      "replay_thumb": {
+        "thumb_cmc": {
+          "position": 820,
+          "observed_position": 820,
+          "signature": {
+            "motor": 17,
+            "start": 384,
+            "span": 515,
+            "endpoints": {
+              "Outward": 899,
+              "Inward": 384
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_abd": {
+          "position": 3044,
+          "observed_position": 3044,
+          "signature": {
+            "motor": 14,
+            "start": 2761,
+            "span": 616,
+            "endpoints": {
+              "Left": 2761,
+              "Right": 3377
+            },
+            "positive": "Right"
+          }
+        },
+        "thumb_mcp": {
+          "position": 3510,
+          "observed_position": 3510,
+          "signature": {
+            "motor": 15,
+            "start": 2689,
+            "span": 1326,
+            "endpoints": {
+              "Inward": 2689,
+              "Outward": 4015
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_dip": {
+          "position": 1700,
+          "observed_position": 1700,
+          "signature": {
+            "motor": 16,
+            "start": 770,
+            "span": 1551,
+            "endpoints": {
+              "Outward": 2321,
+              "Inward": 770
+            },
+            "positive": "Outward"
+          }
+        }
+      }
+    },
+    "spread_closed": {
+      "id": "1f5eedbc26444385ada5070fdd1e18cd",
+      "name": "\u624b\u6307\u7d27\u5bc6\u8d34\u5408",
+      "created_at": "2026-12-09T19:48:02.815471+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "index_abd": -4.3899359703063965,
+          "middle_abd": -1.7299771308898926,
+          "ring_abd": -2.3076820373535156,
+          "pinky_abd": -3.4895551204681396
+        },
+        "spreads": {
+          "index_abd": 2.352386713027954,
+          "middle_abd": 2.0079535245895386,
+          "ring_abd": 8.634442567825317,
+          "pinky_abd": 4.334444046020508
+        },
+        "drifts": {
+          "index_abd": 0.3239784240722656,
+          "middle_abd": 0.82633376121521,
+          "ring_abd": 0.8376131057739258,
+          "pinky_abd": 1.0717307329177856
+        },
+        "noisy_joints": [],
+        "frames": 31
+      },
+      "joints": {
+        "index_abd": {
+          "position": 1224,
+          "observed_position": 1224,
+          "signature": {
+            "motor": 4,
+            "start": 850,
+            "span": 476,
+            "endpoints": {
+              "Right": 850,
+              "Left": 1326
+            },
+            "positive": "Left"
+          }
+        },
+        "middle_abd": {
+          "position": 3420,
+          "observed_position": 3420,
+          "signature": {
+            "motor": 5,
+            "start": 3137,
+            "span": 476,
+            "endpoints": {
+              "Right": 3137,
+              "Left": 3613
+            },
+            "positive": "Left"
+          }
+        },
+        "ring_abd": {
+          "position": 1088,
+          "observed_position": 1088,
+          "signature": {
+            "motor": 6,
+            "start": 820,
+            "span": 537,
+            "endpoints": {
+              "Right": 820,
+              "Left": 1357
+            },
+            "positive": "Left"
+          }
+        },
+        "pinky_abd": {
+          "position": 1752,
+          "observed_position": 1752,
+          "signature": {
+            "motor": 13,
+            "start": 1338,
+            "span": 545,
+            "endpoints": {
+              "Left": 1338,
+              "Right": 1883
+            },
+            "positive": "Right"
+          }
+        }
+      },
+      "replay_thumb": {
+        "thumb_cmc": {
+          "position": 674,
+          "observed_position": 674,
+          "signature": {
+            "motor": 17,
+            "start": 384,
+            "span": 515,
+            "endpoints": {
+              "Outward": 899,
+              "Inward": 384
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_abd": {
+          "position": 2800,
+          "observed_position": 2800,
+          "signature": {
+            "motor": 14,
+            "start": 2761,
+            "span": 616,
+            "endpoints": {
+              "Left": 2761,
+              "Right": 3377
+            },
+            "positive": "Right"
+          }
+        },
+        "thumb_mcp": {
+          "position": 3323,
+          "observed_position": 3323,
+          "signature": {
+            "motor": 15,
+            "start": 2689,
+            "span": 1326,
+            "endpoints": {
+              "Inward": 2689,
+              "Outward": 4015
+            },
+            "positive": "Outward"
+          }
+        },
+        "thumb_dip": {
+          "position": 1506,
+          "observed_position": 1506,
+          "signature": {
+            "motor": 16,
+            "start": 770,
+            "span": 1551,
+            "endpoints": {
+              "Outward": 2321,
+              "Inward": 770
+            },
+            "positive": "Outward"
+          }
+        }
+      }
+    },
+    "thumb_spread_near": {
+      "id": "c0a95220972240cab41c0f65dce4b9a9",
+      "name": "\u62c7\u6307\u4fa7\u6446 \u00b7 \u9760\u62e2",
+      "created_at": "2026-12-09T19:16:27.538039+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "thumb_abd": 26.77119731903076
+        },
+        "spreads": {
+          "thumb_abd": 5.957641124725342
+        },
+        "drifts": {
+          "thumb_abd": 2.5875930786132812
+        },
+        "noisy_joints": [],
+        "frames": 26
+      },
+      "joints": {
+        "thumb_abd": {
+          "position": 2800,
+          "observed_position": 2800,
+          "signature": {
+            "motor": 14,
+            "start": 2761,
+            "span": 616,
+            "endpoints": {
+              "Left": 2761,
+              "Right": 3377
+            },
+            "positive": "Right"
+          }
+        }
+      }
+    },
+    "thumb_spread_far": {
+      "id": "d673c2896a9743138a455d45bea436c7",
+      "name": "\u62c7\u6307\u4fa7\u6446 \u00b7 \u5916\u5c55",
+      "created_at": "2026-12-09T19:44:37.079001+00:00",
+      "context": {
+        "side": "right",
+        "motors": {
+          "thumb_cmc": 17,
+          "thumb_abd": 14,
+          "thumb_mcp": 15,
+          "thumb_dip": 16,
+          "index_abd": 4,
+          "index_mcp": 3,
+          "index_pip": 2,
+          "middle_abd": 5,
+          "middle_mcp": 10,
+          "middle_pip": 9,
+          "ring_abd": 6,
+          "ring_mcp": 7,
+          "ring_pip": 8,
+          "pinky_abd": 13,
+          "pinky_mcp": 12,
+          "pinky_pip": 11,
+          "wrist": 1
+        },
+        "source": "upstream",
+        "mapping": {
+          "index_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "index_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "middle_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "pinky_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "ring_pip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_abd": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_cmc": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_dip": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          },
+          "thumb_mcp": {
+            "gain": 1.0,
+            "offset_deg": 0.0,
+            "min_deg": -180.0,
+            "max_deg": 180.0
+          }
+        },
+        "upstream": {
+          "backend": "rmsprop",
+          "conda_environment": "orca_teleop",
+          "joint_adjustments": {},
+          "versions": {
+            "orca_core": "0.14.0",
+            "orca_teleop": "0.1.0"
+          },
+          "revisions": {
+            "orca_teleop": "0a6b459b1f387cc2eafe1025930cc04daee47d40",
+            "orca_core": "4d7cd9a3820a5b566023d92d99c67e6305c0c3a4",
+            "orcahand_description": "78580a550c30cf03e3d984380227eeeca4d06b26"
+          },
+          "models": {
+            "Right": {
+              "config": "models/v2/orcahand-right/config.yaml",
+              "urdf": ".cache/upstream/orcahand_description/v2/models/urdf/orcahand_right.urdf"
+            }
+          }
+        }
+      },
+      "visual": {
+        "angles": {
+          "thumb_abd": 51.93876266479492
+        },
+        "spreads": {
+          "thumb_abd": 2.3090991973876953
+        },
+        "drifts": {
+          "thumb_abd": 0.31670379638671875
+        },
+        "noisy_joints": [],
+        "frames": 31
+      },
+      "joints": {
+        "thumb_abd": {
+          "position": 3092,
+          "observed_position": 3092,
+          "signature": {
+            "motor": 14,
+            "start": 2761,
+            "span": 616,
+            "endpoints": {
+              "Left": 2761,
+              "Right": 3377
+            },
+            "positive": "Right"
+          }
+        }
+      }
+    }
+  }
+}

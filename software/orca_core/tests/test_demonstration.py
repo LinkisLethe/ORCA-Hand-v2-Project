@@ -106,7 +106,7 @@ def test_interpolation_wraps_and_clamps_to_demonstration_range(reverse):
     assert mapping.offset(999) == mapping.offset(70)
     for angle, position in zip([10, 40, 70], positions):
         assert mapping.angle(position) == pytest.approx(angle)
-    assert all(35 <= mapping.offset(a) <= 1465 for a in range(-100, 200))
+    assert all(20 <= mapping.offset(a) <= 1480 for a in range(-100, 200))
 
 
 @pytest.mark.parametrize('pairs, message', [
@@ -122,8 +122,8 @@ def test_invalid_mapping_is_not_extrapolated(pairs, message):
 
 def test_demo_mapping_clamps_old_out_of_range_records_and_feedback():
     mapping = DemonstrationMapping(dict(motor=2, start=4000, span=300), [(10, 3990), (70, 214)])
-    assert mapping.offset(10) == 35
-    assert mapping.offset(70) == 265
+    assert mapping.offset(10) == 20
+    assert mapping.offset(70) == 280
     assert mapping.angle(3990) == 10
     assert mapping.angle(214) == 70
 
@@ -344,7 +344,7 @@ def test_demonstration_ui_capture_manual_return_read_save_enable(hand, recorded_
         assert saved['poses'][-1]['visual']['spreads']['index_pip'] == 27
         saved_joint = saved['poses'][-1]['joints']['index_pip']
         assert saved_joint['observed_position'] == 1560
-        assert saved_joint['position'] == 1594
+        assert saved_joint['position'] == 1579
         demo.records.selection_set(saved['poses'][-1]['id'])
         demo.delete()
         assert serial.writes == []

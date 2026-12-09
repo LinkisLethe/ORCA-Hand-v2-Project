@@ -78,7 +78,7 @@ class CollisionGuard:
         self.maps = {}
         samples = config['joint_samples']
         if set(samples) != self.model.required:
-            raise ValueError('防碰撞需要全部 16 个手指关节的实测角度，包括未跟随的侧摆关节。')
+            raise ValueError('防碰撞功能需要全部 16 个手指关节的实测角度（含未参与跟随的侧摆关节），请先补齐。')
         for joint in self.model.required:
             motor = hand.config.joint_to_motor_map[joint]
             limits.require_ready([motor])

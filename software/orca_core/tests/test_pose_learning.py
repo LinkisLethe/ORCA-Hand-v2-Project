@@ -50,16 +50,16 @@ def test_thumb_response_increases_motion_keeps_anchor_and_clamps_to_marked_trave
     assert after['thumb_dip'] - 500 == pytest.approx(2.5 * (before['thumb_dip'] - 500))
     assert after['index_mcp'] == before['index_mcp']
     assert model.predict(dict(thumb_dip=0, index_mcp=0))['thumb_dip'] == pytest.approx(500)
-    assert model.predict(dict(thumb_dip=60, index_mcp=60))['thumb_dip'] == 965
+    assert model.predict(dict(thumb_dip=60, index_mcp=60))['thumb_dip'] == 980
 
 
 def test_wrapped_feedback_and_unseen_pose_remain_bounded():
     model = model_for([[20, 0], [20, 60]], [35, 465])
     mapping = model.mappings['index_mcp']
     assert mapping.offset(mapping.angle(4)) == pytest.approx(200)
-    assert mapping.offset(mapping.angle(3800)) == 35
-    assert mapping.offset(mapping.angle(400)) == 465
-    assert 35 <= model.predict(dict(index_mcp=-1000, middle_mcp=1000))['index_mcp'] <= 465
+    assert mapping.offset(mapping.angle(3800)) == 20
+    assert mapping.offset(mapping.angle(400)) == 480
+    assert 20 <= model.predict(dict(index_mcp=-1000, middle_mcp=1000))['index_mcp'] <= 480
     with pytest.raises(ValueError, match='无效'):
         model.predict(dict(index_mcp=float('nan'), middle_mcp=0))
 

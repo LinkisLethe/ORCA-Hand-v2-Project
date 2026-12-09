@@ -45,7 +45,7 @@ class DemonstrationPage(ttk.Frame):
             command=lambda: self.set_mode(self.mode_enabled.get()),
         )
         self.mode_switch.pack(side='left', padx=p(16))
-        ttk.Label(self, text='采集右手 → 调整机械手 → 读取并保存',
+        ttk.Label(self, text='第一步录人手 → 第二步摆机械手 → 第三步读取并保存。',
                   wraplength=p(760)).grid(row=1, column=0, sticky='w')
         form = ttk.Frame(self)
         form.grid(row=2, column=0, sticky='ew', pady=p(8))
@@ -135,7 +135,7 @@ class DemonstrationPage(ttk.Frame):
             self.name_entry.configure(state='readonly')
         self.sample = self.positions = None
         self.preview.delete(*self.preview.get_children())
-        self.status.set('先采集右手，再用滑块调整机械手并读取位置。')
+        self.status.set('先录好人手画面，再把机械手摆成对应的样子，最后读取并保存。')
 
     def capture(self):
         try:
@@ -176,13 +176,13 @@ class DemonstrationPage(ttk.Frame):
         self._image_sequence = None
         self.live_preview.configure(image='', text='摄像头预览')
         if self.sample is not None:
-            self.status.set('视觉角度已保留；调整机械手后，返回读取位置并保存')
+            self.status.set('人手的视觉角度已保留。把机械手摆成对应的样子，再回来读取并保存。')
 
     def adjust(self):
         try:
             self.check_draft()
             if self.manual_callback is None:
-                raise ValueError('请通过左侧 01 关节控制调整姿态，再返回此页')
+                raise ValueError('请通过左侧「02 关节与姿态」调整机械手，再返回此页')
             self.manual_callback()
         except Exception as exc:
             self.status.set(str(exc))
@@ -224,6 +224,9 @@ class DemonstrationPage(ttk.Frame):
                 if self.sample_slot in CAPTURE_LABELS:
                     record['replay_thumb'] = {joint: row for joint, row in record['joints'].items()
                                               if joint in THUMB_JOINTS}
+                if self.sample_slot in ('flex_open', 'flex_closed'):
+                    record['replay_spread'] = {joint: row for joint, row in record['joints'].items()
+                                               if joint in SPREAD_JOINTS}
                 record['joints'] = {joint: row for joint, row in record['joints'].items()
                                     if joint in record['visual']['angles']}
                 if not record['joints']:
@@ -268,7 +271,7 @@ class DemonstrationPage(ttk.Frame):
                     self.owner.settings_path, LegacyLimits(hand, self.owner.settings_path), data)
                 if not maps:
                     raise ValueError('尚无可用映射：' + '；'.join(sorted(set(skipped.values()))))
-                self.status.set(f'已从 {len(data["poses"])} 组示范学习：{len(maps)} 个关节可用，{len(skipped)} 个暂不参与。返回跟随页确认后开启。')
+                self.status.set(f"""已学习 {len(data['poses'])} 组示范：{len(maps)} 个关节可用，{len(skipped)} 个暂不参与。请回跟随页确认后开启。""")
             else:
                 self.status.set('已恢复原限位比例映射；示范记录仍保留')
             data['enabled'] = enabled
@@ -345,7 +348,7 @@ class DemonstrationPage(ttk.Frame):
                     self.preview_sample(result)
                     self.status.set(f'已采集 {result["frames"]} 帧并取中位数。现在手动调整机械手，再读取位置。')
                     if result.get('noisy_joints'):
-                        self.status.set(self.status.get() + ' 部分角度波动较大，详情见表格；仍可继续配对保存，也可自行重采。')
+                        self.status.set(self.status.get() + '有些角度波动较大，详情见表格。你可以继续配对保存，也可以重录一次。')
             except Exception as exc:
                 self.sampler = None
                 self.status.set(str(exc))

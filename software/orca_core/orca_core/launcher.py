@@ -20,12 +20,17 @@ from .motion_speed import (
 )
 from .motor_poses import PoseValidationError
 from .utils.tk_display import display_scale, enable_high_dpi
-from .utils.tk_theme import apply_theme, BG, INK, MUTED, ACCENT, FONT
+from .utils.tk_theme import (
+    ACCENT, BG, FONT, INK, LINE, MUTED, NAV, NAV_ACTIVE, NAV_FOCUS, NAV_LINE, NAV_MUTED, NAV_TEXT,
+    SURFACE, apply_theme,
+)
 from .utils.process_lifetime import RELOAD_GUI, run_gui
 from .rps_motion import GamePoseTasks
 
 
 DEFAULT_HAND_CONFIG = Path(__file__).resolve().parents[1] / 'configs' / 'sts3215-right' / 'config.yaml'
+AUTO_CONNECT_ATTEMPTS = 5
+AUTO_CONNECT_INTERVAL_MS = 1000
 
 
 class ConnectionController(GamePoseTasks):
@@ -45,6 +50,7 @@ class ConnectionController(GamePoseTasks):
         self._recovery_cancel = threading.Event()
         self._disconnect_requested = False
         self._connect_thread = None
+        self._connect_retryable = False
         self._ui_timeout = ui_timeout
         self._heartbeat = time.monotonic()
         self._captured_pose = None
@@ -56,6 +62,10 @@ class ConnectionController(GamePoseTasks):
         with self._lock:
             return self.state, self.message, self.hand
 
+    def can_retry_connection(self):
+        with self._lock:
+            return self.state == 'error' and self._connect_retryable
+
     def connect(self, config_path):
         with self._lock:
             if self.state not in ('disconnected', 'error'):
@@ -63,20 +73,26 @@ class ConnectionController(GamePoseTasks):
             self.state, self.message = 'connecting', 'Loading configuration and detecting motors...'
             self._recovery_cancel.clear()
             self._disconnect_requested = False
-            self._connect_thread = threading.Thread(target=self._connect, args=(config_path,), daemon=True)
+            self._connect_retryable = False
+            self._connect_thread = threading.Thread(
+                target=self._connect, args=(config_path,), daemon=True)
         self._connect_thread.start()
         return True
 
     def _connect(self, config_path):
         hand = None
+        failure = None
+        retryable = False
         try:
             hand = self.factory(config_path=config_path or str(DEFAULT_HAND_CONFIG),
                                 engage_feedback=False, engage_sensors=False)
             if hand.config.type != 'right':
                 raise ValueError('This desk supports the right hand only. Select a right-hand configuration.')
+            retryable = True
             success, message = hand.connect(interactive=False)
             if not success:
                 raise RuntimeError(message)
+            retryable = False
             if hand.motor_client.motor_type != 'sts3215':
                 raise ValueError('Select an STS3215 hand configuration for this debug window.')
             recovery_message = None
@@ -98,9 +114,7 @@ class ConnectionController(GamePoseTasks):
                     self.state, self.message = 'connected', 'Connected / ' + (recovery_message or f'{len(hand.motor_client.motor_ids)} motors')
                     hand = None
         except Exception as exc:
-            with self._lock:
-                if self.state != 'closed':
-                    self.state, self.message = 'error', str(exc)
+            failure = str(exc)
         finally:
             if hand is not None:
                 try:
@@ -110,6 +124,9 @@ class ConnectionController(GamePoseTasks):
             with self._lock:
                 if self._disconnect_requested and self.state != 'closed':
                     self.state, self.message = 'disconnected', 'Connection released'
+                elif failure is not None and self.state != 'closed':
+                    self.state, self.message = 'error', failure
+                    self._connect_retryable = retryable
 
     def _report_recovery(self, message):
         with self._lock:
@@ -163,7 +180,7 @@ class ConnectionController(GamePoseTasks):
                              for joint, position in positions.items()}
                 target = validate_motors(hand, limits, requested)
                 if any(row['position_counts'] != target[motor]['position_counts'] for motor, row in requested.items()):
-                    raise ValueError('目标超出当前可用行程，请重新选择。')
+                    raise ValueError('目标超出了软件记录的可用行程，请重新设置。')
             except (KeyError, ValueError) as exc:
                 raise PoseValidationError(str(exc)) from exc
             title = tr(JOINT_LABELS[next(iter(positions))]) if len(positions) == 1 else f'{len(positions)} 个关节'
@@ -191,7 +208,7 @@ class ConnectionController(GamePoseTasks):
                     hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
                     ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
                     require_all=True, target_pose=target, source_paths=(sample_path(self.recovery_settings),),
-                    stage_fist=slot == 'flex_closed', stage_open=slot == 'flex_open')
+                    stage_fist=slot == 'flex_closed', stage_open=slot != 'flex_closed')
             except PoseTargetNotReached as exc:
                 return str(exc)
             if not result.success:
@@ -233,10 +250,11 @@ class ConnectionController(GamePoseTasks):
         from .connect_recovery import PoseTargetNotReached, recover_on_connect
         from .legacy_control import LegacyLimits
         from .motor_poses import read_poses, sequence_pose_matches, validate_motors
+        from .vision.axis_calibration import replay_target, sample_path, sequence_capture_slot
 
         names = tuple(names)
         if not names or type(cycles) is not int or cycles < 1 or not math.isfinite(hold_s) or hold_s < 0:
-            raise ValueError('请填写姿态顺序、正整数循环次数和非负停留时间')
+            raise ValueError('请填好你想执行的姿态顺序、循环多少次，以及每次停多久。')
 
         def ui_alive():
             return self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout
@@ -248,17 +266,22 @@ class ConnectionController(GamePoseTasks):
                 plan = []
                 for name in names:
                     matches = sequence_pose_matches(poses, name)
+                    slot = sequence_capture_slot(name) if not matches else None
+                    if slot:
+                        plan.append((replay_target(hand, limits, self.recovery_settings, slot), True))
+                        continue
                     if not matches:
-                        raise ValueError(f'请先保存姿态「{name}」')
+                        raise ValueError(f"""操作前，请先保存「{name}」这个姿态。""")
                     if len(matches) != 1:
-                        raise ValueError(f'姿态「{name}」有重名，请保留唯一名称')
+                        raise ValueError(f"""「{name}」这个名字已经存在了，换个新名字吧。""")
                     pose = matches[0]
-                    plan.append((pose['name'], validate_motors(hand, limits, pose['motors'], check_signature=True)))
+                    targets = validate_motors(hand, limits, pose['motors'], check_signature=True)
+                    plan.append(((pose['name'], targets), False))
             except ValueError as exc:
                 raise PoseValidationError(str(exc)) from exc
 
             for cycle in range(1, cycles + 1):
-                for index, pose in enumerate(plan, 1):
+                for index, (pose, from_capture) in enumerate(plan, 1):
                     if self._recovery_cancel.is_set() or not ui_alive():
                         return '动作序列已停止，扭矩已释放'
                     progress = f'第 {cycle}/{cycles} 轮 · 第 {index}/{len(plan)} 步 · {pose[0]}'
@@ -267,31 +290,31 @@ class ConnectionController(GamePoseTasks):
                         result = recover_on_connect(
                             hand, self.recovery_settings, self._recovery_cancel,
                             lambda message: self._report_recovery(f'{progress} / {message}'),
-                            ui_alive=ui_alive, require_all=True, target_pose=pose, hold_s=hold_s)
+                            ui_alive=ui_alive, require_all=True, target_pose=pose, hold_s=hold_s,
+                            stage_open=from_capture,
+                            source_paths=(sample_path(self.recovery_settings),) if from_capture else ())
                     except PoseTargetNotReached as exc:
-                        return f'{progress}未完成。{exc}'
+                        return f"""{progress} 没能顺利完成（{exc}）。"""
                     if not result.success:
                         return '动作序列已停止，扭矩已释放'
             return f'动作序列已完成，共 {cycles} 轮，扭矩已释放'
 
         self._begin_pose_task(run, '正在检查动作序列…')
 
-    def return_natural_open(self, vision_path):
+    def return_default_pose(self):
         from .connect_recovery import recover_on_connect
-        from .vision.recovery import natural_open_target
-        from .vision.tracking import load_settings
-        from .vision.demonstration import store_path
+        from .motor_poses import read_poses
+
         def move(hand):
-            try:
-                target = natural_open_target(hand, load_settings(vision_path), vision_path)
-            except ValueError as exc:
-                raise PoseValidationError(str(exc)) from exc
+            pose_id = read_poses(hand)['startup']
+            if pose_id is None:
+                raise PoseValidationError('请在「关节与姿态」里为默认姿态选择「连接时使用」。')
             result = recover_on_connect(hand, self.recovery_settings, self._recovery_cancel,
                 self._report_recovery, ui_alive=lambda: self._ui_timeout is None or
                 time.monotonic() - self._heartbeat <= self._ui_timeout,
-                require_all=True, target_pose=target, source_paths=(vision_path, store_path(vision_path)))
-            return ('已返回自然张开；实时跟随保持关闭。' if result.success else result.message)
-        self._begin_pose_task(move, '正在返回自然张开…')
+                require_all=True, pose_id=pose_id)
+            return '已返回默认姿态' if result.success else result.message
+        self._begin_pose_task(move, '正在返回默认姿态…')
 
     def _begin_pose_task(self, task, message):
         with self._lock:
@@ -403,6 +426,8 @@ class LauncherWindow:
         self._vision_tracker = None
         self._vision_preload_after = None
         self._auto_connect_after = None
+        self._auto_connect_attempts = 0
+        self._auto_connect_active = False
         self.joint_page = None
         self.commissioning_page = None
         self.pose_page = None
@@ -427,7 +452,6 @@ class LauncherWindow:
         self.connection = tk.StringVar(root, value='Disconnected')
         self.protection = tk.StringVar(root, value='Pending calibration')
         self.summary = tk.StringVar(root, value='Loading references...')
-        self.debug_status = tk.StringVar(root)
         root.title(tr('ORCA Core / Control Desk'))
         width = min(p(1180), round(root.winfo_screenwidth() * 0.95))
         height = min(p(800), round(root.winfo_screenheight() * 0.9))
@@ -435,42 +459,40 @@ class LauncherWindow:
         root.minsize(min(p(940), width), min(p(700), height))
         root.configure(bg=self.BG)
         apply_theme(root, p)
-        sidebar = tk.Frame(root, bg='#122238', width=p(188))
+        sidebar = tk.Frame(root, bg=NAV, width=p(196))
         sidebar.pack(side='left', fill='y')
         sidebar.pack_propagate(False)
-        tk.Label(sidebar, text=tr('ORCA'), fg='white', bg='#122238',
-                 font=(FONT, 25, 'bold')).pack(anchor='w', padx=p(28), pady=(p(34), 0))
-        tk.Label(sidebar, text=tr('CORE  /  RIGHT HAND'), fg='#94a8c2', bg='#122238',
-                 font=(FONT, 8)).pack(anchor='w', padx=p(28), pady=(p(2), p(34)))
+        tk.Label(sidebar, text='ORCA', fg=NAV_TEXT, bg=NAV,
+                 font=(FONT, 23, 'bold')).pack(anchor='w', padx=p(24), pady=(p(28), 0))
+        tk.Label(sidebar, text=tr('CORE  /  RIGHT HAND'), fg=NAV_MUTED, bg=NAV,
+                 font=(FONT, 9)).pack(anchor='w', padx=p(24), pady=(p(3), p(26)))
         self._nav(sidebar, 'home', '01   Connection', self.show_home)
         self._nav(sidebar, 'joints', '02   关节与姿态', self.show_joints)
-        self._nav(sidebar, 'vision', '04   Hand tracking', self.show_vision)
-        self._nav(sidebar, 'game', '06   Rock Paper Scissors', self.show_game)
-        sidebar_footer = tk.Frame(sidebar, bg='#122238')
-        sidebar_footer.pack(side='bottom', fill='x', padx=p(18), pady=p(24))
-        tk.Label(sidebar_footer, text=tr('Action speed (counts/s)'), fg='white', bg='#122238',
-                 font=(FONT, 10)).pack(anchor='w', pady=(0, p(4)))
-        speed_row = tk.Frame(sidebar_footer, bg='#122238')
-        speed_row.pack(fill='x', pady=(0, p(12)))
-        speed_input = ttk.Spinbox(speed_row, from_=MIN_MOTOR_SPEED, to=MAX_MOTOR_SPEED, increment=10,
-                                  textvariable=self.action_speed, width=6)
-        speed_input.pack(side='left')
-        speed_input.bind('<Return>', lambda _event: self.apply_action_speed())
-        ttk.Button(speed_row, text=tr('Apply speed'), style='Launch.TButton',
-                   command=self.apply_action_speed).pack(side='right')
+        self._nav(sidebar, 'vision', '03   Hand tracking', self.show_vision)
+        self._nav(sidebar, 'game', '04   Rock Paper Scissors', self.show_game)
+        sidebar_footer = tk.Frame(sidebar, bg=NAV)
+        sidebar_footer.pack(side='bottom', fill='x', padx=p(16), pady=p(20))
+        tk.Frame(sidebar_footer, bg=NAV_LINE, height=1).pack(fill='x', pady=(0, p(12)))
+        tk.Label(sidebar_footer, text=tr('Action speed (counts/s)'), fg=NAV_TEXT, bg=NAV,
+                 font=(FONT, 9)).pack(anchor='w', pady=(0, p(6)))
+        speed_row = tk.Frame(sidebar_footer, bg=NAV)
+        speed_row.pack(fill='x', pady=(0, p(10)))
+        speed_row.columnconfigure(0, weight=1)
+        self.speed_input = ttk.Spinbox(
+            speed_row, from_=MIN_MOTOR_SPEED, to=MAX_MOTOR_SPEED, increment=10,
+            textvariable=self.action_speed, width=5, style='Sidebar.TSpinbox',
+        )
+        self.speed_input.grid(row=0, column=0, sticky='nsew', padx=(0, p(6)))
+        self.speed_input.bind('<Return>', lambda _event: self.apply_action_speed())
+        self.speed_apply = ttk.Button(speed_row, text=tr('Apply speed'), style='SidebarApply.TButton',
+                                      command=self.apply_action_speed, width=0)
+        self.speed_apply.grid(row=0, column=1, sticky='nsew')
+        self.speed_feedback = tk.Label(sidebar_footer, bg=NAV, font=(FONT, 9),
+                                       anchor='w', justify='left', wraplength=p(160))
+        self.action_speed.trace_add('write', lambda *_: self.speed_feedback.pack_forget())
         self.reload_button = ttk.Button(sidebar_footer, text=tr('Reload version'),
-                                        style='Launch.TButton', command=self.reload_version)
-        self.reload_button.pack(fill='x', pady=(0, p(12)))
-        self.sidebar_status_label = tk.Label(
-            sidebar_footer, textvariable=display_var(self.debug_status), fg='#f1c86e', bg='#122238',
-            width=1, wraplength=p(140), anchor='nw', justify='left', font=(FONT, 9))
-        self.sidebar_status_label.pack(fill='x', pady=(0, p(20)))
-        self.sidebar_device_label = tk.Label(
-            sidebar_footer, text=tr('STS3215\nRIGHT HAND / 17 AXES'), fg='#b7c6db', bg='#122238',
-            width=1, wraplength=p(140), anchor='nw', justify='left', font=(FONT, 9))
-        self.sidebar_device_label.pack(fill='x')
-        for label in (self.sidebar_status_label, self.sidebar_device_label):
-            label.bind('<Configure>', self._wrap_sidebar_label)
+                                        style='Sidebar.TButton', command=self.reload_version)
+        self.reload_button.pack(fill='x')
         workspace = tk.Frame(root, bg=self.BG)
         workspace.pack(side='left', fill='both', expand=True, padx=p(24), pady=p(22))
         self.footer = tk.Frame(workspace, bg=self.BG)
@@ -487,13 +509,15 @@ class LauncherWindow:
         stats = tk.Frame(body, bg=self.BG)
         stats.pack(fill='x', pady=(0, p(18)))
         for index, (title, variable) in enumerate((('DEVICE', self.connection), ('LIMIT STATUS', self.protection), ('REFERENCES', self.summary))):
-            card = tk.Frame(stats, bg='white', padx=p(16), pady=p(12))
+            card = tk.Frame(stats, bg=SURFACE, padx=p(16), pady=p(12),
+                            highlightbackground=LINE, highlightthickness=1)
             card.grid(row=0, column=index, sticky='nsew', padx=(0, p(10)) if index < 2 else 0)
             stats.columnconfigure(index, weight=1, uniform='stats')
             self._label(card, title, color=self.MUTED, bg='white', size=9).pack(anchor='w')
             tk.Label(card, textvariable=display_var(variable), bg='white', fg=self.INK,
                      font=(FONT, 11, 'bold'), wraplength=p(215), justify='left').pack(anchor='w', pady=(p(6), 0))
-        content = tk.Frame(body, bg='white', padx=p(24), pady=p(20))
+        content = tk.Frame(body, bg=SURFACE, padx=p(20), pady=p(18),
+                           highlightbackground=LINE, highlightthickness=1)
         content.pack(fill='x')
         heading = tk.Frame(content, bg='white')
         heading.pack(fill='x')
@@ -521,7 +545,7 @@ class LauncherWindow:
         actions = tk.Frame(content, bg='white')
         actions.pack(fill='x', pady=(p(18), 0))
         self.start_button = ttk.Button(actions, text=tr('Connect device  →'), style='Primary.TButton', command=self.start)
-        self.start_button.pack(side='left')
+        self.start_button.pack(side='left', padx=(0, p(8)))
         self.observation_button = ttk.Button(actions, text=tr('Limit observation'), style='Launch.TButton', command=self.open_observation)
         self.observation_button.pack(side='left')
         self.live_view_button = ttk.Button(actions, text=tr('Open live 3D view'),
@@ -548,18 +572,24 @@ class LauncherWindow:
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.show_home()
         self._poll()
-        if auto_connect:
-            self.status.set('Starting / Connecting to the hand automatically...')
+        if auto_connect and self.session is not None:
+            self.connection.set('Automatic connection')
             self._auto_connect_after = root.after_idle(self._auto_connect)
         if preload_vision:
             self._vision_preload_after = root.after(300, self._preload_vision)
 
     def _auto_connect(self):
         self._auto_connect_after = None
-        if not self._closed and self.controller.snapshot()[0] == 'disconnected':
-            self.start()
+        if self._closed or self.controller.snapshot()[0] not in ('disconnected', 'error'):
+            return
+        self._auto_connect_attempts += 1
+        self._auto_connect_active = True
+        self.start(automatic=True)
+        if not self._pending_connection:
+            self._cancel_auto_connect()
 
     def _cancel_auto_connect(self):
+        self._auto_connect_active = False
         if self._auto_connect_after is not None:
             self.root.after_cancel(self._auto_connect_after)
             self._auto_connect_after = None
@@ -595,12 +625,6 @@ class LauncherWindow:
             self.advanced_settings.pack(fill='x', before=self.monitor_note)
             self.advanced_button.configure(text=tr('Hide advanced settings'))
 
-    def _wrap_sidebar_label(self, event):
-        # Wrap to allocated space, rather than clipping a centered natural width.
-        width = max(1, event.width - self.px(8))
-        if int(event.widget.cget('wraplength')) != width:
-            event.widget.configure(wraplength=width)
-
     def _label(self, parent, text, *, size=10, color=None, bg=None, bold=False):
         return tk.Label(parent, text=tr(text), bg=bg or self.BG, fg=color or self.INK,
                         justify='left', wraplength=self.px(660), anchor='w',
@@ -608,10 +632,12 @@ class LauncherWindow:
 
     def _nav(self, parent, key, text, command):
         button = tk.Button(parent, text=tr(text), command=command, anchor='w', relief='flat', borderwidth=0,
-                           bg='#122238', fg='#b7c6db', cursor='hand2',
-                           activebackground='#24445b', activeforeground='white', padx=self.px(16), pady=self.px(12),
+                           bg=NAV, fg=NAV_MUTED, cursor='hand2', highlightthickness=1,
+                           highlightbackground=NAV, highlightcolor=NAV_FOCUS,
+                           activebackground=NAV_ACTIVE, activeforeground=NAV_TEXT,
+                           padx=self.px(13), pady=self.px(9),
                            font=(FONT, 10))
-        button.pack(fill='x', padx=self.px(12), pady=self.px(4))
+        button.pack(fill='x', padx=self.px(12), pady=self.px(3))
         self.nav_buttons[key] = button
 
     def _show_page(self, key):
@@ -636,8 +662,8 @@ class LauncherWindow:
             self.footer.pack_forget()
         self.active_page = key
         for name, button in self.nav_buttons.items():
-            button.configure(bg='#24445b' if name == key else '#122238',
-                             fg='white' if name == key else '#b7c6db')
+            button.configure(bg=NAV_ACTIVE if name == key else NAV,
+                             fg=NAV_TEXT if name == key else NAV_MUTED)
 
     def _new_page(self, key, title, description):
         if key in self.pages:
@@ -734,7 +760,7 @@ class LauncherWindow:
                 self.vision_page = VisionPage(page, self.settings_path.parent / 'vision_teleop.json',
                                               self.controller.snapshot, self.px, tracker=self._vision_tracker,
                                               manual_callback=self.show_joints,
-                                              return_callback=self.controller.return_natural_open,
+                                              return_callback=self.controller.return_default_pose,
                                               review_callback=self.controller.record_review_target,
                                               return_stop=self.controller.stop_recovery)
                 self._vision_tracker = None
@@ -795,8 +821,9 @@ class LauncherWindow:
             if self.session:
                 self.debug_enabled.set(self.session.enabled)
 
-    def start(self):
-        self._cancel_auto_connect()
+    def start(self, *, automatic=False):
+        if not automatic:
+            self._cancel_auto_connect()
         if self.session is None:
             return
         state, _, hand = self.controller.snapshot()
@@ -839,9 +866,13 @@ class LauncherWindow:
             save_action_speed(self.settings_path, speed)
         except (OSError, ValueError) as exc:
             self.status.set(tr('Cannot save action speed') + '  ' + tr(str(exc)))
+            self.speed_feedback.configure(text=tr(str(exc)), fg='#ffc6bb')
+            self.speed_feedback.pack(fill='x', before=self.reload_button, pady=(0, self.px(8)))
             return
         self.action_speed.set(str(speed))
         self.status.set(tr('Action speed saved for the next movement') + f'  {speed} counts/s')
+        self.speed_feedback.configure(text=tr('Applies to the next motion'), fg=NAV_MUTED)
+        self.speed_feedback.pack(fill='x', before=self.reload_button, pady=(0, self.px(8)))
 
     def toggle_live_view(self):
         if self.live_view is not None:
@@ -951,9 +982,26 @@ class LauncherWindow:
             return
         self.controller.heartbeat()
         state, message, hand = self.controller.snapshot()
+        if self._pending_connection and state not in ('connecting', 'recovering', 'disconnecting'):
+            self._pending_connection = False
+            if state == 'connected':
+                self._cancel_auto_connect()
+                self.status.set(message + ' / Open Joint control to move selected joints.')
+            elif self._auto_connect_active:
+                if self._auto_connect_attempts < AUTO_CONNECT_ATTEMPTS and self.controller.can_retry_connection():
+                    self._auto_connect_after = self.root.after(AUTO_CONNECT_INTERVAL_MS, self._auto_connect)
+                else:
+                    self._cancel_auto_connect()
         names = {'disconnected': 'Disconnected', 'connecting': 'Connecting...', 'recovering': 'Checking / Recovering...', 'connected': 'Connected',
                  'disconnecting': 'Disconnecting...', 'error': 'Connection error', 'closed': 'Closed'}
-        self.connection.set(names[state])
+        connection_status = names[state]
+        if self._auto_connect_active:
+            if state == 'connecting':
+                connection_status = tr('Automatic connection')
+            elif self._auto_connect_after is not None:
+                connection_status = tr('Waiting to retry')
+            connection_status += f' {self._auto_connect_attempts}/{AUTO_CONNECT_ATTEMPTS}'
+        self.connection.set(connection_status)
         busy = state in ('connecting', 'recovering', 'disconnecting')
         self.reload_button.configure(state='disabled' if busy else 'normal')
         editable = state in ('disconnected', 'error')
@@ -972,13 +1020,8 @@ class LauncherWindow:
         if state in ('connecting', 'recovering', 'disconnecting', 'error'):
             self.status.set(message)
         self._refresh_limit_status(hand)
-        if self._pending_connection and state not in ('connecting', 'recovering', 'disconnecting'):
-            self._pending_connection = False
-            if state == 'connected':
-                self.status.set(message + ' / Open Joint control to move selected joints.')
         if self.panel is not None and not self.panel._closed:
             self.debug_enabled.set(self.panel.session.enabled)
-        self.debug_status.set('LIMITS / Checked during motion' if state == 'connected' else 'LIMITS / Saved records only')
         self._after = self.root.after(200, self._poll)
 
     def _refresh_limit_status(self, hand):
@@ -1072,7 +1115,7 @@ def main():
     os.environ.setdefault('ORCA_LANGUAGE', 'zh_CN')
     enable_high_dpi()
     root = tk.Tk()
-    window = LauncherWindow(root, args.debug_settings, auto_connect=os.environ.get('ORCA_RELOADED') != '1')
+    window = LauncherWindow(root, args.debug_settings)
     from .utils.tk_lifecycle import run_window
     run_window(root, window.close)
     return RELOAD_GUI if window.reload_requested else 0

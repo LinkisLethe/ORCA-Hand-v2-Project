@@ -176,7 +176,7 @@ and unknown directions exclude that motor. The official URDF produces 16 finger
 angles; wrist motor 1 remains manual. No calibration records are rewritten.
 
 The adapter normalizes each model angle across the configured joint ROM and maps
-it to the confirmed circular motor arc, retaining 35 counts of clearance at each
+it to the confirmed circular motor arc, retaining 20 counts of clearance at each
 end. Increasing flexion maps toward the endpoint labelled Inward. This is a
 normalized pose mapping, not a measured joint-angle transmission ratio. It does
 not require `calibration.yaml` or the older position-mode hardware confirmation.
@@ -204,14 +204,15 @@ Targets start at the measured motor position mapped back into the model range.
 They update at 20 Hz with 0.08-second smoothing and a model-angle rate limit of
 45 degrees/s. Each selected motor uses an original `StepController` on the shared
 bus. At the start of tracking, all fingers read the shared action speed from the
-desktop sidebar setting stored in `motion_speed.local.json`. It defaults to
-180 counts/s and also applies to pose playback and continuous jogging.
+desktop sidebar setting stored in `motion_speed.local.json`, with the shared
+profile in `motion_speed.json` as the default. The shared profile is set to
+350 counts/s. The same setting applies to pose playback and continuous jogging.
 `thumb_follow_response` increases learned motor-target displacement around the
 saved `Naturally open` reference: currently 2.0 for `thumb_mcp` and 2.5 for
 `thumb_dip`. Gains must be finite and between 1 and 3. This changes the thumb's
 response away from that reference, including other demonstrated poses, but does
 not modify saved examples, physical endpoints, speed caps, or the coupled root
-path. Outputs still clamp to the original 35-count endpoint margins. Omit this
+path. Outputs still clamp to the 20-count endpoint margins. Omit this
 setting to retain the original response. A unique valid natural-open example is
 required when the gain is enabled.
 Acceleration remains 30;
@@ -327,7 +328,7 @@ enforced. Editing either reference pose requires restarting following. This
 mode cannot be combined with measured collision-angle mapping.
 
 Learned targets can go beyond recorded demonstrations, within the existing
-35-count limit margins. Independent four-finger targets stay between the
+20-count limit margins. Independent four-finger targets stay between the
 selected open/closed motor positions.
 Unrecorded and unrecognized gestures still generate continuous skeletal targets;
 gesture names never gate motion. A few examples cannot guarantee accurate

@@ -21,6 +21,8 @@ from tests.test_limit_debug import settings_path
 def test_shared_speed_setting_defaults_and_keeps_bounds(tmp_path):
     desktop = tmp_path / 'servo_debug.json'
     assert load_action_speed(desktop) == 180
+    desktop.with_name('motion_speed.json').write_text('{"speed_counts_s":350}', encoding='utf-8')
+    assert load_action_speed(desktop) == 350
     desktop.with_name('motion_speed.local.json').write_text('{"percent":120}', encoding='utf-8')
     assert load_action_speed(desktop) == 216
     save_action_speed(desktop, 360)

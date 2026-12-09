@@ -56,7 +56,7 @@ def test_direct_multi_joint_step_requires_neither_wrist_nor_angle_calibration(ha
 
 
 def test_group_boundary_preflight_sends_no_partial_move(hand, recorded_settings):
-    hand.motor_client._pos[3] = 3029 * RAD_PER_COUNT
+    hand.motor_client._pos[3] = 3044 * RAD_PER_COUNT
     writer = hand.motor_client.write_manual_velocity = Mock()
     worker = RawJogWorker(hand, recorded_settings, ['index_pip', 'index_mcp'], 1)
     worker._thread.join(2)
@@ -172,15 +172,15 @@ def test_automatic_margin_fits_a_small_recorded_range(hand, recorded_settings):
     hand.motor_client._pos[1] = 2050 * RAD_PER_COUNT
     trial.mark_endpoint('upper', 'Wrist', 'Counterclockwise', '', None)
     entry = read_limit_store(hand)['motors']['1']
-    assert entry['margin_counts'] == 12
-    assert entry['soft_limits_counts'] == [2012, 2038]
+    assert entry['margin_counts'] == 20
+    assert entry['soft_limits_counts'] == [2020, 2030]
 
 
 def test_calibration_can_reach_recorded_endpoint_but_manual_control_keeps_margin(hand, recorded_settings):
     trial = CommissioningSession(hand, 'index_pip', (1559, 3096), CommissioningCaps(), settings_path=recorded_settings)
-    assert not trial.allowed_move(3060, 3071)
+    assert not trial.allowed_move(3075, 3086)
     trial.endpoint_editing = True
-    assert trial.allowed_move(3060, 3071)
+    assert trial.allowed_move(3075, 3086)
     assert not trial.allowed_move(3090, 3101)
 
 
@@ -235,7 +235,7 @@ def test_hold_stops_at_each_motor_limit_independently(hand, recorded_settings):
         wait_for(worker, lambda: bool(worker.snapshot()[2]) and
                  worker.snapshot()[2]['index_pip']['target'] is None)
         rows = worker.snapshot()[2]
-        assert rows['index_pip']['position_counts'] <= 3061
+        assert rows['index_pip']['position_counts'] <= 3076
         assert rows['index_mcp']['target'] is not None
         assert hand.motor_client._manual_velocity[2] == 0
         assert not hand.motor_client._torque_enabled[2]
@@ -254,7 +254,7 @@ def test_middle_tip_hold_crosses_zero_and_stops_at_confirmed_margin(hand, record
     try:
         worker.hold(1)
         wait_for(worker, lambda: 'Limit reached' in worker.snapshot()[0])
-        assert 10 <= worker.snapshot()[2]['middle_pip']['position_counts'] <= 16
+        assert 25 <= worker.snapshot()[2]['middle_pip']['position_counts'] <= 31
         assert not hand.motor_client._torque_enabled[9]
         assert not hand.motor_client.load_faults
     finally:

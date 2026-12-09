@@ -6,8 +6,8 @@ from .commissioning import limit_store_path
 from .manual_limits import direction_path
 from .legacy_control import LegacyLimits, bus_for
 from .legacy_motion import StepController
-from .motor_poses import (PoseValidationError, canonical_pose_name, pose_display_name, pose_path,
-                          resolve_calibrated_pose, resolve_pose, validate_motors)
+from .motor_poses import (PoseValidationError, canonical_pose_name, pose_display_name, pose_path, read_poses,
+                          resolve_calibrated_pose, resolve_pose, sequence_pose_matches, validate_motors)
 from .motion_speed import load_action_speed, target_brake_distance
 
 def recovery_target(limits, mid, position):
@@ -32,6 +32,17 @@ class PoseTargetNotReached(RuntimeError):
 class PoseMotionResult:
     success: bool
     message: str
+
+
+def open_thumb_targets(hand, limits, thumb_ids):
+    matches = sequence_pose_matches(read_poses(hand)['poses'].values(), 'paper')
+    if len(matches) != 1 or any(str(mid) not in matches[0]['motors'] for mid in thumb_ids):
+        raise PoseValidationError('请先保存张手姿态中拇指的位置，才能执行拇指避让。')
+    try:
+        return validate_motors(hand, limits, {str(mid): matches[0]['motors'][str(mid)] for mid in thumb_ids},
+                               check_signature=True)
+    except ValueError as exc:
+        raise PoseValidationError(f'张手姿态的拇指位置待确认：{exc}') from exc
 
 
 def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None,
@@ -95,6 +106,8 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     flexion_motors = {mid for joint, mid in joint_to_motor.items()
                       if joint.startswith(('index_', 'middle_', 'ring_', 'pinky_'))
                       and joint.endswith(('_mcp', '_pip'))}
+    spread_motors = {mid for joint, mid in joint_to_motor.items()
+                     if joint.endswith('_abd') and mid not in thumb_motors}
     if ((stage_fist or name in ('rock', 'power_grasp')) and chosen & thumb_motors
             and (len(flexion_motors) != 8 or not flexion_motors <= chosen)):
         raise PoseValidationError(f'{closing_label}需要四指的全部屈伸目标，才能在四指过半后收拇指。')
@@ -138,7 +151,24 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     controllers, active = {}, {}
     plans, completed = [], []
     positions, gates = {}, {}
+    return_gates = {}
     travel = {}
+    arrival_tolerance = 3
+
+    def halfway_reached(checkpoints, batch):
+        def reached(mid):
+            halfway, sign, target = checkpoints[mid]
+            return (positions[mid] - halfway) * sign >= 0 or abs(target - positions[mid]) <= arrival_tolerance
+
+        if not all(map(reached, checkpoints)):
+            return False
+        for mid, (start, span, _), _ in batch:
+            if mid in checkpoints and mid not in active:
+                check()
+                with hand.motor_client._bus_lock:
+                    position = bus.read_position(mid)
+                    positions[mid] = LegacyLimits.position_offset(position, (start, span))
+        return all(map(reached, checkpoints))
 
     def controller_for(mid):
         controller = controllers.get(mid)
@@ -148,7 +178,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
             controllers[mid] = controller
         return controller
 
-    def start_batch(batch, *, first=False):
+    def start_batch(batch, *, checkpoints=None, checkpoint_motors=()):
         command_bus.staging = True
         new = {}
         for mid, (start, span, target), speed in batch:
@@ -157,7 +187,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                 position = bus.read_position(mid)
                 offset = LegacyLimits.position_offset(position, (start, span))
                 positions[mid] = offset
-                if abs(target - offset) <= 3:
+                if abs(target - offset) <= arrival_tolerance:
                     continue
                 if speed > 300 and abs(target - offset) <= target_brake_distance(speed):
                     speed = 60
@@ -168,12 +198,12 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                 baseline = controller.start_positions.get(mid, bus.positions[mid])
                 origin = LegacyLimits.position_offset(baseline, (start, span))
                 positions[mid] = origin
-                if (target - origin) * sign <= 3:
+                if (target - origin) * sign <= arrival_tolerance:
                     controller.halt()
                     completed.append(mid)
                     continue
-                if first and staged and mid in gate_motors:
-                    gates[mid] = ((origin + target) / 2, sign)
+                if checkpoints is not None and mid in checkpoint_motors:
+                    checkpoints[mid] = ((origin + target) / 2, sign, target)
                 new[mid] = dict(start=start, span=span, target=target, sign=sign, position=baseline)
         with hand.motor_client._bus_lock:
             command_bus.launch()
@@ -206,41 +236,70 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     plans.append((mid, (start, span, offset), action_speed))
         thumb_present = bool(thumb_motors & travel.keys())
         flexion_present = bool(flexion_motors & travel.keys())
-        thumb_moves = any(abs(travel[mid]) > 3 for mid in thumb_motors & travel.keys())
-        fingers_close = any(
-            travel[mid] * (1 if limits.directions[mid] == 'Inward' else -1) > 3
+        thumb_moves = any(abs(travel[mid]) > arrival_tolerance for mid in thumb_motors & travel.keys())
+        finger_flexion = [
+            travel[mid] * (1 if limits.directions[mid] == 'Inward' else -1)
             for mid in flexion_motors & travel.keys()
             if set(limits.endpoints[mid]) == {'Inward', 'Outward'}
+        ]
+        fingers_close = any(delta > arrival_tolerance for delta in finger_flexion)
+        fingers_open = any(delta < -arrival_tolerance for delta in finger_flexion)
+        spread_first = thumb_present and name == 'spread_grasp' and (fingers_close or fingers_open) and any(
+            abs(travel[mid]) > arrival_tolerance for mid in spread_motors & travel.keys()
         )
-        opening = bool(named_open and thumb_present and travel.keys() - thumb_motors)
+        overlap_motors = set()
+        if name == 'pinch':
+            overlap_motors = {joint_to_motor.get('index_mcp'), joint_to_motor.get('index_pip')}
+        elif name == 'scissors':
+            overlap_motors = flexion_motors
+        early_thumb_return = (thumb_present and overlap_motors <= travel.keys()
+                              and any(abs(travel[mid]) > arrival_tolerance for mid in overlap_motors))
+        mixed_pose = name in ('pinch', 'scissors', '初始状态', '左手单指', 'spread_grasp', 'fan_in',
+                              '手指紧密贴合', '侧摆 · 并指')
+        thumb_clearance = early_thumb_return or (thumb_present and (spread_first or (mixed_pose and fingers_open)))
+        opening = bool(thumb_clearance or (named_open and thumb_present and travel.keys() - thumb_motors))
         closing = not opening and thumb_present and flexion_present and (named_grasp or (thumb_moves and fingers_close))
         staged = opening or closing
         gate_motors = thumb_motors if opening else flexion_motors
         strict = require_all or staged
         if strict and ((custom is not None and len(plans) != len(custom)) or (blocked and not skip_unready)):
             raise PoseValidationError('Saved pose cannot execute all motors: ' + '; '.join(blocked))
-        if plans:
-            hand.motor_client._stop_load_protection()
         first, deferred = (plans, [])
+        spread_stage, after_spread, final_thumb = [], [], []
         if staged:
             first = [plan for plan in plans if (plan[0] in thumb_motors) == opening]
             deferred = [plan for plan in plans if (plan[0] in thumb_motors) != opening]
+            if thumb_clearance:
+                final_thumb = first
+                open_targets = open_thumb_targets(hand, limits, [mid for mid, _, _ in final_thumb])
+                first = [(mid, (start, span, (open_targets[str(mid)]['position_counts'] - start) % 4096), speed)
+                         for mid, (start, span, _), speed in final_thumb]
+            if spread_first:
+                after_spread = [plan for plan in deferred if plan[0] in flexion_motors]
+                deferred = [plan for plan in deferred if plan[0] not in flexion_motors]
+                spread_stage = [plan for plan in deferred if plan[0] in spread_motors]
+        finger_batch = deferred
+        if plans:
+            hand.motor_client._stop_load_protection()
+        if staged:
             # Set up the second batch at zero speed before the first one moves.
             # At the halfway point only fresh position checks and starts remain.
             for mid, (start, span, target), _ in deferred:
                 check()
                 with hand.motor_client._bus_lock:
                     position = bus.read_position(mid)
-                    if abs(target - LegacyLimits.position_offset(position, (start, span))) > 3:
+                    if abs(target - LegacyLimits.position_offset(position, (start, span))) > arrival_tolerance:
                         controller_for(mid).prepare([mid])
         message = ('张手 1/2 · 打开拇指' if opening else f'{closing_label} 1/2 · 收四指') if staged else (
             f'Moving to {display_name} / Motors move together / Esc to stop')
+        if thumb_clearance:
+            message = f'{display_name} · 拇指先让开'
         if blocked:
             message += ' / Skipped motors: ' + '; '.join(blocked)
         if first:
             report(message)
-        start_batch(first, first=True)
-        while active or deferred:
+        start_batch(first, checkpoints=gates if staged else None, checkpoint_motors=gate_motors)
+        while active or deferred or after_spread or final_thumb:
             for mid, sample in list(active.items()):
                 check()
                 controller = controllers[mid]
@@ -250,7 +309,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     position = bus.positions[mid]
                     offset = LegacyLimits.position_offset(position, (start, span))
                     positions[mid] = offset
-                    if (target - offset) * sign <= 3:
+                    if (target - offset) * sign <= arrival_tolerance:
                         if strict:
                             controller.halt()
                         else:
@@ -269,19 +328,32 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     sample['position'], sample['progress'] = position, now
                 if now - sample['progress'] > 2 or now > sample['deadline']:
                     raise RuntimeError(f'Motor {mid}: pose movement stalled or timed out')
-            if deferred and all((positions[mid] - half) * sign >= 0 for mid, (half, sign) in gates.items()):
-                for mid, (start, span, _), _ in first:
-                    if mid in gates and mid not in active:
-                        check()
-                        with hand.motor_client._bus_lock:
-                            position = bus.read_position(mid)
-                        positions[mid] = LegacyLimits.position_offset(position, (start, span))
-                if all((positions[mid] - half) * sign >= 0 for mid, (half, sign) in gates.items()):
-                    report('张手 2/2 · 拇指过半，打开四指' if opening else f'{closing_label} 2/2 · 四指过半，收拇指')
-                    start_batch(deferred)
-                    deferred = []
+            if deferred and halfway_reached(gates, first):
+                if thumb_clearance:
+                    report(f'{display_name} · 调整四指侧摆' if after_spread else f'{display_name} · 四指开始移动')
+                else:
+                    report('张手 2/2 · 打开四指' if opening else f'{closing_label} 2/2 · 收拇指')
+                start_batch(deferred, checkpoints=return_gates if early_thumb_return else None,
+                            checkpoint_motors=overlap_motors)
+                deferred = []
             if deferred and not active:
                 raise PoseTargetNotReached('第一阶段未达到一半，第二阶段未启动。')
+            if not active and after_spread:
+                with hand.motor_client._bus_lock:
+                    for mid, (start, span, target), _ in spread_stage:
+                        check()
+                        offset = LegacyLimits.position_offset(bus.read_position(mid), (start, span))
+                        if abs(target - offset) > 8:
+                            raise PoseTargetNotReached(f'{mid} 号侧摆未到位，四指屈伸未启动。')
+                report(f'{display_name} · 侧摆完成，调整四指屈伸')
+                start_batch(after_spread)
+                after_spread = []
+            if final_thumb and (not active or (
+                return_gates and not thumb_motors & active.keys() and halfway_reached(return_gates, finger_batch)
+            )):
+                report(f'{display_name} · 拇指到最终位置')
+                start_batch(final_thumb)
+                final_thumb = []
             if active:
                 cancelled.wait(.005)
         if strict:

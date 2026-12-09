@@ -221,7 +221,7 @@ def readiness(settings_path):
     if config.get('enabled') is not True:
         return None
     if config.get('hardware_match_verified') is not True:
-        raise ValueError('防碰撞待验证：V1000 模型与实物的完整匹配尚未确认，跟随未启用。')
+        raise ValueError('防碰撞还未验证：无法确认 3D 模型和实物是不是对齐了，暂不开启跟随。')
     if not config.get('joint_samples'):
         raise ValueError('防碰撞缺少实测角度：安全行程端点不能当作模型角度端点，跟随未启用。')
     return config

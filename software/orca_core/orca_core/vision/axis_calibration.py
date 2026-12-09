@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ..commissioning import write_json_atomic
 from ..legacy_control import LegacyLimits
-from ..motor_poses import capture_positions, validate_motors
+from ..motor_poses import canonical_pose_name, capture_positions, validate_motors
 from ..motion_speed import DEFAULT_ACTION_SPEED
 from .demonstration import DemonstrationMapping, context, signature
 from .tracking import FINGER_BASES
@@ -12,12 +12,13 @@ from .tracking import FINGER_BASES
 
 FLEXION_JOINTS = tuple(f'{finger}_{axis}' for finger in FINGER_BASES for axis in ('mcp', 'pip'))
 SPREAD_JOINTS = tuple(f'{finger}_abd' for finger in FINGER_BASES)
+MIN_SPREAD_SPAN_DEG = 3.0
 THUMB_JOINTS = ('thumb_cmc', 'thumb_abd', 'thumb_mcp', 'thumb_dip')
 CAPTURE_LABELS = {
-    'flex_open': '屈伸 · 张手',
-    'flex_closed': '屈伸 · 握拳',
-    'spread_open': '侧摆 · 展指',
-    'spread_closed': '侧摆 · 并指',
+    'flex_open': '手指完全伸展',
+    'flex_closed': '手指用力握紧',
+    'spread_open': '手指左右叉开',
+    'spread_closed': '手指紧密贴合',
 }
 THUMB_SPREAD_LABELS = {
     'thumb_spread_near': '拇指侧摆 · 靠拢',
@@ -40,14 +41,18 @@ def load_samples(settings_path):
     return data['poses']
 
 
+def sequence_capture_slot(name):
+    return {'fan_out': 'spread_open', 'fan_in': 'spread_closed'}.get(canonical_pose_name(name))
+
+
 def save_sample(settings_path, slot, record):
     poses = load_samples(settings_path)
     poses[slot] = record
     write_json_atomic(sample_path(settings_path), {'version': 1, 'poses': poses})
 
 
-def _sample_for_hand(hand, settings_path, slot):
-    sample = load_samples(settings_path).get(slot)
+def _sample_for_hand(hand, samples, slot):
+    sample = samples.get(slot)
     if slot not in CAPTURE_LABELS or not sample:
         raise ValueError('请先在「示范标定」保存这组采集。')
     motors = hand.config.joint_to_motor_map
@@ -59,7 +64,7 @@ def _sample_for_hand(hand, settings_path, slot):
 
 def record_replay_thumb(hand, settings_path, slot, cancelled=lambda: False):
     """Read four thumb positions into a saved sample without changing its calibration pairs."""
-    sample = _sample_for_hand(hand, settings_path, slot)
+    sample = _sample_for_hand(hand, load_samples(settings_path), slot)
     limits = LegacyLimits(hand, settings_path)
     motors = hand.config.joint_to_motor_map
     selected = {joint: motors[joint] for joint in THUMB_JOINTS}
@@ -79,15 +84,25 @@ def record_replay_thumb(hand, settings_path, slot, cancelled=lambda: False):
 
 
 def replay_target(hand, limits, settings_path, slot):
-    """Validate the original axis group and any separately captured thumb targets."""
-    sample = _sample_for_hand(hand, settings_path, slot)
-    joints = FLEXION_JOINTS if slot.startswith('flex_') else SPREAD_JOINTS
+    """Compose a replay pose from the saved axis groups and its own thumb targets."""
+    samples = load_samples(settings_path)
+    sample = _sample_for_hand(hand, samples, slot)
+    spread = slot.startswith('spread_')
+    if spread and 'flex_open' not in samples:
+        raise ValueError('请先保存四指伸直的采集，再回放展指或并指。')
+    flexion = _sample_for_hand(hand, samples, 'flex_open') if spread else sample
+    rows = {joint: flexion['joints'].get(joint) for joint in FLEXION_JOINTS}
+    if spread:
+        rows.update({joint: sample['joints'].get(joint) for joint in SPREAD_JOINTS})
+    else:
+        saved_spread = sample.get('replay_spread', {})
+        rows.update({joint: saved_spread[joint] for joint in SPREAD_JOINTS if joint in saved_spread})
     thumb = sample.get('replay_thumb', {})
+    rows.update({joint: thumb[joint] for joint in THUMB_JOINTS if joint in thumb})
     motors = hand.config.joint_to_motor_map
     targets = {}
-    for joint in (*joints, *(name for name in THUMB_JOINTS if name in thumb)):
+    for joint, row in rows.items():
         motor = motors.get(joint)
-        row = thumb[joint] if joint in THUMB_JOINTS else sample['joints'].get(joint)
         if row is None or not limits.ready(motor) or row.get('signature') != signature(limits, motor):
             raise ValueError('这组采集缺少可用关节，或关节限位已更改，请重新采集。')
         targets[str(motor)] = dict(position_counts=row['position'], speed_counts_s=DEFAULT_ACTION_SPEED)
@@ -122,7 +137,13 @@ def build_axis_mappings(hand, settings, settings_path, limits):
                     if pose['context'] != current or row['signature'] != sig:
                         raise ValueError('视觉配置或关节限位有变化，需要重新采集')
                     points.append((pose['visual']['angles'][joint], row['position']))
-                mappings[joint] = DemonstrationMapping(sig, points)
+                if joint in SPREAD_JOINTS:
+                    span = abs(points[0][0] - points[1][0])
+                    if span < MIN_SPREAD_SPAN_DEG:
+                        raise ValueError(f'展指和并指的视觉角度相差 {span:.1f}°，需至少 {MIN_SPREAD_SPAN_DEG:g}°')
+                    mappings[joint] = DemonstrationMapping(sig, points, min_span_deg=MIN_SPREAD_SPAN_DEG)
+                else:
+                    mappings[joint] = DemonstrationMapping(sig, points)
             except (ValueError, KeyError, TypeError) as exc:
                 issues[joint] = str(exc) if isinstance(exc, ValueError) else '这一轴缺少成对的角度或位置'
     return mappings, issues

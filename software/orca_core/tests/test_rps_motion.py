@@ -11,7 +11,7 @@ from orca_core.commissioning import limit_store_path
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 from orca_core.legacy_control import LegacyLimits
 from orca_core.legacy_motion import TORQUE
-from orca_core.motor_poses import midpoint_motors, pose_path, read_poses, save_pose, sequence_pose_matches
+from orca_core.motor_poses import midpoint_motors, pose_path, read_poses, save_pose, sequence_pose_matches, set_startup_pose
 from orca_core.manual_limits import confirm_direction
 from orca_core.rps_motion import GamePoseTasks, load_game_poses
 from tests.test_commissioning import hand, recorded_settings
@@ -74,6 +74,23 @@ def test_pose_discovery_rejects_unusable_game_configuration(hand, recorded_setti
     path.write_text(json.dumps(data), encoding='utf-8')
     with pytest.raises(ValueError):
         load_game_poses(SimpleNamespace(config=hand.config), recorded_settings)
+
+
+def test_game_return_executes_current_startup_pose_and_waits_for_result(hand, recorded_settings, monkeypatch):
+    from orca_core.launcher import ConnectionController
+
+    targets = {'2': midpoint_motors(hand, recorded_settings)['2']}
+    pose_id = save_pose(hand, recorded_settings, None, 'Default', targets)
+    set_startup_pose(hand, recorded_settings, pose_id)
+    recover = Mock(return_value=PoseMotionResult(True, 'returned'))
+    monkeypatch.setattr('orca_core.connect_recovery.recover_on_connect', recover)
+    controller = ConnectionController(recovery_settings=recorded_settings)
+    controller.hand, controller.state = hand, 'connected'
+    token = controller.move_game_pose()
+    controller._connect_thread.join(2)
+    assert controller.game_pose_result(token) == {'success': True, 'message': 'returned'}
+    assert recover.call_args.kwargs['pose_id'] == pose_id
+    assert recover.call_args.kwargs['require_all']
 
 
 def prepare_movement(hand, settings):

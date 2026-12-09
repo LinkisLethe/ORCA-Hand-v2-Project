@@ -1,6 +1,8 @@
 """Vision-to-legacy integration with register-level serial, never real hardware."""
 import json
+import math
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -55,10 +57,98 @@ def make_bridge(hand, path, joints=('index_pip',)):
 @pytest.mark.parametrize('positive', [True, False])
 def test_normalized_mapping_clamps_both_ends_and_wraps_without_shortcut(positive):
     mapping = EndpointMapping(2, 3500, 2500, -15, 107, positive)
-    assert mapping.offset(-1000) == (35 if positive else 2465)
-    assert mapping.offset(1000) == (2465 if positive else 35)
+    assert mapping.offset(-1000) == (20 if positive else 2480)
+    assert mapping.offset(1000) == (2480 if positive else 20)
     assert mapping.offset(46) == 1250
     assert mapping.angle((3500 + 1250) % 4096) == pytest.approx(46)
+
+
+def thumb_landmarks(angle):
+    points = [(0.0, 0.0, 0.0)] * 21
+    points[3] = (1.0, 0.0, 0.0)
+    points[4] = (1 + math.cos(math.radians(angle)), math.sin(math.radians(angle)), 0.0)
+    return tuple(points)
+
+
+@pytest.mark.parametrize('demo_enabled', [False, True])
+def test_thumb_tip_straight_target_retracts_from_backbend_and_keeps_inward_direction(hand, recorded_settings,
+                                                                                        demo_enabled):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ('thumb_dip',))
+    recorded_settings.with_name('vision_demonstrations.json').write_text(
+        json.dumps({'version': 1, 'enabled': demo_enabled, 'poses': []}), encoding='utf-8',
+    )
+    limits, _, _ = build_mappings(hand, settings, recorded_settings)
+    sig = signature(limits, 16)
+    straight = sig['span'] // 2
+    settings['thumb_tip_straight'] = dict(position_counts=(sig['start'] + straight) % 4096, calibration=sig)
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    mapping = mappings['thumb_dip']
+    assert 'thumb_dip' not in skipped
+    assert mapping.offset(-2.5) == mapping.offset(0) == straight
+    assert mapping.offset(30) < straight
+    hand.motor_client._pos[16] = ((sig['start'] + straight + 100) % 4096) * RAD_PER_COUNT
+    sample = replace(frame(settings, {'thumb_dip': -2.5}), world_landmarks=thumb_landmarks(0))
+    try:
+        bridge.arm(hand, sample)
+        bridge.step(sample)
+        assert bridge.feedback['thumb_dip']['target_counts'] == (sig['start'] + straight) % 4096
+        assert serial.registers[16][46] & 32768
+    finally:
+        bridge.stop()
+
+
+def test_thumb_tip_follows_bone_bend_and_holds_if_landmarks_are_missing(hand, recorded_settings):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ('thumb_dip',))
+    limits, _, _ = build_mappings(hand, settings, recorded_settings)
+    sig = signature(limits, 16)
+    straight = (sig['start'] + sig['span'] // 2) % 4096
+    settings['thumb_tip_straight'] = dict(position_counts=straight, calibration=sig)
+    hand.motor_client._pos[16] = straight * RAD_PER_COUNT
+    bent = replace(frame(settings, {'thumb_dip': -1.4}), world_landmarks=thumb_landmarks(30))
+    try:
+        bridge.arm(hand, bent)
+        bridge.last_time = monotonic() - .1
+        bridge.step(bent)
+        feedback = bridge.feedback['thumb_dip']
+        assert feedback['retarget_deg'] == -1.4
+        assert feedback['accepted_deg'] == pytest.approx(30)
+        assert feedback['target_counts'] < straight and serial.registers[16][46] & 32768
+
+        missing = frame(settings, {'thumb_dip': 60}, sequence=2)
+        bridge.step(missing)
+        assert bridge.feedback['thumb_dip']['missing_tip']
+        assert bridge.feedback['thumb_dip']['target_counts'] == bridge.feedback['thumb_dip']['position_counts']
+        assert serial.registers[16][46] == 0
+    finally:
+        bridge.stop()
+
+
+@pytest.mark.parametrize('has_open_reference', [False, True])
+def test_thumb_middle_demos_work_without_full_hand_open_reference(hand, recorded_settings, has_open_reference):
+    from orca_core.vision.demonstration import save_store
+
+    _, settings, _ = make_bridge(hand, recorded_settings, ('thumb_mcp',))
+    settings['thumb_follow_response'] = {'thumb_mcp': 2.0}
+    limits, _, _ = build_mappings(hand, settings, recorded_settings)
+    sig = signature(limits, 15)
+    joint = 'thumb_mcp'
+    profile = context(hand, settings, recorded_settings)
+    rows = []
+    for name, angle, fraction in (
+        ('Naturally open' if has_open_reference else '拇指中段伸直', 0, .75),
+        ('拇指中段内弯', 30, .25),
+    ):
+        pos = (sig['start'] + round(sig['span'] * fraction)) % 4096
+        rows.append(make_record(name, {'angles': {joint: angle}}, {joint: pos}, {joint: sig}, profile))
+    save_store(recorded_settings, {'version': 1, 'enabled': True, 'method': 'pose_learning_v2', 'poses': rows})
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert joint not in skipped
+    model = mappings[joint].model
+    assert (joint in model.response) == has_open_reference
+    if not has_open_reference:
+        for row in rows:
+            offset = model.predict(row['visual']['angles'])[joint]
+            assert round(sig['start'] + offset) % 4096 == row['joints'][joint]['position']
 
 
 def test_follow_reacquisition_only_skips_confirmed_registers():
@@ -83,7 +173,7 @@ def test_build_mapping_uses_confirmed_labels_and_excludes_unknown_joints(hand, r
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
     assert set(mappings) == {'index_pip'}
     assert not mappings['index_pip'].high_is_positive
-    assert mappings['index_pip'].offset(107) == 35
+    assert mappings['index_pip'].offset(107) == 20
     assert 'direction_at_max' in skipped['index_abd']
     assert 'Mark both' in skipped['middle_pip']
     mapping_path(recorded_settings).write_text(json.dumps({'index_abd': {'direction_at_max': 'Right'}}))
@@ -103,7 +193,7 @@ def test_spread_pair_enables_one_axis_with_calibrated_direction_and_rejects_stal
     sig = signature(limits, motor)
     start, span = sig['start'], sig['span']
     profile = context(hand, settings, recorded_settings)
-    for slot, degree, fraction in (('spread_open', 20, .25), ('spread_closed', -15, .75)):
+    for slot, degree, fraction in (('spread_open', 20, .25), ('spread_closed', 16.5, .75)):
         record = make_record(slot, {'angles': {joint: degree}}, {joint: (start + round(span * fraction)) % 4096},
                              {joint: sig}, profile)
         save_sample(recorded_settings, slot, record)
@@ -112,7 +202,11 @@ def test_spread_pair_enables_one_axis_with_calibrated_direction_and_rejects_stal
             assert joint not in mappings and '另一端' in skipped[joint]
     assert not mappings[joint].high_is_positive
     assert mappings[joint].offset(20) == pytest.approx(round(span * .25))
-    assert mappings[joint].offset(-15) == pytest.approx(round(span * .75))
+    assert mappings[joint].offset(16.5) == pytest.approx(round(span * .75))
+    record['visual']['angles'][joint] = 17.1
+    save_sample(recorded_settings, 'spread_closed', record)
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert joint not in mappings and '2.9°，需至少 3°' in skipped[joint]
     record['joints'][joint]['signature']['span'] += 1
     save_sample(recorded_settings, 'spread_closed', record)
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
@@ -165,7 +259,7 @@ def test_collision_configuration_blocks_arming_before_any_motor_write(hand, reco
     bridge, settings, serial = make_bridge(hand, recorded_settings)
     recorded_settings.with_name('vision_collision.json').write_text(json.dumps({
         'enabled': True, 'hardware_match_verified': False}))
-    with pytest.raises(ValueError, match='V1000'):
+    with pytest.raises(ValueError, match='防碰撞'):
         bridge.arm(hand, frame(settings))
     assert not serial.writes
     assert bridge.hand is None
@@ -212,11 +306,11 @@ def test_configured_camera_follow_speed_reaches_motor_and_retains_limit_stop(han
         bridge.targets['index_pip'] = 107
         bridge.step(frame(settings, {'index_pip': 107}))
         assert serial.registers[2][46] & 32767 == 90
-        hand.motor_client._pos[2] = 1594 * RAD_PER_COUNT
+        hand.motor_client._pos[2] = 1579 * RAD_PER_COUNT
         bridge.step(frame(settings, {'index_pip': 107}))
         assert serial.registers[2][46] == 0
         assert not bridge.feedback['index_pip']['moving']
-        assert bridge.feedback['index_pip']['target_counts'] == 1594
+        assert bridge.feedback['index_pip']['target_counts'] == 1579
     finally:
         bridge.stop()
 
@@ -265,7 +359,7 @@ def test_no_ready_joints_rejected_but_outside_arc_can_arm_without_writes(hand, r
 
 def test_limit_blocks_outward_command_while_other_motor_moves_and_allows_retreat(hand, recorded_settings):
     bridge, settings, serial = make_bridge(hand, recorded_settings, ('index_pip', 'index_mcp'))
-    hand.motor_client._pos[2] = 1594 * RAD_PER_COUNT
+    hand.motor_client._pos[2] = 1579 * RAD_PER_COUNT
     try:
         bridge.arm(hand, frame(settings))
         bridge.targets.update(index_pip=107, index_mcp=100)
@@ -292,7 +386,7 @@ def test_continuous_visual_command_stops_at_existing_margin(hand, recorded_setti
         for _ in range(90):
             bridge.step(frame(settings, {'index_pip': 107}))
         position = hand.motor_client._pos[2] / RAD_PER_COUNT
-        assert 1594 <= position and round(position) <= 1605
+        assert 1579 <= position and round(position) <= 1590
         assert serial.registers[2][46] == 0
         stationary = position
         for _ in range(5):
@@ -312,7 +406,7 @@ def test_cross_zero_tracking_uses_confirmed_arc_not_shortest_encoder_delta(hand,
         bridge.targets['middle_pip'] = -15
         for _ in range(65):
             bridge.step(frame(settings, {'middle_pip': -15}))
-        assert 0 <= hand.motor_client._pos[9] / RAD_PER_COUNT <= 16
+        assert 0 <= hand.motor_client._pos[9] / RAD_PER_COUNT <= 31
         assert serial.registers[9][46] == 0
         bridge.targets['middle_pip'] = 107
         bridge.step(frame(settings, {'middle_pip': 107}))
@@ -341,7 +435,7 @@ def test_upstream_packet_is_smoothed_into_saved_encoder_interval(hand, recorded_
         bridge.step(frame(settings, {'index_pip': 107}, 2))
         assert previous < bridge.targets['index_pip'] <= previous + settings['max_joint_speed_deg_s'] / settings['command_hz']
         trace = bridge.feedback['index_pip']
-        assert 1594 <= trace['target_counts'] <= 3061
+        assert 1579 <= trace['target_counts'] <= 3076
         assert trace['visual_deg'] == trace['accepted_deg'] == 107
         assert trace['filtered_deg'] == bridge.targets['index_pip']
         assert trace['frame_age_ms'] >= 0

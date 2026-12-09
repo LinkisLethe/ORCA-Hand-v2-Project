@@ -1,4 +1,5 @@
 """Game-to-camera/motion integration with no real camera or motor bus."""
+from dataclasses import replace
 from types import SimpleNamespace
 import tkinter as tk
 from unittest.mock import Mock
@@ -30,7 +31,7 @@ class Controller:
     def snapshot(self):
         return self.state, self.state, self.hand if self.state == 'connected' else None
 
-    def move_game_pose(self, pose_id):
+    def move_game_pose(self, pose_id=None):
         self.calls.append(pose_id)
         self.state = 'recovering'
         return len(self.calls)
@@ -70,7 +71,7 @@ def lock_player(view, now):
         view.tick(frame(i + 10, now[0]), now[0])
 
 
-def test_open_is_read_only_then_one_pose_and_one_score_per_round(page):
+def test_one_throw_one_score_and_one_return_to_default_per_round(page):
     view, controller, tracker, now = page
     tracker.start.assert_called_once_with(0, 'Right')
     assert controller.calls == []
@@ -80,7 +81,7 @@ def test_open_is_read_only_then_one_pose_and_one_score_per_round(page):
     for i in range(3):
         now[0] = 100 + i
         view.tick(frame(i, now[0]), now[0])
-    assert controller.calls == ['s']  # Starts with one countdown second remaining.
+    assert controller.calls == []
     lock_player(view, now)
     assert controller.calls == ['s']
     assert view.game.scores == dict(player=0, robot=0, draw=0)
@@ -93,6 +94,17 @@ def test_open_is_read_only_then_one_pose_and_one_score_per_round(page):
     view.tick(None, now[0])
     assert view.game.scores == dict(player=1, robot=0, draw=0)
     assert '你赢了' in view.status.get()
+    assert controller.calls == ['s']
+    now[0] += 1
+    view.tick(None, now[0])
+    assert controller.calls == ['s', None]
+    controller.results[2] = dict(success=True, message='default reached')
+    controller.state = 'connected'
+    view.tick(None, now[0])
+    view.tick(None, now[0])
+    assert controller.calls == ['s', None]
+    assert view.game.scores == dict(player=1, robot=0, draw=0)
+    assert '已返回默认姿态' in view.status.get()
 
 
 def test_old_countdown_label_cannot_lock_human_choice(page):
@@ -104,18 +116,18 @@ def test_old_countdown_label_cannot_lock_human_choice(page):
     # At reveal a slightly delayed pre-reveal camera frame is still rejected.
     view.tick(frame(4, 102.95), 103.0)
     view.tick(frame(4, 102.95), 103.3)
-    assert controller.calls == ['s']
+    assert controller.calls == []
     assert view.game.human is None and sum(view.game.scores.values()) == 0
 
 
-def test_unknown_timeout_cancels_early_motion_without_scoring(page):
+def test_unknown_timeout_never_dispatches_a_throw_or_scores(page):
     view, controller, _, now = page
     view.start_round()
     for i in range(9):
         now[0] = 100 + i
         view.tick(None, now[0])
     assert view.game.phase == 'cancelled'
-    assert controller.calls == ['s'] and controller.stops == 1
+    assert controller.calls == [] and controller.stops == 0
     assert sum(view.game.scores.values()) == 0
 
 
@@ -224,22 +236,18 @@ def test_restart_without_hand_waits_and_stop_cancels_request(page):
     assert not view._restart_requested and controller.calls == []
 
 
-def test_robot_finishes_early_but_score_waits_for_fresh_human_choice(page):
+@pytest.mark.parametrize('camera_model', [True, False])
+def test_open_palm_with_naturally_bent_thumb_is_paper(page, camera_model):
     view, controller, _, now = page
     view.start_round()
-    now[0] = 101.99
-    view.tick(frame(1, now[0]), now[0])
-    assert controller.calls == []
-    now[0] = 102
-    view.tick(frame(2, now[0]), now[0])
-    assert controller.calls == ['s'] and view.game.human is None
-    controller.results[1] = dict(success=True, message='finished early')
-    controller.state = 'connected'
-    now[0] = 102.5
-    view.tick(frame(3, now[0]), now[0])
+    for i, t in enumerate((103., 103.15, 103.3)):
+        observation = frame(i + 10, t, skeleton((0, 1, 2, 3), thumb=False))
+        if camera_model:
+            observation = replace(observation, gesture='Open_Palm', gesture_score=.92)
+        view.tick(observation, t)
+    assert view.game.human == 'Paper'
+    assert controller.calls == ['s']
     assert sum(view.game.scores.values()) == 0
-    lock_player(view, now)
-    assert controller.calls == ['s'] and view.game.scores['player'] == 1
 
 
 def test_expired_round_never_dispatches_after_ui_delay(page):
@@ -251,11 +259,10 @@ def test_expired_round_never_dispatches_after_ui_delay(page):
     assert view.game.phase == 'cancelled'
 
 
-def test_early_motion_error_preserves_specific_reason(page):
+def test_motion_error_preserves_specific_reason(page):
     view, controller, _, now = page
     view.start_round()
-    now[0] = 102
-    view.tick(frame(1, now[0]), now[0])
+    lock_player(view, now)
     controller.results[1] = dict(success=False, message='Motor 5: read failed')
     controller.state = 'error'
     view.tick(None, now[0])

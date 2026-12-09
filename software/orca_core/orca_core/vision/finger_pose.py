@@ -14,11 +14,11 @@ def finger_angles(world):
     """Estimate each joint independently; remove lateral spread from MCP flexion."""
     points = np.asarray(world, dtype=float)
     if points.shape != (21, 3) or not np.isfinite(points).all():
-        raise ValueError('需要完整的21个三维骨架点')
+        raise ValueError('没看全你的手，需要完整的 21 个三维手部关键点。')
     lateral = points[17] - points[5]
     width = np.linalg.norm(lateral)
     if width < 1e-8:
-        raise ValueError('手掌骨架点重合')
+        raise ValueError('手掌骨架点重叠了，请调整手的位置后再试。')
     lateral /= width
     result = {}
     for finger, base in FINGER_BASES.items():
@@ -32,10 +32,16 @@ def finger_angles(world):
     return result
 
 
-def normalized_flexion(angles):
-    # Map the useful visual range onto each saved mechanical stroke.
-    return {joint: float(np.clip((angle - 8) / (77 if joint.endswith('_mcp') else 82), 0, 1))
-            for joint, angle in angles.items()}
+def normalized_flexion(angles, tip_open_deg=None):
+    tip_open_deg = tip_open_deg or {}
+    result = {}
+    for joint, angle in angles.items():
+        if joint.endswith('_mcp'):
+            opening, closing = 8, 85
+        else:
+            opening, closing = tip_open_deg.get(joint, 8), 90
+        result[joint] = float(np.clip((angle - opening) / (closing - opening), 0, 1))
+    return result
 
 
 def finger_flexion(world):
@@ -76,13 +82,20 @@ def load_finger_path(hand, settings, limits, settings_path=None):
         for joint, mapping in calibrated.items():
             arcs[joint] = mapping.start, mapping.span
             skipped.pop(joint, None)
-    path = FingerPosePath(paired, arcs, skipped)
+    tip_open_deg = settings.get('finger_tip_open_deg', {})
+    if not isinstance(tip_open_deg, dict) or any(
+            joint not in JOINTS or not joint.endswith('_pip')
+            or type(angle) not in (int, float) or not 0 <= angle < 90
+            for joint, angle in tip_open_deg.items()):
+        raise ValueError('指尖伸直角度需要填写四指末端关节及 0 到 90 度之间的数值。')
+    path = FingerPosePath(paired, arcs, skipped, tip_open_deg)
     path.calibrated = calibrated
     return path
 
 
 class FingerPosePath:
-    def __init__(self, paired, arcs, skipped):
+    def __init__(self, paired, arcs, skipped, tip_open_deg=None):
+        self.tip_open_deg = tip_open_deg or {}
         self.open, self.closed = paired
         self.arcs, self.skipped = arcs, skipped
         self.calibrated = {}
@@ -92,7 +105,7 @@ class FingerPosePath:
                 * DEGREES_PER_COUNT for j in self.open}
 
     def visual_targets(self, angles):
-        result = self.targets(normalized_flexion(angles))
+        result = self.targets(normalized_flexion(angles, self.tip_open_deg))
         result.update((joint, mapping.offset(angles[joint]) * DEGREES_PER_COUNT)
                       for joint, mapping in self.calibrated.items())
         return result

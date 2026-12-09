@@ -24,6 +24,16 @@ def bend(a, b, c):
     return math.degrees(math.acos(float(np.clip(np.dot(first, second) / lengths, -1, 1))))
 
 
+def thumb_tip_angle(world):
+    points = np.asarray(world, dtype=float)
+    if points.shape != (21, 3) or not np.isfinite(points[2:5]).all():
+        return None
+    try:
+        return bend(*points[2:5])
+    except ValueError:
+        return None
+
+
 def joint_angles(world):
     """Estimate ten flexion angles in degrees; no wrist or abduction commands."""
     p = np.asarray(world, dtype=float)

@@ -54,12 +54,11 @@ class GesturePage(ttk.Frame):
         self._image_size = None
         self._image_sequence = None
         self.name = tk.StringVar(self, 'Rock')
-        self.status = tk.StringVar(self, '选择名称，保持人手姿势，再采集 3 秒。可重复采集不同视角。')
+        self.status = tk.StringVar(self, '选个手势名字，摆好姿势保持 3 秒。你可以换不同角度多录几次。')
         self.result = tk.StringVar(self, '手势：Unknown')
         p = owner.px
         ttk.Label(self, text='摄像头手势学习', style='CardTitle.TLabel').pack(anchor='w', pady=p(6))
-        ttk.Label(self, text='内置 Rock / Paper / Scissors / Point / Thumb Up / OK。也可输入自定义名称。\n'
-                  '只采集摄像头中的人手骨骼，不需要连接机械手；识别结果仅用于显示。',
+        ttk.Label(self, text='系统自带石头、剪刀、布等常见手势，也可以自己起名。\n这里只采集人手骨骼，不用连接机械手，识别结果仅供显示。',
                   wraplength=p(760)).pack(anchor='w')
         form = ttk.Frame(self)
         form.pack(fill='x', pady=p(8))
@@ -86,8 +85,7 @@ class GesturePage(ttk.Frame):
         scroll.pack(side='left', fill='y')
         self.delete_button = ttk.Button(saved, text='删除所选样本', command=self.delete)
         self.delete_button.pack(side='left', padx=p(6))
-        ttk.Label(self, text='匹配不够接近或多个名称难以区分时显示 Unknown。新结果需持续稳定后显示。\n'
-                  '学习会自动保存到 vision_gestures.json；不会保存相机照片。',
+        ttk.Label(self, text='没看清或手势太像时会显示 Unknown，动作稳定后才出结果。\n程序会自动保存手势特征，不保存相机照片。',
                   wraplength=p(760)).pack(anchor='w')
         self.reload_samples()
 
@@ -178,7 +176,7 @@ class GesturePage(ttk.Frame):
                     self.sampler = None
                     self.refresh_records()
                     self.reset()
-                    self.status.set(f'已学习 {sample["name"]}。可换一个视角继续添加同名样本。')
+                    self.status.set(f"""{sample['name']} 记住啦！你可以换个角度再录一个同样的加深印象。""")
                 else:
                     self.status.set(f'保持姿势稳定：剩余 {max(0, 3 - (now - self.sampler.started)):.1f} 秒')
             except Exception as exc:

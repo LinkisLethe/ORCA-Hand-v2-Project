@@ -13,7 +13,7 @@ from .hardware.sts3215_client import RAD_PER_COUNT
 from .maintenance.calibration_routine import persist_calibration
 from .utils.timing import monotonic
 from .utils.record_labels import direction_label, joint_label
-from .manual_limits import arc_for
+from .manual_limits import ENDPOINT_MARGIN_COUNTS, arc_for
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ def check_motor_faults(client, motor_id):
         details = '; '.join(f'Motor {mid}: {fault.reason} / torque '
                             + ('released' if fault.torque_off_acknowledged else 'release unconfirmed')
                             for mid, fault in sorted(blocked.items()))
-        raise ValueError(f'Protection is latched / {details}. Inspect the affected motor and reconnect.')
+        raise ValueError(f"""安全保护已锁定（{details}）。请检查相关电机，排查后重新连接。""")
 
 
 def record_failure(session, error):
@@ -142,7 +142,7 @@ def calibration_trial_bounds(hand, joint, settings_path, position):
         bounds = [pending.get('lower', {}).get('position_counts', 0),
                   pending.get('upper', {}).get('position_counts', 4095)]
     if not bounds[0] <= position <= bounds[1]:
-        raise ValueError(f'Current position {position:.0f} conflicts with a saved endpoint; check the motor position and record before moving')
+        raise ValueError(f"""当前位置（{position:.0f}）和已保存的端点对不上，操作前请先核对该电机的读数和限位记录。""")
     return bounds
 
 
@@ -266,7 +266,7 @@ class CommissioningSession:
                 raise RuntimeError('Cannot release all motors before commissioning')
             before = self.read()
             if not self.position_allowed(before):
-                raise ValueError(f'Motor {self.mid}: current position {before:.0f} is outside recorded limits {self.low}..{self.high}. No movement or mode change sent. Verify the encoder reference and endpoint records for this motor.')
+                raise ValueError(f"""电机 {self.mid} 的当前位置（{before:.0f}）超出已记录的限位 {self.low}～{self.high}，操作已拦截。请核对编码器读数和限位记录。""")
             self.client.prepare_manual_velocity(self.mid, self.allow_mode_change)
             after = self.read()
             if abs(after - before) > 4:
@@ -475,12 +475,7 @@ class CommissioningSession:
             stream.write(json.dumps(dict(kind='limit_mark', motor=self.mid, joint=self.joint,
                                         endpoint=side, sample=self.endpoints[side]), allow_nan=False) + '\n')
         if set(self.endpoints) == {'lower', 'upper'}:
-            if margin is None:
-                span = self.endpoints['upper']['position_counts'] - self.endpoints['lower']['position_counts']
-                if span < 3:
-                    raise ValueError('Endpoints must be distinct and ordered; move to the other endpoint before marking it')
-                margin = min(35, max(1, (span - 1) // 4))
-            self.save_limits(margin)
+            self.save_limits(ENDPOINT_MARGIN_COUNTS if margin is None else margin)
 
     def save(self):
         """Persist only this joint's two-point map; never authorize normal motion."""

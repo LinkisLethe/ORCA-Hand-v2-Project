@@ -86,7 +86,7 @@ class PoseSampler:
         if now - self.started < self.duration:
             return None
         if len(self.frames) < self.min_frames or self.frames[-1][0] - self.frames[0][0] < 2.0:
-            raise ValueError('有效帧不足：需要至少 15 帧并覆盖 2 秒，请重新采集')
+            raise ValueError('有效画面不够，请重新采集。需要至少 15 帧，且覆盖 2 秒。')
         # Time bins provide diagnostics only; uneven frame rates do not reject
         # an otherwise valid capture.
         bins = [[], [], []]
@@ -149,7 +149,7 @@ class DemonstrationMapping:
     """Monotonic interpolation in an unwrapped, endpoint-bounded encoder arc."""
     margin = LegacyLimits.MARGIN
 
-    def __init__(self, sig, pairs):
+    def __init__(self, sig, pairs, *, min_span_deg=5.0):
         self.motor, self.start, self.span = sig['motor'], sig['start'], sig['span']
         if len(pairs) < 2:
             raise ValueError('至少需要两个姿态记录')
@@ -168,11 +168,11 @@ class DemonstrationMapping:
         points = []
         for group in grouped:
             if max(p for _, p in group) - min(p for _, p in group) > 20:
-                raise ValueError('相近视觉角度对应不同电机位置，请删除冲突姿态后重录')
+                raise ValueError('你的手势差不多，但机械手的位置却差很大。请把打架的姿态删掉重录。')
             points.append((float(np.median([a for a, _ in group])),
                            float(np.median([p for _, p in group]))))
-        if len(points) < 2 or points[-1][0] - points[0][0] < 5:
-            raise ValueError('视觉角度变化不足 5°，暂不参与跟随')
+        if len(points) < 2 or points[-1][0] - points[0][0] < min_span_deg:
+            raise ValueError(f'视觉角度变化不足 {min_span_deg:g}°，暂不参与跟随')
         self.angles, self.offsets = np.array(points).T
         differences = np.diff(self.offsets)
         if not (np.all(differences > 10) or np.all(differences < -10)):

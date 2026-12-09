@@ -102,7 +102,7 @@ def test_recorded_finger_limits_allow_bounded_steps_without_wrist_or_joint_mappi
     trial = CommissioningSession(hand, 'index_pip', (1559, 3096), CommissioningCaps(), settings_path=recorded_settings)
     assert not hand.is_calibrated()
     assert trial.limits_saved and trial.limits_source == 'original_record'
-    assert trial.soft_bounds == [1594, 3061]
+    assert trial.soft_bounds == [1579, 3076]
     assert trial.endpoints['lower']['current_ma'] is None
     trial.prepare()
     trial.step(1)
@@ -120,12 +120,12 @@ def test_recorded_finger_limits_allow_bounded_steps_without_wrist_or_joint_mappi
 def test_recorded_limits_enforce_margin_and_reject_changed_coordinates(hand, recorded_settings):
     trial = CommissioningSession(hand, 'index_pip', (1559, 3096), CommissioningCaps(), settings_path=recorded_settings)
     trial.prepare()
-    hand.motor_client._pos[2] = 3060 * RAD_PER_COUNT
+    hand.motor_client._pos[2] = 3075 * RAD_PER_COUNT
     with pytest.raises(ValueError, match='boundary'):
         trial.step(1)
     assert not any(hand.motor_client._torque_enabled.values())
     hand.motor_client._pos[2] = 1000 * RAD_PER_COUNT
-    with pytest.raises(ValueError, match='outside'):
+    with pytest.raises(ValueError, match='1000.*1559.*3096'):
         trial.prepare()
     assert not any(hand.motor_client._torque_enabled.values())
 

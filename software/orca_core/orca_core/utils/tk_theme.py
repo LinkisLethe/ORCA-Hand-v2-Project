@@ -11,6 +11,12 @@ LINE = '#dde5ee'
 ACCENT = '#087f8c'
 LIMIT_BG = '#b93830'
 NAV = '#142237'
+NAV_TEXT = '#eaf1fa'
+NAV_MUTED = '#afc0d4'
+NAV_PANEL = '#203248'
+NAV_ACTIVE = '#29455f'
+NAV_LINE = '#435970'
+NAV_FOCUS = '#84ccd2'
 FONT = 'PingFang SC' if sys.platform == 'darwin' else 'Microsoft YaHei UI'
 
 
@@ -32,6 +38,13 @@ def apply_theme(root, px):
     style.configure('Muted.TLabel', foreground=MUTED)
     style.configure('Card.TLabel', background=SURFACE)
     style.configure('CardTitle.TLabel', background=SURFACE, font=(FONT, 11, 'bold'))
+    style.configure('TNotebook', background=BG, bordercolor=LINE, borderwidth=1)
+    style.configure('TNotebook.Tab', background='#e9eff5', foreground=MUTED,
+                    padding=(px(12), px(6)), font=(FONT, 10))
+    # Clam's selected-tab padding would override the fixed padding above.
+    style.map('TNotebook.Tab', padding=[],
+              background=[('selected', SURFACE), ('active', '#e0eaf2')],
+              foreground=[('selected', INK), ('active', INK)])
     style.configure('TCheckbutton', background=BG, padding=(0, px(4)))
     style.map('TCheckbutton', background=[('active', BG)])
     style.configure('TButton', background=SURFACE, foreground=INK, borderwidth=1,
@@ -41,6 +54,20 @@ def apply_theme(root, px):
                                    ('active', '#e8f2f4')],
               foreground=[('disabled', '#8b98aa')])
     style.configure('Launch.TButton', padding=(px(12), px(9)))
+    style.configure('Sidebar.TButton', font=(FONT, 10), background=NAV_PANEL, foreground=NAV_TEXT,
+                    bordercolor=NAV_LINE, lightcolor=NAV_LINE, darkcolor=NAV_LINE,
+                    focuscolor=NAV_FOCUS, padding=(px(9), px(7)))
+    style.map('Sidebar.TButton',
+              background=[('disabled', NAV), ('pressed', '#263e56'), ('active', NAV_ACTIVE)],
+              foreground=[('disabled', NAV_MUTED), ('!disabled', NAV_TEXT)],
+              bordercolor=[('focus', NAV_FOCUS), ('!focus', NAV_LINE)])
+    style.configure('SidebarApply.TButton', font=(FONT, 10, 'bold'), background=ACCENT, foreground='white',
+                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT,
+                    focuscolor=NAV_FOCUS, padding=(px(10), px(7)))
+    style.map('SidebarApply.TButton',
+              background=[('pressed', '#05616b'), ('active', '#096e79')],
+              foreground=[('!disabled', 'white')],
+              bordercolor=[('focus', NAV_FOCUS), ('!focus', ACCENT)])
     style.configure('Primary.TButton', background=ACCENT, foreground='white',
                     bordercolor=ACCENT, font=(FONT, 10, 'bold'), padding=(px(16), px(10)))
     style.map('Primary.TButton', background=[('disabled', '#dfe9ed'), ('pressed', '#05616b'),
@@ -64,6 +91,14 @@ def apply_theme(root, px):
         style.configure(name, fieldbackground=SURFACE, background=SURFACE,
                         padding=px(7), borderwidth=1, arrowsize=px(13))
         style.map(name, fieldbackground=[('readonly', SURFACE), ('disabled', '#edf1f6')])
+    style.configure('Sidebar.TSpinbox', font=(FONT, 10), fieldbackground=NAV_PANEL,
+                    background=NAV_PANEL, foreground=NAV_TEXT, arrowcolor=NAV_TEXT,
+                    bordercolor=NAV_LINE, lightcolor=NAV_LINE, darkcolor=NAV_LINE,
+                    insertcolor=NAV_TEXT, selectbackground=NAV_ACTIVE, selectforeground=NAV_TEXT,
+                    padding=(px(8), px(6)), borderwidth=1, arrowsize=px(12))
+    style.map('Sidebar.TSpinbox',
+              fieldbackground=[('!disabled', NAV_PANEL)],
+              bordercolor=[('focus', NAV_FOCUS), ('!focus', NAV_LINE)])
     for name in ('Treeview', 'Launch.Treeview'):
         style.configure(name, background=SURFACE, fieldbackground=SURFACE,
                         foreground=INK, rowheight=px(34), borderwidth=0, font=(FONT, 10))

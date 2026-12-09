@@ -119,7 +119,7 @@ Within 35 counts of the target, speeds above 60 drop to 60 counts/s for the fina
 Motors already within 3 counts of the
 target stay still. Out-of-range feedback allows retreat toward the nearest end
 of the confirmed arc; outward commands stop at the boundary. The existing
-35-count margins remain active. Unconfirmed limits/directions are reported and
+20-count margins remain active. Unconfirmed limits/directions are reported and
 skipped. Recovery never changes calibration files.
 Controls become available after recovery ends. Esc, Stop recovery, changing pages,
 disconnecting, or closing stop recovery; an unresponsive UI also cancels it.
@@ -129,7 +129,7 @@ the optional Limit observation button opens read-only feedback separately.
 ## Default and special poses
 
 The shared `LegacyLimits` layer clamps valid encoder targets to the confirmed
-travel with its 35-count margin, including arcs crossing encoder zero. Pose
+travel with its 20-count margin, including arcs crossing encoder zero. Pose
 editing, saved-pose playback, demonstration mappings and visual following use
 these boundaries. Manual steps and holds stop at the boundary and allow inward
 retreat after an overrun. Future desktop control paths should reuse
@@ -161,7 +161,7 @@ Open **05 Pose settings** or **Default & special poses** on Connection.
    The former built-in Automatic midpoint item has been removed.
 
 Each included motor needs confirmed limits and direction. Targets must lie along
-its marked travel, including cross-zero travel, with the existing 35-count clearance.
+its marked travel, including cross-zero travel, with the 20-count clearance.
 Feedback up to 3 counts beyond that clearance is replaced by the existing boundary
 when filling targets, saving, and executing. Larger overruns are rejected. Raw
 feedback remains visible separately from the bounded target. A missing

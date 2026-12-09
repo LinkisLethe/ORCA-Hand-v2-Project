@@ -20,6 +20,7 @@ from .thumb_root import load_root_path, ROOT_JOINTS
 from .reversal import ReversalGate
 from .finger_pose import finger_angles, load_finger_path
 from .pose_references import reference_pair, reference_path
+from .tracking import thumb_tip_angle
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,25 @@ def mapping_path(settings_path):
     return Path(settings_path).with_name('vision_legacy_mapping.json')
 
 
+def thumb_tip_mapping(hand, limits, reference):
+    joint = 'thumb_dip'
+    motor = hand.config.joint_to_motor_map[joint]
+    current = signature(limits, motor)
+    if not isinstance(reference, dict) or reference.get('calibration') != current:
+        raise ValueError('拇指末端限位已改变，需要重新确认伸直位置')
+    straight = reference.get('position_counts')
+    start, span = current['start'], current['span']
+    if type(straight) is not int or not 0 <= straight < 4096 or limits.clamp_position(straight, (start, span)) != straight:
+        raise ValueError('拇指末端伸直位置超出安全行程')
+    inward_is_positive = current['positive'] == 'Inward'
+    inward = (start + (span - limits.MARGIN if inward_is_positive else limits.MARGIN)) % 4096
+    _, high = hand.config.joint_roms_dict[joint]
+    mapping = DemonstrationMapping(current, [(0.0, straight), (high, inward)])
+    if mapping.high_is_positive != inward_is_positive:
+        raise ValueError('拇指末端伸直位置与屈伸方向不一致')
+    return mapping
+
+
 def build_mappings(hand, settings, settings_path):
     limits, mappings, skipped = _build_unconstrained_mappings(hand, settings, settings_path)
     axis_maps, axis_issues = build_axis_mappings(hand, settings, settings_path, limits)
@@ -76,6 +96,13 @@ def build_mappings(hand, settings, settings_path):
         skipped.pop(joint, None)
     if root_path is not None:
         root_path.require_references(mappings)
+    reference = settings.get('thumb_tip_straight')
+    if reference is not None and 'thumb_dip' in mappings:
+        try:
+            mappings['thumb_dip'] = thumb_tip_mapping(hand, limits, reference)
+        except ValueError as exc:
+            mappings.pop('thumb_dip')
+            skipped['thumb_dip'] = str(exc)
     return limits, mappings, skipped
 
 
@@ -215,6 +242,7 @@ class LegacyFollowBridge(FollowBridge):
         self._finger_angles = {}
         self._accepted_angles = {}
         self._accepted_finger_angles = {}
+        self._accepted_thumb_angles = {}
         self._visual = {}
         self._target_timing = {}
         self._reached_ms = {}
@@ -306,6 +334,7 @@ class LegacyFollowBridge(FollowBridge):
         self.side = None
         self._accepted_angles.clear()
         self._accepted_finger_angles.clear()
+        self._accepted_thumb_angles.clear()
         self._visual.clear()
         self._target_timing.clear()
         self._reached_ms.clear()
@@ -425,6 +454,11 @@ class LegacyFollowBridge(FollowBridge):
         self._frame = frame
         if not self.hand.is_connected() or self._cancelled():
             raise ValueError('Following stopped or disconnected')
+        tip_from_landmarks = ('thumb_dip' in self.mappings and self.settings.get('thumb_tip_straight') is not None
+                              and self.collision_guard is None)
+        tip_angle = thumb_tip_angle(frame.world_landmarks) if tip_from_landmarks else None
+        if tip_from_landmarks and tip_angle is None:
+            self._accepted_thumb_angles.clear()
         elapsed = now - self.last_time
         if elapsed >= 1 / self.settings['command_hz']:
             if self._record_stamp() != self._stamp:
@@ -446,6 +480,13 @@ class LegacyFollowBridge(FollowBridge):
                     desired.update(self.finger_path.visual_targets(fingers))
                     self._visual.update((joint, (self._finger_angles[joint], fingers[joint]))
                                         for joint in self.finger_path.arcs)
+                if tip_from_landmarks:
+                    if tip_angle is not None:
+                        accepted = accept_visual_angles({'thumb_dip': tip_angle}, self._accepted_thumb_angles,
+                                                        self.visual_deadband_deg)
+                        desired['thumb_dip'] = accepted['thumb_dip']
+                    else:
+                        desired['thumb_dip'] = self.targets['thumb_dip']
                 if self.root_path is not None:
                     progress = self.root_path.progress_for(self.mappings, desired)
                     cap = max_step / max(self.root_path.extent_deg, 1e-6)
@@ -486,7 +527,10 @@ class LegacyFollowBridge(FollowBridge):
                     raise ValueError('Following stopped')
                 mapping = self.mappings[joint]
                 held = bool(self.fixed_roots and not self.roots_ready and joint not in self.fixed_roots)
-                if held:
+                local_tip = tip_from_landmarks and joint == 'thumb_dip'
+                missing_tip = local_tip and tip_angle is None
+                paused = held or missing_tip
+                if paused:
                     controller.halt()
                 controller.poll()
                 position = (collision_positions[joint] if collision_positions is not None else
@@ -494,14 +538,14 @@ class LegacyFollowBridge(FollowBridge):
                             else self.bus.read_position(mapping.motor))
                 offset = LegacyLimits.position_offset(position, (mapping.start, mapping.span))
                 controller.limits.distance_to_limit(position, 1, (mapping.start, mapping.span))
-                if held:
+                if paused:
                     self.targets[joint] = mapping.angle(position)
-                target = mapping.offset(self.targets[joint])
+                target = offset if missing_tip else mapping.offset(self.targets[joint])
                 error = target - offset
                 sign = 1 if error > 0 or (error == 0 and target >= mapping.span - mapping.margin) else -1
                 blocked = controller.limits.distance_to_limit(position, sign, (mapping.start, mapping.span)) <= controller.limits.MARGIN
                 reversal_wait = False
-                if held or abs(error) <= self.deadband_counts or blocked:
+                if paused or abs(error) <= self.deadband_counts or blocked:
                     controller.halt()
                     self.reversal_gate.reset(joint)
                 else:
@@ -529,7 +573,7 @@ class LegacyFollowBridge(FollowBridge):
                 sampled = monotonic()
                 reached = abs(error) <= self.deadband_counts
                 timing = self._target_timing.get(joint)
-                if held or blocked or reversal_wait:
+                if paused or blocked or reversal_wait:
                     self._target_timing.pop(joint, None)
                     pending_since = None
                 elif timing is None or timing[0] != target_counts:
@@ -542,8 +586,12 @@ class LegacyFollowBridge(FollowBridge):
                         pending_since = None
                         self._target_timing[joint] = (target_counts, None)
                 raw, accepted = self._visual.get(joint, (None, None))
+                if local_tip:
+                    raw, accepted = tip_angle, self._accepted_thumb_angles.get(joint)
                 self.feedback[joint] = dict(position_counts=position, target_counts=target_counts,
                     visual_deg=raw, accepted_deg=accepted, filtered_deg=self.targets[joint],
+                    retarget_deg=frame.targets[joint] if local_tip else None,
+                    missing_tip=missing_tip,
                     filtered_motor_axis=(joint in self.fixed_roots or
                                          (self.finger_path is not None and joint in self.finger_path.arcs)),
                     processing_ms=frame.processing_ms,

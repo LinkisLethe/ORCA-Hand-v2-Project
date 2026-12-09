@@ -9,6 +9,7 @@ from .axis_calibration import FLEXION_JOINTS, SPREAD_JOINTS, build_axis_mappings
 from .demonstration import load_store
 from .pose_references import FOLLOW_REFERENCE, reference_pair
 from .thumb_root import ROOT_JOINTS
+from .tracking import thumb_tip_angle
 
 
 class CalibrationCheck(ttk.Frame):
@@ -93,8 +94,7 @@ class CalibrationCheck(ttk.Frame):
         follow = []
         use_flex = settings.get('finger_pose_follow') == FOLLOW_REFERENCE
         use_thumb = settings.get('thumb_root_hold') == FOLLOW_REFERENCE
-        use_natural = settings.get('natural_open_reference') == FOLLOW_REFERENCE
-        if use_flex or use_thumb or use_natural:
+        if use_flex or use_thumb:
             try:
                 follow = reference_pair(hand, FOLLOW_REFERENCE)
             except (ValueError, OSError):
@@ -112,13 +112,6 @@ class CalibrationCheck(ttk.Frame):
                     choices.append((label + (' · 待确认' if stale else ''), ('reference', role)))
                     if stale:
                         issues.append(label)
-            elif use_natural and joint in ROOT_JOINTS and follow:
-                row = follow[0]['motors'].get(str(mid))
-                stale = row is None or pose_calibration_issue(hand, limits, mid, row)
-                label = '自然张开'
-                choices.append((label + (' · 待确认' if stale else ''), ('reference', 'open')))
-                if stale:
-                    issues.append(label)
             for pose_id, pose in named.items():
                 row = pose['motors'].get(str(mid))
                 if row is not None:
@@ -217,16 +210,26 @@ class JointDiagnostics(ttk.Frame):
         row = feedback.get(joint)
         if row is None:
             value = frame.targets.get(joint) if frame is not None and frame.targets else None
-            self.trace.configure(text=f'视觉重定向角 {self._format(value, "°", 1)} · 等待所选关节进入跟随')
+            angles = f'视觉重定向角 {self._format(value, "°", 1)}'
+            if joint == 'thumb_dip' and frame is not None:
+                local = thumb_tip_angle(frame.world_landmarks)
+                angles = f'骨架弯曲角 {self._format(local, "°", 1)} · {angles}'
+            self.trace.configure(text=f'{angles} · 等待所选关节进入跟随')
             self.timing.configure(text='')
             return
         raw, accepted = row.get('visual_deg'), row.get('accepted_deg')
         filtered = self._format(row.get('filtered_deg'), '°', 1)
         units = '电机轴相对角' if row.get('filtered_motor_axis') else '控制角'
+        retarget = row.get('retarget_deg')
+        source = f'视觉 {self._format(raw, "°", 1)}' if retarget is None else (
+            f'骨架 {self._format(raw, "°", 1)} · 重定向 {self._format(retarget, "°", 1)}'
+        )
         self.trace.configure(text=(
-            f'视觉 {self._format(raw, "°", 1)} → 接受 {self._format(accepted, "°", 1)} → '
+            f'{source} · 采用 {self._format(accepted, "°", 1)} → '
             f'过滤后{units} {filtered} → 目标 {row["target_counts"]} · 实测 {row["position_counts"]} 计数'))
         reasons = []
+        if row.get('missing_tip'):
+            reasons.append('拇指末端骨架点无效，已暂停该轴')
         if raw is not None and accepted is not None and raw != accepted:
             reasons.append('未达到 5° 更新阈值')
         if row.get('held_for_thumb'):

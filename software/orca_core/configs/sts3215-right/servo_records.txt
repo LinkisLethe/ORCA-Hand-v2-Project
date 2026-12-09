@@ -77,3 +77,9 @@
 2026-12-08T09:18:14.363803+00:00 | ID=16 | position_counts=770 | single_turn_angle_deg=67.676 | joint=Thumb · Tip flexion | note=Inward
 2026-12-08T09:18:24.331814+00:00 | ID=17 | position_counts=899 | single_turn_angle_deg=79.014 | joint=Thumb · Root flexion | note=Outward
 2026-12-08T09:18:45.147317+00:00 | ID=17 | position_counts=384 | single_turn_angle_deg=33.750 | joint=Thumb · Root flexion | note=Inward
+2026-12-09T11:34:24.573326+00:00 | ID=2 | position_counts=1256 | single_turn_angle_deg=110.391 | joint=Index · Tip flexion | note=Inward
+2026-12-09T11:34:46.885254+00:00 | ID=2 | position_counts=2912 | single_turn_angle_deg=255.938 | joint=Index · Tip flexion | note=Outward
+2026-12-09T17:00:47.317432+00:00 | ID=14 | position_counts=2761 | single_turn_angle_deg=242.666 | joint=Thumb · Root spread | note=Left
+2026-12-09T17:00:57.692364+00:00 | ID=14 | position_counts=3377 | single_turn_angle_deg=296.807 | joint=Thumb · Root spread | note=Right
+2026-12-09T17:18:33.070260+00:00 | ID=2 | position_counts=1157 | single_turn_angle_deg=101.689 | joint=Index · Tip flexion | note=Inward
+2026-12-09T17:18:53.082627+00:00 | ID=2 | position_counts=3112 | single_turn_angle_deg=273.516 | joint=Index · Tip flexion | note=Outward

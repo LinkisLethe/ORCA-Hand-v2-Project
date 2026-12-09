@@ -29,27 +29,27 @@
         3643,
         1191
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "2": {
       "joint": "index_pip",
       "endpoints": {
         "lower": {
-          "position_counts": 1256,
+          "position_counts": 1157,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-09T11:34:24.573326+00:00",
+          "timestamp_utc": "2026-12-09T17:18:33.070260+00:00",
           "joint_description": "Index \u00b7 Tip flexion",
           "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 2912,
+          "position_counts": 3112,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-09T11:34:46.885254+00:00",
+          "timestamp_utc": "2026-12-09T17:18:53.082627+00:00",
           "joint_description": "Index \u00b7 Tip flexion",
           "direction": "Outward",
           "source": "operator_mark",
@@ -57,11 +57,12 @@
         }
       },
       "observed_counts": [
-        1256,
-        2912
+        1157,
+        3112
       ],
-      "margin_counts": 35,
-      "coordinates_confirmed": true
+      "margin_counts": 20,
+      "coordinates_confirmed": true,
+      "pose_calibration_revision": "2026-12-09T17:18:53.082627+00:00"
     },
     "3": {
       "joint": "index_mcp",
@@ -91,7 +92,7 @@
         3172,
         533
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "4": {
@@ -122,7 +123,7 @@
         850,
         1326
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "5": {
@@ -153,7 +154,7 @@
         3137,
         3613
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "6": {
@@ -184,7 +185,7 @@
         820,
         1357
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "7": {
@@ -215,7 +216,7 @@
         3287,
         643
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "8": {
@@ -246,7 +247,7 @@
         1217,
         3196
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "9": {
@@ -277,7 +278,7 @@
         2408,
         3559
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "10": {
@@ -308,7 +309,7 @@
         740,
         1999
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "11": {
@@ -339,7 +340,7 @@
         1932,
         3629
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "12": {
@@ -370,7 +371,7 @@
         242,
         1525
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "13": {
@@ -401,27 +402,27 @@
         1338,
         1883
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "14": {
       "joint": "thumb_abd",
       "endpoints": {
         "lower": {
-          "position_counts": 2918,
+          "position_counts": 2761,
           "current_ma": 6.5,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-08T09:15:46.265664+00:00",
+          "timestamp_utc": "2026-12-09T17:00:47.317432+00:00",
           "joint_description": "Thumb \u00b7 Root spread",
           "direction": "Left",
           "source": "operator_mark",
           "note": ""
         },
         "upper": {
-          "position_counts": 3324,
-          "current_ma": 6.5,
+          "position_counts": 3377,
+          "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-08T09:16:08.666289+00:00",
+          "timestamp_utc": "2026-12-09T17:00:57.692364+00:00",
           "joint_description": "Thumb \u00b7 Root spread",
           "direction": "Right",
           "source": "operator_mark",
@@ -429,11 +430,12 @@
         }
       },
       "observed_counts": [
-        2918,
-        3324
+        2761,
+        3377
       ],
-      "margin_counts": 35,
-      "coordinates_confirmed": true
+      "margin_counts": 20,
+      "coordinates_confirmed": true,
+      "pose_calibration_revision": "2026-12-09T17:00:57.692364+00:00"
     },
     "15": {
       "joint": "thumb_mcp",
@@ -463,7 +465,7 @@
         2689,
         4015
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "16": {
@@ -494,7 +496,7 @@
         770,
         2321
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     },
     "17": {
@@ -525,7 +527,7 @@
         384,
         899
       ],
-      "margin_counts": 35,
+      "margin_counts": 20,
       "coordinates_confirmed": true
     }
   }

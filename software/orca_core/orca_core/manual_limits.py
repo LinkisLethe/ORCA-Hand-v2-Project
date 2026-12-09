@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 
 
+ENDPOINT_MARGIN_COUNTS = 20
+
+
 def direction_path(hand):
     return Path(hand.config.calibration_path).with_name('manual_directions.json')
 
@@ -17,7 +20,7 @@ def read_directions(hand):
 class ManualArc:
     endpoints: tuple
     positive: str | None = None
-    margin: int = 35
+    margin: int = ENDPOINT_MARGIN_COUNTS
 
     @property
     def start_and_span(self):

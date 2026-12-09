@@ -76,13 +76,13 @@ def test_samples_reuse_wrapped_safe_arc_without_assuming_rom():
                                              dict(position_counts=404, angle_deg=70)])
     assert mapping.angle(3950) == pytest.approx(42.5)
     assert mapping.offset(42.5) == pytest.approx(450)
-    assert mapping.offset(-100) == 35
-    assert mapping.offset(200) == 965
+    assert mapping.offset(-100) == 20
+    assert mapping.offset(200) == 980
     with pytest.raises(ValueError, match='outside'):
         mapping.angle(3499)
     reverse = MeasuredMapping(2, 3500, 1000, [dict(position_counts=3500, angle_deg=70),
                                              dict(position_counts=404, angle_deg=20)])
-    assert reverse.offset(70) == 35
+    assert reverse.offset(70) == 20
 
 
 def test_no_extrapolation_and_invalid_calibration():

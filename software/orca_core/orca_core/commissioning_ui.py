@@ -14,7 +14,7 @@ from .manual_control import motor_records
 from .utils.tk_theme import SURFACE, INK, MUTED, ACCENT, FONT, card, show_pressed_arrow
 from .utils.tk_display import focus_in_window
 from .hand_config import OrcaHandConfig
-from .manual_limits import arc_for, direction_path
+from .manual_limits import ENDPOINT_MARGIN_COUNTS, arc_for, direction_path
 from .utils.record_labels import direction_label
 
 
@@ -80,7 +80,7 @@ class CommissioningPage(ttk.Frame):
         self.slider.bind('<ButtonPress-1>', self.press_slider)
         self.slider.bind('<ButtonRelease-1>', self.release_slider)
         self.slider.bind('<Leave>', self.release_slider)
-        tk.Label(dock, text='按住滑块向左或向右低速移动，松手停止。', bg=SURFACE, fg=MUTED, anchor='w').pack(fill='x')
+        tk.Label(dock, text='按住滑块左右慢速拖动，松手即停。', bg=SURFACE, fg=MUTED, anchor='w').pack(fill='x')
         tk.Label(dock, textvariable=display_var(self.feedback), bg=SURFACE, fg=MUTED, anchor='w',
                  font=(FONT, 10)).pack(fill='x', pady=p(8))
         form = tk.Frame(dock, bg=SURFACE)
@@ -112,7 +112,7 @@ class CommissioningPage(ttk.Frame):
             editor.bind('<Return>', lambda event: self.schedule_control_focus())
         for editor in (self.joint_box, self.joint_entry, self.direction_entry):
             editor.bind('<FocusIn>', lambda event: self.release_arrow(), add='+')
-        ttk.Label(self, text='选择舵机 → 移到端点 → 确认方向并标记两端',
+        ttk.Label(self, text='选舵机 → 小步移到要记录的端点 → 确认方向并保存两端。',
                   style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
         records_frame = ttk.Frame(self)
         records_frame.pack(fill='both', expand=True)
@@ -176,7 +176,8 @@ class CommissioningPage(ttk.Frame):
                 span = (row['upper'] - row['lower']) % 4096
                 pending_issue = ('Same direction labels' if row['left'] == row['right']
                                  else 'Wrist travel exceeds 180 degrees' if row['motor'] == 1 and span > 2048
-                                 else 'Endpoints too close' if span <= 70 else 'Check endpoint labels')
+                                 else 'Endpoints too close' if span <= 2 * ENDPOINT_MARGIN_COUNTS
+                                 else 'Check endpoint labels')
             record_state = (pending_issue if len(pending_sides) == 2
                             else 'Missing left mark' if 'upper' in pending_sides
                             else 'Missing right mark' if pending_sides
@@ -457,7 +458,7 @@ class CommissioningPage(ttk.Frame):
                 if message.startswith('Ready /'):
                     self.status.set('Ready. Use the arrows, then mark the endpoint.')
                 elif message.startswith('Holding /') and self._slider_active:
-                    self.status.set('滑块点动中，松手停止。')
+                    self.status.set('正在滑动微调，松手就会停下。')
                 elif message.startswith('Step sent /'):
                     self.status.set('Moving one small step...')
                 elif message.startswith('Limit mark saved /'):

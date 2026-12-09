@@ -144,13 +144,13 @@ def test_clamp_every_encoder_value_is_bounded_and_idempotent(arc):
     start, span = arc
     for position in range(4096):
         target = LegacyLimits.clamp_position(position, arc)
-        assert 35 <= (target - start) % 4096 <= span - 35
+        assert 20 <= (target - start) % 4096 <= span - 20
         assert LegacyLimits.clamp_position(target, arc) == target
-        if 35 <= (position - start) % 4096 <= span - 35:
+        if 20 <= (position - start) % 4096 <= span - 20:
             assert target == position
 
 
-@pytest.mark.parametrize('position,target', [(990, 1035), (2210, 2165), (0, 1035), (3000, 2165)])
+@pytest.mark.parametrize('position,target', [(990, 1020), (2210, 2180), (0, 1020), (3000, 2180)])
 def test_clamp_uses_nearest_end_of_confirmed_arc(position, target):
     assert LegacyLimits.clamp_position(position, (1000, 1200)) == target
 

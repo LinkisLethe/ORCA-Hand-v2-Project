@@ -105,7 +105,7 @@ def test_cross_zero_targets_follow_marked_arc(hand, recorded_settings):
     limits.arc_for.return_value = (3643, 1644)
     assert validate_motors(hand, limits, {'1': dict(position_counts=0, speed_counts_s=180)})
     result = validate_motors(hand, limits, {'1': dict(position_counts=2000, speed_counts_s=180)})
-    assert result['1']['position_counts'] == 1156
+    assert result['1']['position_counts'] == 1171
 
 
 def test_capture_reads_positions_without_any_register_write(hand, recorded_settings):
@@ -414,6 +414,28 @@ def test_existing_capture_can_add_thumb_positions_and_replay_without_changing_vi
     assert serial.writes == []
 
 
+@pytest.mark.parametrize('slot', ['spread_open', 'spread_closed'])
+def test_spread_replay_restores_finger_extension_from_its_own_capture(hand, recorded_settings, slot):
+    from orca_core.vision.axis_calibration import FLEXION_JOINTS, SPREAD_JOINTS, replay_target, save_sample
+    from orca_core.vision.demonstration import context, make_record, signature
+    from tests.test_legacy_vision import make_bridge
+
+    _, settings, _ = make_bridge(hand, recorded_settings, (*FLEXION_JOINTS, *SPREAD_JOINTS))
+    limits = LegacyLimits(hand, recorded_settings)
+    motors = hand.config.joint_to_motor_map
+    expected = {}
+    for record_slot, joints in (('flex_open', FLEXION_JOINTS), (slot, SPREAD_JOINTS)):
+        signatures = {joint: signature(limits, motors[joint]) for joint in joints}
+        positions = {joint: (sig['start'] + sig['span'] // 2) % 4096 for joint, sig in signatures.items()}
+        sample = make_record(record_slot, {'angles': dict.fromkeys(joints, 0)}, positions, signatures,
+                             context(hand, settings, recorded_settings))
+        save_sample(recorded_settings, record_slot, sample)
+        expected.update({str(motors[joint]): position for joint, position in positions.items()})
+
+    _, targets = replay_target(hand, limits, recorded_settings, slot)
+    assert {motor: target['position_counts'] for motor, target in targets.items()} == expected
+
+
 def test_sequence_attains_saved_positions_and_releases_torque(hand, recorded_settings):
     serial = attach_serial(hand)
     row = midpoint_motors(hand, recorded_settings)['2']
@@ -580,7 +602,7 @@ def test_stale_default_does_not_block_updating_existing_paper(hand, recorded_set
 def test_recorded_feedback_tolerance_never_expands_command_limits(hand, recorded_settings, side):
     limits = LegacyLimits(hand, recorded_settings)
     start, span = limits.arc_for(2, limits.directions)
-    edge = start + (35 if side < 0 else span - 35)
+    edge = start + (20 if side < 0 else span - 20)
     recorded = (edge + side * 3) % 4096
     motors = {'2': dict(position_counts=recorded, speed_counts_s=180)}
     key = save_pose(hand, recorded_settings, None, 'paper', motors)
@@ -610,15 +632,15 @@ def test_captured_feedback_updates_selected_paper_then_saves(pose_editor, hand):
 def test_one_click_new_pose_omits_out_of_range_measurement(pose_editor, hand):
     page, _ = pose_editor
     captured = midpoint_motors(hand, page.settings_path)
-    captured['2']['position_counts'] = 3064
+    captured['2']['position_counts'] = 3079
     page.controller.take_captured_pose.return_value = captured
     page.save_button.invoke()
     page.refresh()
     assert '2' not in read_poses(hand)['poses'][page.pose_id]['motors']
-    assert '3064 / Target outside the calibrated range' in page.status.get()
+    assert '3079 / Target outside the calibrated range' in page.status.get()
 
 
-@pytest.mark.parametrize('position,expected', [(4032,4035),(172,169),(0,0)])
+@pytest.mark.parametrize('position,expected', [(4017,4020),(187,184),(0,0)])
 def test_boundary_replacement_follows_cross_zero_arc(hand, position, expected):
     limits = Mock(MARGIN=35,ENDPOINT_TOLERANCE=3)
     limits.directions = {1:'Inward'}

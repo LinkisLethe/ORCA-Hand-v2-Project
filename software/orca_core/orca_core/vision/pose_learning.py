@@ -175,7 +175,7 @@ def build_learned_mappings(hand, settings, settings_path, limits, data):
             continue
         mapping = model.mappings[joint]
         if len(anchors) != 1 or anchors[0] not in mapping.indices:
-            raise ValueError('拇指响应放大需要唯一一组有效 Naturally open 示范作为参考')
+            continue
         anchor = mapping.offsets[list(mapping.indices).index(anchors[0])]
         model.response[joint] = (gain, anchor)
     # The controller may replace individual mappings (e.g. the coupled thumb

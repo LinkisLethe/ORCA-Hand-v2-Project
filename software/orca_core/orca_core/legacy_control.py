@@ -8,13 +8,13 @@ from pathlib import Path
 
 from .joint_jog import JOINT_LABELS
 from .legacy_motion import LegacyBus, ServoAlarm, StepController, VOLTAGE, position_delta
-from .manual_limits import arc_for, confirm_direction
+from .manual_limits import ENDPOINT_MARGIN_COUNTS, arc_for, confirm_direction
 from .commissioning import read_limit_store, recorded_endpoints, limit_store_path, write_json_atomic
 from .motion_speed import load_action_speed, valid_motor_speed
 
 
 class LegacyLimits:
-    MARGIN = 35
+    MARGIN = ENDPOINT_MARGIN_COUNTS
     # Retained for older callers; feedback overruns now use position_offset.
     ENDPOINT_TOLERANCE = 3
 
@@ -365,14 +365,14 @@ class LegacyJogWorker:
                 invalid = 'Both endpoints have the same direction label. Correct the label at one endpoint and mark it again.'
             elif mid == 1 and span > 2048:
                 invalid = 'Wrist limits exceed 180 degrees. Marks retained; correct the endpoints before Joint control.'
-            elif span <= 70:
-                invalid = 'Endpoints are too close for the 35-count margins. Marks retained; recheck both endpoints.'
+            elif span <= 2 * ENDPOINT_MARGIN_COUNTS:
+                invalid = f'Endpoints are too close for the {ENDPOINT_MARGIN_COUNTS}-count margins. Marks retained; recheck both endpoints.'
             else:
                 geometry = {point['direction']: point['position_counts'] for point in points.values()}
                 changed = (previous.endpoints.get(mid) != geometry
                            or previous.directions.get(mid) != points['upper']['direction'])
                 entry.update(endpoints=points, observed_counts=[points['lower']['position_counts'], points['upper']['position_counts']],
-                             margin_counts=35, coordinates_confirmed=True)
+                             margin_counts=ENDPOINT_MARGIN_COUNTS, coordinates_confirmed=True)
                 if changed:
                     entry['pose_calibration_revision'] = sample['timestamp_utc']
                 entry.pop('pending_endpoints', None)

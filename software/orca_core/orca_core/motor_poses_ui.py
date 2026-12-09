@@ -210,9 +210,28 @@ class MotorPosesPage(ttk.Frame):
                                 command=lambda selected=pose_id: self.move(pose_id=selected))
             button.grid(row=index // 2, column=index % 2, sticky='ew', padx=(0, 8), pady=(0, 6))
             self.quick_pose_buttons.append(button)
+        self._refresh_sequence_presets(poses)
+
+    def _refresh_sequence_presets(self, poses):
+        from .vision.axis_calibration import replay_target, sequence_capture_slot
+
+        def ready(name):
+            matches = sequence_pose_matches(poses, name)
+            if matches:
+                return len(matches) == 1
+            slot = sequence_capture_slot(name)
+            if not slot:
+                return False
+            hand = self.hand()
+            try:
+                replay_target(hand, LegacyLimits(hand, self.settings_path), self.settings_path, slot)
+            except (OSError, KeyError, TypeError, ValueError):
+                return False
+            return True
+
         self._ready_presets = set()
         for preset, (_, note) in self.quick_sequences.items():
-            missing = [name for name in dict.fromkeys(SEQUENCES[preset]) if len(sequence_pose_matches(poses, name)) != 1]
+            missing = [name for name in dict.fromkeys(SEQUENCES[preset]) if not ready(name)]
             if missing:
                 note.configure(text='待确认 ' + '、'.join(pose_display_name(name) for name in missing))
             else:
@@ -253,6 +272,8 @@ class MotorPosesPage(ttk.Frame):
     def on_show(self):
         if pose_path(self.hand()) != self._store_path:
             self.reload()
+        else:
+            self._refresh_sequence_presets(tuple(read_poses(self.hand())['poses'].values()))
         if self.views.select() == str(self.edit_view):
             self.pose_box.focus_set()
 
@@ -494,7 +515,7 @@ class MotorPosesPage(ttk.Frame):
         else:
             self.stop_action.pack_forget()
         can_play = state == 'connected' and not busy
-        self.axis_sample.configure(state='readonly' if not busy else 'disabled')
+        self.axis_sample.configure(state='disabled' if busy else 'readonly')
         self.axis_play.configure(state='normal' if can_play else 'disabled')
         self.thumb_record.configure(state='normal' if can_play else 'disabled')
         for button in self.quick_pose_buttons:

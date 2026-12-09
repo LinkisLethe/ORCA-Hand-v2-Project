@@ -80,7 +80,7 @@ def _upright(image_landmarks):
                 and -dy > 1.2 * abs(dx) and image[4, 1] < image[0, 1])
 
 
-def _rule(p, bends, reaches, image_landmarks):
+def _rule(p, bends, reaches, image_landmarks, *, paper_thumb_optional=False):
     straight, curled = [], []
     for index, base in enumerate(_BASES[1:], 1):
         straight.append(bool(bends[index, 0] < 28 and bends[index, 1] < 35
@@ -98,7 +98,7 @@ def _rule(p, bends, reaches, image_landmarks):
         if thumb_extended:
             return GestureMatch('Thumb Up', 0.90, 'rule') if _upright(image_landmarks) else None
         return GestureMatch('Rock', 0.90, 'rule')
-    if all(straight) and thumb_extended and not pinch:
+    if all(straight) and (thumb_extended or paper_thumb_optional) and not pinch:
         return GestureMatch('Paper', 0.90, 'rule')
     if straight[0] and straight[1] and curled[2] and curled[3] and not thumb_extended:
         # V shape: parallel fingers held tightly together remain unlabelled.
@@ -112,7 +112,7 @@ def _rule(p, bends, reaches, image_landmarks):
     return None
 
 
-def classify(world, image_landmarks=None, samples=()):
+def classify(world, image_landmarks=None, samples=(), *, paper_thumb_optional=False):
     """Classify a single human hand; caller filters examples by handedness.
 
     Nearby examples with conflicting names suppress the result. Unknown shapes
@@ -145,7 +145,7 @@ def classify(world, image_landmarks=None, samples=()):
         if name == 'Thumb Up' and not _upright(image_landmarks):
             return None
         return GestureMatch(name, max(0.0, 1 - distance / 0.4), 'learned')
-    return _rule(p, bends, reaches, image_landmarks)
+    return _rule(p, bends, reaches, image_landmarks, paper_thumb_optional=paper_thumb_optional)
 
 
 def store_path(settings_path):
