@@ -214,6 +214,21 @@ class ConnectionController(GamePoseTasks):
 
         self._begin_pose_task(read, '正在读取拇指位置…')
 
+    def record_review_target(self, motor, destination):
+        from .vision.pose_references import read_review_position, save_reviewed_target
+
+        def read(hand):
+            try:
+                result = read_review_position(hand, self.recovery_settings, motor)
+                if self._recovery_cancel.is_set():
+                    return '已取消读取'
+                save_reviewed_target(hand, motor, destination, result)
+            except (OSError, KeyError, ValueError) as exc:
+                raise PoseValidationError(str(exc)) from exc
+            return f'{motor} 号位置 {result["position_counts"]} 已保存'
+
+        self._begin_pose_task(read, '正在读取舵机位置…')
+
     def move_pose_sequence(self, names, cycles, hold_s):
         from .connect_recovery import PoseTargetNotReached, recover_on_connect
         from .legacy_control import LegacyLimits
@@ -720,6 +735,7 @@ class LauncherWindow:
                                               self.controller.snapshot, self.px, tracker=self._vision_tracker,
                                               manual_callback=self.show_joints,
                                               return_callback=self.controller.return_natural_open,
+                                              review_callback=self.controller.record_review_target,
                                               return_stop=self.controller.stop_recovery)
                 self._vision_tracker = None
                 self.vision_page.pack(fill='both', expand=True)

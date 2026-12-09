@@ -19,7 +19,7 @@ from .demonstration import load_store, store_path as demonstration_path, build_d
 from .thumb_root import load_root_path, ROOT_JOINTS
 from .reversal import ReversalGate
 from .finger_pose import finger_angles, load_finger_path
-from .pose_references import reference_path
+from .pose_references import reference_pair, reference_path
 
 
 @dataclass(frozen=True)
@@ -198,6 +198,8 @@ class LegacyFollowBridge(FollowBridge):
         self._visual = {}
         self._target_timing = {}
         self._reached_ms = {}
+        self._record_bytes = None
+        self._record_revision = None
 
     def validate_frame(self, frame, now):
         super().validate_frame(frame, now)
@@ -220,14 +222,63 @@ class LegacyFollowBridge(FollowBridge):
                  self.settings_path.with_name('servo_limits.json'), self.settings_path,
                  mapping_path(self.settings_path), collision_config_path(self.settings_path),
                  demonstration_path(self.settings_path), axis_sample_path(self.settings_path))
-        refs = (self.settings[key] for key in ('thumb_root_hold', 'finger_pose_follow')
-                if self.settings.get(key) is not None)
+        refs = [self.settings[key] for key in ('thumb_root_hold', 'finger_pose_follow')
+                if self.settings.get(key) is not None]
         paths += tuple(reference_path(self.hand, choice) for choice in refs)
-        return tuple(path.read_bytes() if path.exists() else None for path in dict.fromkeys(paths))
+        raw = {path: path.read_bytes() if path.exists() else None for path in paths}
+        if raw == self._record_bytes:
+            return self._record_revision
+
+        def document(path):
+            content = raw[path]
+            return json.loads(content) if content is not None else {}
+
+        def visual_record(pose, *, learned=False):
+            visual = pose.get('visual', {})
+            angles = visual.get('angles', {})
+            if not learned:
+                angles = {joint: angles[joint] for joint in joints if joint in angles}
+            rows = pose.get('joints', {})
+            return (pose.get('context'), angles, visual.get('spreads') if learned else None,
+                    {joint: (rows[joint]['position'], rows[joint]['signature']) for joint in joints if joint in rows})
+
+        joints = set(self.mappings)
+        motors = {mapping.motor for mapping in self.mappings.values()}
+        if self.collision_guard is not None:
+            motors.update(mapping.motor for mapping in self.collision_guard.maps.values())
+        limits = LegacyLimits(self.hand, self.settings_path)
+        geometry = {mid: (limits.ready(mid), limits.endpoints.get(mid),
+                          limits.directions.get(mid), limits.pose_revisions.get(mid)) for mid in motors}
+        settings = document(self.settings_path)
+        for key in ('show_retarget_preview', 'auto_follow', 'manual_wrist', 'hardware',
+                    'motor_speed_counts_s', 'thumb_motor_speed_counts_s'):
+            settings.pop(key, None)
+        overrides = {joint: row for joint, row in document(mapping_path(self.settings_path)).items()
+                     if joint in joints}
+        collision = document(collision_config_path(self.settings_path))
+        if collision.get('enabled') is not True:
+            collision = None
+        examples = document(demonstration_path(self.settings_path))
+        demo_revision = ((examples.get('method'),
+                          [visual_record(pose, learned=True) for pose in examples['poses']])
+                         if examples.get('enabled') else None)
+        samples = document(axis_sample_path(self.settings_path))
+        axis_revision = {slot: visual_record(pose) for slot, pose in samples.get('poses', {}).items()
+                         if joints & pose.get('joints', {}).keys()}
+        reference_revision = [
+            [{key: (row['position_counts'], row.get('calibration'))
+              for key, row in pose['motors'].items() if int(key) in motors}
+             for pose in reference_pair(self.hand, choice)]
+            for choice in refs
+        ]
+        self._record_revision = geometry, settings, overrides, collision, demo_revision, axis_revision, reference_revision
+        self._record_bytes = raw
+        return self._record_revision
 
     def arm(self, hand, frame, cancelled=lambda: False):
         if self.hand is not None:
             raise ValueError('Stop following before enabling it again')
+        self._record_bytes = None
         self.side = None
         self._accepted_angles.clear()
         self._accepted_finger_angles.clear()

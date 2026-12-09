@@ -35,6 +35,30 @@ def pose_editor(hand, recorded_settings):
     root.destroy()
 
 
+def test_review_saves_only_selected_reference_from_encoder_feedback(hand, recorded_settings):
+    from orca_core.vision.pose_references import FOLLOW_REFERENCE, reference_pair, reference_path
+
+    serial = attach_serial(hand)
+    row = midpoint_motors(hand, recorded_settings)['2']
+    pose_id = save_pose(hand, recorded_settings, None, 'paper', {'2': row})
+    saved = read_poses(hand)['poses'][pose_id]
+    reference = reference_path(hand, FOLLOW_REFERENCE)
+    reference.write_text(json.dumps({'open': saved, 'closed': saved}), encoding='utf-8')
+    original = reference_pair(hand, FOLLOW_REFERENCE)
+    measured = row['position_counts'] + 20
+    hand.motor_client._pos[2] = measured * RAD_PER_COUNT
+    controller = ConnectionController(Mock(), recorded_settings)
+    controller.hand, controller.state = hand, 'connected'
+    controller.record_review_target(2, ('reference', 'open'))
+    controller._connect_thread.join(2)
+    assert controller.snapshot()[0] == 'connected'
+    open_pose, closed = reference_pair(hand, FOLLOW_REFERENCE)
+    assert open_pose['motors']['2']['position_counts'] == measured
+    assert closed == original[1]
+    assert read_poses(hand)['poses'][pose_id] == saved
+    assert serial.writes == []
+
+
 def test_named_pose_and_default_persist_without_changing_calibration(hand, recorded_settings):
     originals = {p: p.read_bytes() for p in recorded_settings.parent.glob('*.json')}
     motors = midpoint_motors(hand, recorded_settings)

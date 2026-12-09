@@ -80,6 +80,33 @@ def test_stop_during_motion_releases_before_return(hand, recorded_settings):
     assert serial.registers[2][46] == 0
 
 
+def test_repeated_limits_keep_the_same_calibration_revision(hand, recorded_settings):
+    from orca_core.legacy_control import LegacyMarkSession, LegacyMarkWorker
+    from orca_core.motor_poses import calibration_signature
+    from tests.test_legacy_control import wait
+
+    attach_serial(hand)
+    points = {'lower': {'direction': 'Inward', 'position_counts': 1500},
+              'upper': {'direction': 'Outward', 'position_counts': 2700}}
+    data = {'motors': {'2': {'endpoints': points, 'pose_calibration_revision': 'unchanged'}}}
+    limit_store_path(hand).write_text(json.dumps(data), encoding='utf-8')
+    confirm_direction(hand, 2, points, 'Outward')
+    settings = json.loads(recorded_settings.read_text(encoding='utf-8'))
+    settings['hardware']['confirmed'] = True
+    recorded_settings.write_text(json.dumps(settings), encoding='utf-8')
+    before = calibration_signature(hand, LegacyLimits(hand, recorded_settings), 2)
+    worker = LegacyMarkWorker(LegacyMarkSession(hand, 'index_pip', (0, 4095), None, True, recorded_settings))
+    try:
+        for side, point in points.items():
+            hand.motor_client._pos[2] = point['position_counts'] * RAD_PER_COUNT
+            assert worker.submit('mark', (side, 'Index tip', point['direction'], '', None))
+            wait(worker, lambda: worker.snapshot()[1])
+    finally:
+        worker.close()
+    assert calibration_signature(hand, LegacyLimits(hand, recorded_settings), 2) == before
+    assert json.loads(recorded_settings.read_text(encoding='utf-8'))['hardware']['confirmed']
+
+
 @pytest.mark.parametrize('name', ['rock', 'paper'])
 def test_finger_and_thumb_overlap_uses_measured_halfway_across_encoder_zero(hand, recorded_settings, name):
     serial = attach_serial(hand)

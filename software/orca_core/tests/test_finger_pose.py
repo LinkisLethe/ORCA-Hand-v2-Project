@@ -157,7 +157,13 @@ def test_bridge_uses_skeleton_and_checks_only_its_reference_file(hand, recorded_
             game_poses.write_text('{}', encoding='utf-8')
             assert bridge._record_stamp() == stamp
             assert load_finger_path(hand, settings, limits).targets(finger_flexion(points)) == expected
+        stamp = bridge._record_stamp()
         reference.write_text(reference.read_text(encoding='utf-8') + ' ', encoding='utf-8')
+        assert bridge._record_stamp() == stamp
+        contents = json.loads(reference.read_text(encoding='utf-8'))
+        pose = contents['open'] if independent else contents['poses'][settings['finger_pose_follow']['pose_ids'][0]]
+        pose['motors']['2']['position_counts'] += 10
+        reference.write_text(json.dumps(contents), encoding='utf-8')
         now = monotonic()
         bridge.last_time = now - .06
         with pytest.raises(ValueError, match='changed'):

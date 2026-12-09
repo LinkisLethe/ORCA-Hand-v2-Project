@@ -140,6 +140,27 @@ def test_arm_never_writes_or_requires_old_angle_calibration(hand, recorded_setti
     assert serial.registers[2][40] == 0
 
 
+def test_live_revision_ignores_display_changes_and_limits_outside_active_axes(hand, recorded_settings):
+    bridge, settings, _ = make_bridge(hand, recorded_settings, ('index_pip', 'middle_pip'))
+    select_only(hand, recorded_settings, ('index_pip',))
+    try:
+        bridge.arm(hand, frame(settings))
+        original = bridge._record_stamp()
+        config = json.loads(recorded_settings.read_text(encoding='utf-8'))
+        config['show_retarget_preview'] = True
+        config['hardware']['confirmed'] = not config['hardware'].get('confirmed', False)
+        recorded_settings.write_text(json.dumps(config), encoding='utf-8')
+        data = json.loads(direction_path(hand).read_text(encoding='utf-8'))
+        data['9'] = {'positive_direction': 'Outward', 'endpoints': {'Inward': 20, 'Outward': 400}}
+        direction_path(hand).write_text(json.dumps(data), encoding='utf-8')
+        assert bridge._record_stamp() == original
+        del data['2']
+        direction_path(hand).write_text(json.dumps(data), encoding='utf-8')
+        assert bridge._record_stamp() != original
+    finally:
+        bridge.stop()
+
+
 def test_collision_configuration_blocks_arming_before_any_motor_write(hand, recorded_settings):
     bridge, settings, serial = make_bridge(hand, recorded_settings)
     recorded_settings.with_name('vision_collision.json').write_text(json.dumps({

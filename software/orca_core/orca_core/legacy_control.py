@@ -345,6 +345,11 @@ class LegacyJogWorker:
         position, _, current = read_feedback(self.hand, mid, 'limit_mark')
         if not description.strip() or not direction.strip() or direction.strip() in ('Count +', 'Count -', 'Move', 'Unlabelled'):
             raise ValueError('Enter a joint name and movement direction')
+        direction = direction.strip()
+        previous = LegacyLimits(self.hand, self.settings_path)
+        positive = previous.directions.get(mid)
+        mark_changed = (previous.endpoints.get(mid, {}).get(direction) != position or positive is None
+                        or (positive == direction) != (side == 'upper'))
         sample = dict(position_counts=position, current_ma=current, speed_counts_s=0,
                       timestamp_utc=datetime.now(timezone.utc).isoformat(), joint_description=description.strip(),
                       direction=direction.strip(), source='operator_mark', note=note)
@@ -363,16 +368,22 @@ class LegacyJogWorker:
             elif span <= 70:
                 invalid = 'Endpoints are too close for the 35-count margins. Marks retained; recheck both endpoints.'
             else:
+                geometry = {point['direction']: point['position_counts'] for point in points.values()}
+                changed = (previous.endpoints.get(mid) != geometry
+                           or previous.directions.get(mid) != points['upper']['direction'])
                 entry.update(endpoints=points, observed_counts=[points['lower']['position_counts'], points['upper']['position_counts']],
-                             margin_counts=35, coordinates_confirmed=True,
-                             pose_calibration_revision=sample['timestamp_utc'])
+                             margin_counts=35, coordinates_confirmed=True)
+                if changed:
+                    entry['pose_calibration_revision'] = sample['timestamp_utc']
                 entry.pop('pending_endpoints', None)
-                confirm_direction(self.hand, mid, points, points['upper']['direction'])
+                if changed:
+                    confirm_direction(self.hand, mid, points, points['upper']['direction'])
         write_json_atomic(limit_store_path(self.hand), store)
-        if self.settings_path.exists():
+        if mark_changed and self.settings_path.exists():
             settings = json.loads(self.settings_path.read_text(encoding='utf-8'))
-            settings['hardware']['confirmed'] = False
-            write_json_atomic(self.settings_path, settings)
+            if settings['hardware'].get('confirmed'):
+                settings['hardware']['confirmed'] = False
+                write_json_atomic(self.settings_path, settings)
         history = limit_store_path(self.hand).with_name('commissioning_samples.jsonl')
         with history.open('a', encoding='utf-8') as stream:
             stream.write(json.dumps(dict(kind='limit_mark', motor=mid, joint=joint, endpoint=side, sample=sample)) + '\n')

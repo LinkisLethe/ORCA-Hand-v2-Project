@@ -15,7 +15,7 @@ from .follow_diagnostics_ui import CalibrationCheck, JointDiagnostics
 
 class VisionPage(ttk.Frame):
     def __init__(self, parent, settings_path, hand_provider, px, tracker=None, manual_callback=None,
-                 return_callback=None, return_stop=None):
+                 return_callback=None, return_stop=None, review_callback=None):
         super().__init__(parent)
         self.settings_path = settings_path
         self.hand_provider = hand_provider
@@ -23,6 +23,7 @@ class VisionPage(ttk.Frame):
         self.tracker = tracker if tracker is not None else create_tracker(load_settings(settings_path), settings_path)
         self.follower = None
         self.return_callback, self.return_stop = return_callback, return_stop
+        self.review_callback = review_callback
         self._return_pending = self._return_active = False
         self.fault_status = tk.StringVar(self, '')
         self._after = None
@@ -103,7 +104,8 @@ class VisionPage(ttk.Frame):
         from .demonstration_ui import DemonstrationPage
         self.demonstration_page = DemonstrationPage(self.notebook, self, manual_callback)
         self.notebook.add(self.demonstration_page, text='示范标定')
-        self.calibration_check = CalibrationCheck(self.notebook, p)
+        self.calibration_check = CalibrationCheck(
+            self.notebook, p, self.record_calibration_target if review_callback is not None else None)
         self.notebook.add(self.calibration_check, text='标定检查')
         self.notebook.bind('<<NotebookTabChanged>>', self._tab_changed)
         self._escape_binding = self.winfo_toplevel().bind(
@@ -125,6 +127,13 @@ class VisionPage(ttk.Frame):
         else:
             self.joint_diagnostics.pack(fill='x', before=self.canvas.master, pady=(0, self.px(6)))
             self.diagnostic_button.configure(text='收起诊断')
+
+    def record_calibration_target(self, motor, destination):
+        if (self.notebook.select() != str(self.calibration_check)
+                or (self.follower is not None and self.follower.engaged) or self.demonstration_page.reading):
+            raise ValueError('请先停止跟随和采集，再读取舵机位置。')
+        self.review_callback(motor, destination)
+        self._mapping_next_refresh = 0
 
     def _empty_camera(self, event=None):
         if self._image is not None:
@@ -367,7 +376,7 @@ class VisionPage(ttk.Frame):
         checking = self.notebook.select() == str(self.calibration_check)
         if state != 'connected' or hand is None:
             self.mapping_status.set('Connect the hand to load marked endpoints.')
-            if checking:
+            if checking and not self.calibration_check.reading:
                 self.calibration_check.clear()
             return
         try:
@@ -382,13 +391,16 @@ class VisionPage(ttk.Frame):
             self._mapping_ready = False
             self.mapping_status.set(str(exc))
             if checking:
-                self.calibration_check.show_error(hand, self.settings_path, str(exc))
+                self.calibration_check.show_error(hand, self.tracker.settings, self.settings_path, str(exc))
 
     def refresh(self):
         if self._closed:
             return
         if self.follower:
             self.follower.heartbeat()
+        state, message, _ = self.hand_provider()
+        self.calibration_check.tick(state, message, not (self.follower and self.follower.engaged)
+                                    and not self.demonstration_page.reading)
         self.refresh_mappings()
         frame, status = self.tracker.snapshot()
         self.demonstration_page.tick(frame)
