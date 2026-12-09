@@ -9,24 +9,20 @@ from .hand_config import OrcaHandConfig
 from .joint_jog import JOINT_LABELS
 from .legacy_control import LegacyLimits
 from .utils.tk_theme import BG, FONT
-from .motor_poses import (delete_pose, midpoint_motors, pose_calibration_issue,
-                          pose_path, read_poses, save_pose, set_startup_pose, validate_motors)
+from .motor_poses import (POSE_LABELS, delete_pose, midpoint_motors, pose_calibration_issue,
+                          pose_path, read_poses, save_pose, sequence_pose_matches, set_startup_pose, validate_motors)
 
 SEQUENCES = {
     'open_close': ('paper', 'rock', 'paper'),
     'pinch_cycle': ('paper', 'pinch', 'paper'),
-    'main': ('paper', 'power_grasp', 'pinch'),
-    'abduction': ('fan_out', 'fan_in', 'spread_grasp'),
+    'main': ('paper', '全手抓握', 'pinch'),
+    'abduction': ('fan_out', 'fan_in', '展指后抓握'),
 }
 SEQUENCE_LABELS = {
     'open_close': '张合循环',
     'pinch_cycle': '捏合循环',
     'main': '抓握与捏合',
     'abduction': '展指与抓握',
-}
-POSE_LABELS = {
-    'paper': '张手', 'rock': '握拳', 'scissors': '剪刀', 'pinch': '捏合',
-    'power_grasp': '全手抓握', 'fan_out': '展指', 'fan_in': '并指', 'spread_grasp': '展指后抓握',
 }
 
 
@@ -200,7 +196,7 @@ class MotorPosesPage(ttk.Frame):
             note.pack(anchor='w', pady=(p(3), 0))
             self.quick_sequences[preset] = (button, note)
 
-    def _reload_quick_poses(self):
+    def _reload_quick_poses(self, poses):
         for child in self.quick_poses.winfo_children():
             child.destroy()
         self.quick_pose_buttons.clear()
@@ -213,10 +209,9 @@ class MotorPosesPage(ttk.Frame):
                                 command=lambda selected=pose_id: self.move(pose_id=selected))
             button.grid(row=index // 2, column=index % 2, sticky='ew', padx=(0, 8), pady=(0, 6))
             self.quick_pose_buttons.append(button)
-        names = [name.casefold() for name in self._choices.values()]
         self._ready_presets = set()
         for preset, (_, note) in self.quick_sequences.items():
-            missing = [name for name in dict.fromkeys(SEQUENCES[preset]) if names.count(name) != 1]
+            missing = [name for name in dict.fromkeys(SEQUENCES[preset]) if len(sequence_pose_matches(poses, name)) != 1]
             if missing:
                 note.configure(text='待确认 ' + '、'.join(POSE_LABELS.get(name, name) for name in missing))
             else:
@@ -272,7 +267,7 @@ class MotorPosesPage(ttk.Frame):
         self._store_path = pose_path(self.hand())
         data = read_poses(self.hand())
         self._choices = {key: item['name'] for key, item in data['poses'].items()}
-        self._reload_quick_poses()
+        self._reload_quick_poses(tuple(data['poses'].values()))
         self.pose_box.configure(values=list(self._choices.values()))
         startup = self._choices.get(data['startup'])
         self.startup.set('On connection: ' + (startup or 'No automatic movement'))

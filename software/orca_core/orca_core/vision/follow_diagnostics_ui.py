@@ -170,7 +170,7 @@ class CalibrationCheck(ttk.Frame):
             following = joint in mappings
             if joint == 'wrist':
                 reference = '手动控制'
-            elif joint in axis_maps and (joint in SPREAD_JOINTS or settings.get('finger_pose_follow')):
+            elif joint in axis_maps and (joint in (*SPREAD_JOINTS, 'thumb_abd') or settings.get('finger_pose_follow')):
                 reference = '分轴标定已配对'
             elif joint in axis_issues:
                 reference = ('原参考 · ' if following else '') + axis_issues[joint]

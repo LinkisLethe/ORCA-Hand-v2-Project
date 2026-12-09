@@ -232,7 +232,7 @@ class ConnectionController(GamePoseTasks):
     def move_pose_sequence(self, names, cycles, hold_s):
         from .connect_recovery import PoseTargetNotReached, recover_on_connect
         from .legacy_control import LegacyLimits
-        from .motor_poses import read_poses, validate_motors
+        from .motor_poses import read_poses, sequence_pose_matches, validate_motors
 
         names = tuple(names)
         if not names or type(cycles) is not int or cycles < 1 or not math.isfinite(hold_s) or hold_s < 0:
@@ -247,7 +247,7 @@ class ConnectionController(GamePoseTasks):
                 limits = LegacyLimits(hand, self.recovery_settings)
                 plan = []
                 for name in names:
-                    matches = [pose for pose in poses if pose['name'].casefold() == name.casefold()]
+                    matches = sequence_pose_matches(poses, name)
                     if not matches:
                         raise ValueError(f'请先保存姿态「{name}」')
                     if len(matches) != 1:

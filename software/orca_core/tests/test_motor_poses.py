@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from orca_core.motor_poses import (MIDPOINT, capture_positions, midpoint_motors, pose_path, read_poses,
+    sequence_pose_matches,
     resolve_calibrated_pose, resolve_pose, save_pose, set_startup_pose, validate_motors, delete_pose)
 from orca_core.connect_recovery import recover_on_connect
 from orca_core.commissioning import limit_store_path, read_limit_store
@@ -340,6 +341,21 @@ def test_quick_view_runs_saved_pose_or_complete_sequence(pose_editor, hand, reco
     assert page.stop_action.winfo_manager() == 'pack'
     page.stop_action.invoke()
     page.controller.stop_recovery.assert_called_once()
+
+
+def test_chinese_grasp_names_resolve_with_exact_name_preference(pose_editor, hand, recorded_settings):
+    page, _ = pose_editor
+    row = {'2': midpoint_motors(hand, recorded_settings)['2']}
+    for label in ('paper', 'power_grasp', '全手抓握', '捏合', '展指', '并指', '展指后抓握'):
+        save_pose(hand, recorded_settings, None, label, row)
+    page.reload()
+    page.refresh()
+    assert {'main', 'abduction'} <= page._ready_presets
+    page.quick_sequences['main'][0].invoke()
+    page.controller.move_pose_sequence.assert_called_once_with(('paper', '全手抓握', 'pinch'), 1, .5)
+    records = tuple(read_poses(hand)['poses'].values())
+    assert [p['name'] for p in sequence_pose_matches(records, '全手抓握')] == ['全手抓握']
+    assert [p['name'] for p in sequence_pose_matches(records, 'spread_grasp')] == ['展指后抓握']
 
 
 def test_manage_menu_is_only_updated_when_its_state_changes(pose_editor, hand, recorded_settings, monkeypatch):

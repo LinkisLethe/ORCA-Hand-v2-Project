@@ -14,6 +14,7 @@ from orca_core.utils.timing import monotonic
 from orca_core.vision.thumb_root import ThumbRootPath, load_root_path
 from orca_core.vision.legacy_follow import EndpointMapping, build_mappings
 from orca_core.vision.demonstration import DemonstrationMapping, context, signature, make_record, save_store
+from orca_core.vision.axis_calibration import save_sample
 from orca_core.vision.pose_learning import LearnedMapping
 
 
@@ -183,6 +184,23 @@ def test_independent_root_skips_only_stale_axis_and_uses_current_single_axis_sam
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
     assert isinstance(mappings['thumb_abd'], DemonstrationMapping)
     assert 'thumb_abd' not in skipped
+
+
+def test_thumb_spread_pair_controls_only_axis_14(hand, recorded_settings):
+    _, settings, serial, limits = install_path(hand, recorded_settings)
+    settings.pop('thumb_root_hold')
+    joint = 'thumb_abd'
+    sig = signature(limits, 14)
+    profile = context(hand, settings, recorded_settings)
+    for slot, angle, fraction in (('thumb_spread_near', 12, .3), ('thumb_spread_far', 45, .7)):
+        position = (sig['start'] + round(sig['span'] * fraction)) % 4096
+        record = make_record(slot, {'angles': {joint: angle}}, {joint: position}, {joint: sig}, profile)
+        save_sample(recorded_settings, slot, record)
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert isinstance(mappings[joint], DemonstrationMapping)
+    assert mappings[joint].offset(12) == pytest.approx(round(sig['span'] * .3))
+    assert 'index_pip' in mappings and joint not in skipped
+    assert not serial.writes
 
 
 @pytest.mark.parametrize('method', ['pose_learning_v1', 'pose_learning_v2'])

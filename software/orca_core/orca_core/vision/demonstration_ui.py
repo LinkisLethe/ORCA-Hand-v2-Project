@@ -8,7 +8,8 @@ from ..joint_jog import JOINT_LABELS
 from ..legacy_control import LegacyLimits
 from ..utils.timing import monotonic
 from ..utils.ui_language import tr, display_var
-from .axis_calibration import CAPTURE_LABELS, SPREAD_JOINTS, THUMB_JOINTS, load_samples, save_sample
+from .axis_calibration import (CAPTURE_LABELS, SPREAD_JOINTS, THUMB_JOINTS, THUMB_SPREAD_LABELS,
+                               VISUAL_CAPTURE_LABELS, load_samples, save_sample)
 from .demonstration import (PoseSampler, load_store, save_store, context, ready_signatures,
                             read_pose, make_record, build_demo_mappings)
 from .finger_pose import finger_angles
@@ -50,7 +51,7 @@ class DemonstrationPage(ttk.Frame):
         form.grid(row=2, column=0, sticky='ew', pady=p(8))
         ttk.Label(form, text='采集用途').pack(side='left')
         self.kind_box = ttk.Combobox(form, textvariable=self.capture_kind, state='readonly', width=15,
-                                    values=('通用示范', *CAPTURE_LABELS.values()))
+                                    values=('通用示范', *VISUAL_CAPTURE_LABELS.values()))
         self.kind_box.pack(side='left', padx=p(6))
         self.name_entry = ttk.Entry(form, textvariable=self.name, width=16)
         self.name_entry.pack(side='left', padx=(0, p(6)))
@@ -114,9 +115,17 @@ class DemonstrationPage(ttk.Frame):
         if self.sample is None or hand is not self.sample_hand:
             raise ValueError('请先采集视觉姿态；重新连接机械手后需要重新采集')
         if (context(hand, self.owner.tracker.settings, self.owner.settings_path) != self.profile_context
-                or ready_signatures(hand, self.owner.tracker.settings, self.owner.settings_path) != self.signatures):
+                or ready_signatures(hand, self.capture_settings(), self.owner.settings_path) != self.signatures):
             raise ValueError('限位、关节或视觉配置已改变，请重新采集')
         return hand
+
+    def capture_settings(self):
+        settings = self.owner.tracker.settings
+        if self.sample_slot in THUMB_SPREAD_LABELS:
+            if 'thumb_abd' not in settings['joint_mapping']:
+                raise ValueError('当前视觉后端缺少拇指侧摆角度。')
+            return dict(settings, joint_mapping={'thumb_abd': settings['joint_mapping']['thumb_abd']})
+        return settings
 
     def choose_capture_kind(self, event=None):
         choice = self.capture_kind.get()
@@ -133,21 +142,22 @@ class DemonstrationPage(ttk.Frame):
             hand = self.idle_hand()
             if self.reading:
                 raise ValueError('正在读取位置，请等待完成')
-            signatures = ready_signatures(hand, self.owner.tracker.settings, self.owner.settings_path)
+            self.sample_slot = next((slot for slot, label in VISUAL_CAPTURE_LABELS.items()
+                                     if label == self.capture_kind.get()), None)
+            settings = self.capture_settings()
+            signatures = ready_signatures(hand, settings, self.owner.settings_path)
             if not signatures:
                 raise ValueError('没有限位及方向已确认的手指关节，请先完成限位标定')
             self.profile_context = context(hand, self.owner.tracker.settings, self.owner.settings_path)
             self.signatures, self.sample_hand = signatures, hand
             self.sample = self.positions = None
-            self.sample_slot = next((slot for slot, label in CAPTURE_LABELS.items()
-                                     if label == self.capture_kind.get()), None)
             measure = None
             if self.sample_slot in ('flex_open', 'flex_closed'):
                 measure = lambda frame: finger_angles(frame.world_landmarks)
             elif self.sample_slot in ('spread_open', 'spread_closed'):
                 measure = lambda frame: {j: frame.targets[j] for j in SPREAD_JOINTS if j in frame.targets}
             self.preview.delete(*self.preview.get_children())
-            self.sampler = PoseSampler(self.owner.tracker.settings, monotonic(), measure)
+            self.sampler = PoseSampler(settings, monotonic(), measure)
             self.status.set('正在采集，请保持右手稳定…')
         except Exception as exc:
             self.status.set(str(exc))
@@ -185,7 +195,7 @@ class DemonstrationPage(ttk.Frame):
             self.positions = None
             self.reading = True
             generation = self.generation
-            settings, path, signatures = self.owner.tracker.settings, self.owner.settings_path, self.signatures
+            settings, path, signatures = self.capture_settings(), self.owner.settings_path, self.signatures
             def work():
                 try:
                     result = read_pose(hand, settings, path, signatures)
@@ -211,8 +221,9 @@ class DemonstrationPage(ttk.Frame):
                 save_store(self.owner.settings_path, data)
                 self.name.set('')
             else:
-                record['replay_thumb'] = {joint: row for joint, row in record['joints'].items()
-                                          if joint in THUMB_JOINTS}
+                if self.sample_slot in CAPTURE_LABELS:
+                    record['replay_thumb'] = {joint: row for joint, row in record['joints'].items()
+                                              if joint in THUMB_JOINTS}
                 record['joints'] = {joint: row for joint, row in record['joints'].items()
                                     if joint in record['visual']['angles']}
                 if not record['joints']:
@@ -278,7 +289,8 @@ class DemonstrationPage(ttk.Frame):
             mode = f'示范映射 · {len(data["poses"])} 组'
             self.mode_status.set(mode if data['enabled'] else '原限位比例映射')
             samples = load_samples(self.owner.settings_path)
-            self.axis_status.set(f'分轴采集 {len(samples.keys() & CAPTURE_LABELS.keys())}/{len(CAPTURE_LABELS)}')
+            self.axis_status.set(f'分轴采集 {len(samples.keys() & CAPTURE_LABELS.keys())}/{len(CAPTURE_LABELS)}'
+                                 f' · 拇指侧摆 {len(samples.keys() & THUMB_SPREAD_LABELS.keys())}/2')
         except Exception as exc:
             self.mode_status.set(str(exc))
 

@@ -19,6 +19,11 @@ CAPTURE_LABELS = {
     'spread_open': '侧摆 · 展指',
     'spread_closed': '侧摆 · 并指',
 }
+THUMB_SPREAD_LABELS = {
+    'thumb_spread_near': '拇指侧摆 · 靠拢',
+    'thumb_spread_far': '拇指侧摆 · 外展',
+}
+VISUAL_CAPTURE_LABELS = CAPTURE_LABELS | THUMB_SPREAD_LABELS
 
 
 def sample_path(settings_path):
@@ -96,7 +101,8 @@ def build_axis_mappings(hand, settings, settings_path, limits):
     current = context(hand, settings, settings_path)
     mappings, issues = {}, {}
     for slots, joints in ((('flex_open', 'flex_closed'), FLEXION_JOINTS),
-                          (('spread_open', 'spread_closed'), SPREAD_JOINTS)):
+                          (('spread_open', 'spread_closed'), SPREAD_JOINTS),
+                          (tuple(THUMB_SPREAD_LABELS), ('thumb_abd',))):
         if not any(slot in samples for slot in slots):
             continue
         pair = [samples.get(slot) for slot in slots]

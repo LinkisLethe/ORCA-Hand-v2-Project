@@ -52,7 +52,7 @@ def mapping_path(settings_path):
 def build_mappings(hand, settings, settings_path):
     limits, mappings, skipped = _build_unconstrained_mappings(hand, settings, settings_path)
     axis_maps, axis_issues = build_axis_mappings(hand, settings, settings_path, limits)
-    for joint in SPREAD_JOINTS:
+    for joint in (*SPREAD_JOINTS, 'thumb_abd'):
         if joint in axis_maps:
             mappings[joint] = axis_maps[joint]
             skipped.pop(joint, None)

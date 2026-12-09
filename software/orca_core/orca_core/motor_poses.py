@@ -9,6 +9,21 @@ from .legacy_control import LegacyLimits, bus_for
 from .motion_speed import valid_motor_speed
 
 MIDPOINT = 'midpoint'
+POSE_LABELS = {
+    'paper': '张手', 'rock': '握拳', 'scissors': '剪刀', 'pinch': '捏合',
+    'power_grasp': '全手抓握', 'fan_out': '展指', 'fan_in': '并指', 'spread_grasp': '展指后抓握',
+}
+
+
+def sequence_pose_matches(poses, name):
+    name = name.casefold()
+    exact = [pose for pose in poses if pose['name'].casefold() == name]
+    if exact:
+        return exact
+    alias = POSE_LABELS.get(name)
+    if alias is None:
+        alias = next((key for key, label in POSE_LABELS.items() if label.casefold() == name), None)
+    return [pose for pose in poses if pose['name'].casefold() == alias.casefold()] if alias else []
 
 
 class PoseValidationError(ValueError):
