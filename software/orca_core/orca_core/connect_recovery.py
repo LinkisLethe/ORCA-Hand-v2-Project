@@ -87,7 +87,9 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     thumb_motors = {mid for joint, mid in joint_to_motor.items() if joint.startswith('thumb_')}
     chosen = {int(mid) for mid in custom} if custom is not None else set()
     name = pose_name.strip().casefold()
-    closing = bool(chosen & thumb_motors and (stage_fist or name in ('rock', '握拳', '石头')))
+    power_grasp = name in ('power_grasp', '全手抓握')
+    closing = bool(chosen & thumb_motors and (stage_fist or power_grasp or name in ('rock', '握拳', '石头')))
+    closing_label = '全手抓握' if power_grasp else '握拳'
     opening = bool(chosen & thumb_motors and chosen - thumb_motors
                    and (stage_open or name in ('paper', '张手', '布', 'naturally open', '自然张开')))
     staged = closing or opening
@@ -95,7 +97,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                       if joint.startswith(('index_', 'middle_', 'ring_', 'pinky_'))
                       and joint.endswith(('_mcp', '_pip'))}
     if closing and (len(flexion_motors) != 8 or not flexion_motors <= chosen):
-        raise PoseValidationError('握拳需要四指的全部屈伸目标，才能在四指过半后收拇指。')
+        raise PoseValidationError(f'{closing_label}需要四指的全部屈伸目标，才能在四指过半后收拇指。')
     gate_motors = thumb_motors if opening else flexion_motors
     strict = require_all or staged
 
@@ -217,7 +219,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     position = bus.read_position(mid)
                     if abs(target - LegacyLimits.position_offset(position, (start, span))) > 3:
                         controller_for(mid).prepare([mid])
-        message = ('张手 1/2 · 打开拇指' if opening else '握拳 1/2 · 收四指') if staged else (
+        message = ('张手 1/2 · 打开拇指' if opening else f'{closing_label} 1/2 · 收四指') if staged else (
             f'Moving to {pose_name} / Motors move together / Esc to stop')
         if blocked:
             message += ' / Skipped motors: ' + '; '.join(blocked)
@@ -261,7 +263,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                             position = bus.read_position(mid)
                         positions[mid] = LegacyLimits.position_offset(position, (start, span))
                 if all((positions[mid] - half) * sign >= 0 for mid, (half, sign) in gates.items()):
-                    report('张手 2/2 · 拇指过半，打开四指' if opening else '握拳 2/2 · 四指过半，收拇指')
+                    report('张手 2/2 · 拇指过半，打开四指' if opening else f'{closing_label} 2/2 · 四指过半，收拇指')
                     start_batch(deferred)
                     deferred = []
             if deferred and not active:

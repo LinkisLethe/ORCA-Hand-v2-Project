@@ -107,12 +107,13 @@ def test_repeated_limits_keep_the_same_calibration_revision(hand, recorded_setti
     assert json.loads(recorded_settings.read_text(encoding='utf-8'))['hardware']['confirmed']
 
 
-@pytest.mark.parametrize('name', ['rock', 'paper'])
+@pytest.mark.parametrize('name', ['rock', 'paper', '全手抓握', 'power_grasp'])
 def test_finger_and_thumb_overlap_uses_measured_halfway_across_encoder_zero(hand, recorded_settings, name):
     serial = attach_serial(hand)
     ids = hand.config.joint_to_motor_map
     finger_ids, thumb_ids = {ids[j] for j in FLEXION_JOINTS}, {ids[j] for j in THUMB_JOINTS}
-    lead, follow = (finger_ids, thumb_ids) if name == 'rock' else (thumb_ids, finger_ids)
+    opening = name == 'paper'
+    lead, follow = (thumb_ids, finger_ids) if opening else (finger_ids, thumb_ids)
     arc = (3500, 1500)
     points = {'lower': {'direction': 'Inward', 'position_counts': arc[0]},
               'upper': {'direction': 'Outward', 'position_counts': (arc[0] + arc[1]) % 4096}}
@@ -121,7 +122,7 @@ def test_finger_and_thumb_overlap_uses_measured_halfway_across_encoder_zero(hand
         rows[str(mid)] = {'endpoints': points}
         confirm_direction(hand, mid, points, 'Outward')
         low, high = 350, 750 + 10 * mid
-        origins[mid], goals[mid] = (low, high) if name == 'rock' else (high, low)
+        origins[mid], goals[mid] = (high, low) if opening else (low, high)
         hand.motor_client._pos[mid] = ((arc[0] + origins[mid]) % 4096) * RAD_PER_COUNT
         targets[str(mid)] = dict(position_counts=(arc[0] + goals[mid]) % 4096, speed_counts_s=180)
     limit_store_path(hand).write_text(json.dumps({'motors': rows}), encoding='utf-8')
