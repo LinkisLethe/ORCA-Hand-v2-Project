@@ -441,7 +441,7 @@ def test_joint_controls_are_named_and_embedded_without_hardware(launcher):
     assert 'wrist' in page.labels
     assert all(str(scale.cget('state')) == 'disabled' for scale, *_ in page.sliders.values())
     assert not hasattr(page, 'selections')
-    assert page.master is launcher.pose_page.master
+    assert page.master is launcher.pose_page.master.master
     launcher.show_home()
     launcher.show_joints()
     assert launcher.joint_page is page
@@ -633,6 +633,70 @@ def test_joint_slider_submits_only_on_release_and_keeps_wraparound(launcher, raw
     move.assert_called_once_with(joint, 54)
     page.commit_slider(joint)
     assert move.call_count == 1
+
+
+def test_joint_target_edit_and_multi_selection_only_submit_valid_targets(launcher, raw_hand, monkeypatch):
+    install_manual_hand(launcher, raw_hand)
+    monkeypatch.setattr(raw_hand.motor_client, 'try_read_position_counts',
+                        lambda mid: {2: 4050, 3: 100}.get(mid), raising=False)
+    launcher.show_joints()
+    page = launcher.joint_page
+    first, second = 'index_pip', 'index_mcp'
+    for joint, arc in ((first, (3900, 400)), (second, (50, 450))):
+        page._arcs[joint] = arc
+        page.sliders[joint][0].configure(from_=35, to=arc[1] - 35)
+    page.sliders[second][0].configure(from_=415, to=35)
+    page._feedback_request.result(timeout=2)
+    page.refresh_sliders('connected', raw_hand, True)
+    single, batch = Mock(), Mock()
+    monkeypatch.setattr(launcher.controller, 'move_joint_to', single)
+    monkeypatch.setattr(launcher.controller, 'move_joints_to', batch)
+
+    target = page.sliders[first][2]
+    page.start_target_edit(first)
+    target.set('1234')
+    page.refresh_sliders('connected', raw_hand, True)
+    assert target.get() == '1234'
+    page.commit_target(first)
+    single.assert_not_called()
+    assert '超出' in page.status.get()
+    target.set('54')
+    page.commit_target(first)
+    single.assert_called_once_with(first, 54)
+    page._moving_joints.clear()
+    page.refresh_sliders('connected', raw_hand, True)
+
+    page.toggle_joint(first)
+    page.toggle_joint(second)
+    page.nudge(1)
+    batch.assert_called_once_with({first: 4061, second: 89}, fine=True)
+    page.toggle_joint(second)
+    assert page.selected == {first}
+
+
+def test_joint_diagram_links_hover_and_slider_without_motion(launcher):
+    launcher.show_joints()
+    page = launcher.joint_page
+    launcher.root.deiconify()
+    launcher.root.update()
+    diagram = page.diagram
+    assert set(diagram.points) == set(page.sliders)
+    joint = 'thumb_dip'
+    dot, _ = diagram.points[joint]
+    x1, y1, x2, y2 = diagram.canvas.coords(dot)
+    diagram.canvas.event_generate('<Motion>', x=int((x1+x2)/2), y=int((y1+y2)/2))
+    launcher.root.update()
+    assert diagram.hovered == joint
+    assert page.labels[joint].cget('bg') == '#dbeaf5'
+    diagram.canvas.event_generate('<Leave>')
+    launcher.root.update()
+    assert page.labels[joint].cget('bg') != '#dbeaf5'
+    page.sliders[joint][0].configure(state='normal')
+    page.begin_slider(joint)
+    assert diagram.active == {joint}
+    page.cancel_slider(joint)
+    assert not diagram.active
+    launcher.controller.factory.assert_not_called()
 
 
 def test_joint_records_refresh_after_label_change(launcher, raw_hand):

@@ -34,7 +34,8 @@ class PoseMotionResult:
 
 
 def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None,
-                       *, require_all=False, target_pose=None, source_paths=(), skip_unready=False, hold_s=0.0):
+                       *, require_all=False, target_pose=None, source_paths=(), skip_unready=False, hold_s=0.0,
+                       speed_cap=None):
     """Execute a bounded pose; strict callers receive a structured outcome.
 
     ``require_all`` is for game rounds: skipped motors fail preflight, and a
@@ -69,6 +70,8 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
         return 'No startup pose selected / No automatic movement'
     try:
         action_speed = load_action_speed(settings_path)
+        if speed_cap is not None:
+            action_speed = min(action_speed, speed_cap)
     except (OSError, ValueError) as exc:
         raise PoseValidationError(str(exc)) from exc
     bus = bus_for(hand, 'move_pose', pose_name)

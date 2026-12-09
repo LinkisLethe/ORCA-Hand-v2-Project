@@ -145,26 +145,32 @@ class ConnectionController(GamePoseTasks):
             pose_id=pose_id, skip_unready=skip_unready), 'Starting selected pose...')
 
     def move_joint_to(self, joint, position):
+        self.move_joints_to({joint: position})
+
+    def move_joints_to(self, positions, *, fine=False):
         from .connect_recovery import recover_on_connect
         from .joint_jog import JOINT_LABELS
         from .legacy_control import LegacyLimits
         from .motor_poses import validate_motors
 
+        positions = dict(positions)
+
         def move(hand):
             try:
-                motor = str(hand.config.joint_to_motor_map[joint])
                 limits = LegacyLimits(hand, self.recovery_settings)
-                target = validate_motors(hand, limits, {
-                    motor: dict(position_counts=position, speed_counts_s=180),
-                })
-                if target[motor]['position_counts'] != position:
+                requested = {str(hand.config.joint_to_motor_map[joint]):
+                             dict(position_counts=position, speed_counts_s=DEFAULT_ACTION_SPEED)
+                             for joint, position in positions.items()}
+                target = validate_motors(hand, limits, requested)
+                if any(row['position_counts'] != target[motor]['position_counts'] for motor, row in requested.items()):
                     raise ValueError('目标超出当前可用行程，请重新选择。')
             except (KeyError, ValueError) as exc:
                 raise PoseValidationError(str(exc)) from exc
+            title = tr(JOINT_LABELS[next(iter(positions))]) if len(positions) == 1 else f'{len(positions)} 个关节'
             return recover_on_connect(
                 hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
                 ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
-                target_pose=(tr(JOINT_LABELS[joint]), target),
+                target_pose=(title, target), speed_cap=60 if fine else None,
             )
 
         self._begin_pose_task(move, '正在检查关节目标…')
@@ -638,10 +644,13 @@ class LauncherWindow:
                 self.joint_page = JointJogPage(panels, settings, self.controller, self.px, visible,
                                                self.show_commissioning)
                 self.joint_page.grid(row=0, column=0, sticky='nsew', padx=(0, self.px(10)))
+                right = ttk.Frame(panels)
+                right.grid(row=0, column=1, sticky='nsew')
+                self.joint_page.attach_diagram(right, self.px)
                 self.pose_page = MotorPosesPage(
-                    panels, settings, self.controller, lambda: self.config_path.get().strip() or DEFAULT_HAND_CONFIG,
+                    right, settings, self.controller, lambda: self.config_path.get().strip() or DEFAULT_HAND_CONFIG,
                     self.px, visible)
-                self.pose_page.grid(row=0, column=1, sticky='nsew')
+                self.pose_page.pack(fill='both', expand=True)
             else:
                 self._show_page('joints')
                 self.pose_page.on_show()

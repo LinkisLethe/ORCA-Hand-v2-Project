@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .commissioning import limit_store_path
+from .joint_diagram import JointDiagram
 from .joint_jog import JOINT_GROUPS, JOINT_LABELS
 from .legacy_control import LegacyLimits
 from .manual_control import motor_records
@@ -19,6 +20,8 @@ from .utils.ui_language import display_var, tr
 
 
 class JointJogPage(ttk.Frame):
+    NUDGE_COUNTS = 11
+
     def __init__(self, parent, settings_path, controller, px, is_visible, show_commissioning):
         super().__init__(parent)
         self.settings_path = Path(settings_path)
@@ -29,11 +32,15 @@ class JointJogPage(ttk.Frame):
         self._record_signature = None
         self._records, self._arcs, self._positions = {}, {}, {}
         self.labels, self.sliders = {}, {}
-        self._slider_draft = self._slider_motion = None
+        self.entries, self.readouts = {}, {}
+        self.selected, self._moving_joints = set(), set()
+        self._slider_draft = self._target_edit = self._hovered_joint = None
+        self.diagram = None
         self._feedback_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='orca-joint-feedback')
         self._feedback_request = self._feedback_hand = None
         self._feedback_due = 0
         self.status = tk.StringVar(self)
+        self.selection_hint = ttk.Label(self, text='', style='Muted.TLabel')
 
         header = ttk.Frame(self)
         header.pack(fill='x', pady=(0, px(6)))
@@ -68,8 +75,10 @@ class JointJogPage(ttk.Frame):
             for index, (joint, _) in enumerate(joints):
                 padding = (px(4) if index == 0 else 0, px(1))
                 label = tk.Label(panel, text=tr(JOINT_LABELS[joint]), bg=SURFACE, fg=INK,
-                                 font=(FONT, 9), anchor='w')
+                                 font=(FONT, 9), anchor='w', cursor='hand2', takefocus=True)
                 label.grid(row=row, column=0, sticky='w', padx=(px(2), px(4)), pady=padding)
+                for event in ('<Button-1>', '<space>', '<Return>'):
+                    label.bind(event, lambda event, j=joint: self.toggle_joint(j))
                 self.labels[joint] = label
                 offset = tk.IntVar(self)
                 scale = tk.Scale(panel, from_=0, to=1, orient='horizontal', variable=offset, length=px(82),
@@ -78,50 +87,210 @@ class JointJogPage(ttk.Frame):
                                  highlightcolor=ACCENT, borderwidth=1, sliderlength=px(16),
                                  state='disabled', takefocus=True)
                 scale.grid(row=row, column=1, sticky='ew', padx=px(4), pady=padding)
-                for event in ('<ButtonPress-1>', '<Left>', '<Right>'):
-                    scale.bind(event, lambda event, j=joint: self.begin_slider(j))
+                scale.bind('<ButtonPress-1>', lambda event, j=joint: self.begin_slider(j))
+                for key, sign in (('Left', -1), ('Right', 1)):
+                    scale.bind(f'<{key}>', lambda event, j=joint, value=sign: self.scale_key(j, value))
                 for event in ('<ButtonRelease-1>', '<Return>'):
                     scale.bind(event, lambda event, j=joint: self.commit_slider(j))
                 scale.bind('<FocusOut>', lambda event, j=joint: self.cancel_slider(j))
                 target, feedback = tk.StringVar(self, '—'), tk.StringVar(self, '—')
-                tk.Label(panel, textvariable=target, bg=SURFACE, fg=ACCENT, width=6, anchor='w',
-                         font=(FONT, 9)).grid(row=row, column=2, sticky='w', padx=px(2), pady=padding)
-                tk.Label(panel, textvariable=feedback, bg=SURFACE, fg=INK, width=5, anchor='w',
-                         font=(FONT, 9)).grid(row=row, column=3, sticky='w', padx=px(2), pady=padding)
+                entry = tk.Entry(panel, textvariable=target, bg=SURFACE, readonlybackground=SURFACE,
+                                 fg=ACCENT, width=6, font=(FONT, 9), relief='flat', borderwidth=1,
+                                 highlightthickness=1, highlightbackground='#d5e1e9', highlightcolor=ACCENT,
+                                 state='readonly')
+                entry.grid(row=row, column=2, sticky='w', padx=px(2), pady=padding)
+                entry.bind('<Button-1>', lambda event, j=joint: self.start_target_edit(j))
+                entry.bind('<FocusIn>', lambda event, j=joint: self.start_target_edit(j))
+                entry.bind('<FocusOut>', lambda event, j=joint: self.cancel_target_edit(j))
+                entry.bind('<Return>', lambda event, j=joint: self.commit_target(j))
+                entry.bind('<Escape>', lambda event, j=joint: self.cancel_target_edit(j))
+                self.entries[joint] = entry
+                readout = tk.Label(panel, textvariable=feedback, bg=SURFACE, fg=INK, width=5, anchor='w', font=(FONT, 9))
+                readout.grid(row=row, column=3, sticky='w', padx=px(2), pady=padding)
+                self.readouts[joint] = readout
                 self.sliders[joint] = (scale, offset, target, feedback)
                 row += 1
         self.top = self.winfo_toplevel()
         self._bindings = [(event, self.top.bind(event, callback, add='+'))
                           for event, callback in (('<Escape>', self.escape), ('<FocusOut>', self.focus_out),
+                                                  ('<Left>', lambda event: self.nudge_key(event, -1)),
+                                                  ('<Right>', lambda event: self.nudge_key(event, 1)),
                                                   ('<MouseWheel>', self.scroll))]
         self.refresh()
+
+    def attach_diagram(self, parent, px):
+        self.diagram = JointDiagram(parent, px, self.hover_joint)
+        self.diagram.pack(side='bottom', fill='x', pady=(px(8), 0))
+        self.diagram.set_motors({joint: record['motor'] for joint, record in self._records.items()})
+        self.paint_highlights()
+
+    def toggle_joint(self, joint):
+        if joint in self.selected:
+            self.selected.remove(joint)
+        else:
+            self.selected.add(joint)
+        self.focus_set()
+        if self.selected:
+            self.selection_hint.configure(text=f'已选 {len(self.selected)} 轴 · ←/→ 微调')
+            if not self.selection_hint.winfo_manager():
+                self.selection_hint.pack(anchor='w', before=self.canvas.master)
+        else:
+            self.selection_hint.pack_forget()
+        self.paint_highlights()
+        return 'break'
+
+    def hover_joint(self, joint):
+        self._hovered_joint = joint
+        self.paint_highlights()
+        if joint:
+            label = self.labels[joint]
+            top = self.canvas.canvasy(0)
+            bottom = top + self.canvas.winfo_height()
+            bounds = self.canvas.bbox('all')
+            y = label.winfo_y()
+            if bounds and bounds[3] > 0 and (y < top or y + label.winfo_height() > bottom):
+                self.canvas.yview_moveto(max(0, (y - self.canvas.winfo_height() / 2) / bounds[3]))
+
+    def paint_highlights(self):
+        active = set(self._moving_joints)
+        if self._slider_draft is not None:
+            active.add(self._slider_draft[0])
+        if self._target_edit is not None:
+            active.add(self._target_edit)
+        for joint, label in self.labels.items():
+            background = ('#fff1de' if joint in active else '#dbeaf5' if joint == self._hovered_joint
+                          else '#e1f1f0' if joint in self.selected else SURFACE)
+            label.configure(bg=background, fg=ACCENT if joint in self.selected else INK)
+            self.sliders[joint][0].configure(bg=background, highlightbackground=background)
+            self.entries[joint].configure(bg=background, readonlybackground=background)
+            self.readouts[joint].configure(bg=background)
+        if self.diagram is not None:
+            self.diagram.update_highlights(self.selected, active)
+
+    def start_target_edit(self, joint):
+        if self._target_edit == joint or str(self.entries[joint].cget('state')) != 'normal':
+            return
+        self._slider_draft = None
+        self._target_edit = joint
+        self.entries[joint].focus_set()
+        self.entries[joint].selection_range(0, 'end')
+        self.status.set('Enter 提交目标')
+        self.paint_highlights()
+        return 'break'
+
+    def cancel_target_edit(self, joint):
+        if self._target_edit == joint:
+            self._target_edit = None
+            if joint in self._arcs:
+                _, offset, target, _ = self.sliders[joint]
+                target.set(str((self._arcs[joint][0] + offset.get()) % 4096))
+            if self.status.get() == 'Enter 提交目标':
+                self.status.set('')
+            self.paint_highlights()
+            return 'break'
+
+    def commit_target(self, joint):
+        if (self._target_edit != joint or not self.is_visible() or self.hand_provider()[0] != 'connected'
+                or str(self.entries[joint].cget('state')) != 'normal'):
+            return 'break'
+        scale, offset, target, _ = self.sliders[joint]
+        try:
+            position = int(target.get())
+            requested = LegacyLimits.position_offset(position, self._arcs[joint])
+        except ValueError:
+            self.status.set('请输入 0–4095 内的整数计数。')
+            return 'break'
+        low, high = sorted((float(scale.cget('from')), float(scale.cget('to'))))
+        if not low <= requested <= high:
+            self.status.set('目标超出这一轴的标定行程。')
+            return 'break'
+        self._target_edit = None
+        self.focus_set()
+        self.status.set('')
+        if position != self._positions.get(joint):
+            self.request_positions({joint: position})
+            if joint in self._moving_joints:
+                offset.set(requested)
+                target.set(str(position))
+        self.paint_highlights()
+        return 'break'
+
+    def scale_key(self, joint, sign):
+        if self.selected:
+            self.nudge(sign)
+            return 'break'
+        return self.begin_slider(joint)
+
+    def nudge_key(self, event, sign):
+        widget = event.widget
+        if (self.is_visible() and self.selected and (widget is self or str(widget).startswith(str(self.canvas) + '.'))
+                and widget.winfo_class() != 'Entry'):
+            self.nudge(sign)
+            return 'break'
+
+    def nudge(self, sign):
+        if not self.is_visible() or self.hand_provider()[0] != 'connected' or self._moving_joints:
+            return
+        offsets = {}
+        for joint in self.sliders:
+            scale, offset, _, _ = self.sliders[joint]
+            if joint not in self.selected or str(scale.cget('state')) != 'normal':
+                continue
+            left, right = int(float(scale.cget('from'))), int(float(scale.cget('to')))
+            low, high = sorted((left, right))
+            increment = sign * self.NUDGE_COUNTS if left < right else -sign * self.NUDGE_COUNTS
+            adjusted = max(low, min(high, offset.get() + increment))
+            if adjusted != offset.get():
+                offsets[joint] = adjusted
+        if not offsets:
+            return
+        self._slider_draft = None
+        self.request_positions({joint: (self._arcs[joint][0] + offset) % 4096
+                                for joint, offset in offsets.items()}, fine=True)
+        for joint in self._moving_joints:
+            _, offset, target, _ = self.sliders[joint]
+            offset.set(offsets[joint])
+            target.set(str((self._arcs[joint][0] + offsets[joint]) % 4096))
 
     def begin_slider(self, joint):
         scale, offset, _, _ = self.sliders[joint]
         if str(scale.cget('state')) == 'normal' and (
                 self._slider_draft is None or self._slider_draft[0] != joint):
             self._slider_draft = (joint, offset.get())
+            self.paint_highlights()
 
     def cancel_slider(self, joint):
         if self._slider_draft is not None and self._slider_draft[0] == joint:
             self._slider_draft = None
+            self.paint_highlights()
 
     def commit_slider(self, joint):
         draft = self._slider_draft
         if draft is None or draft[0] != joint:
             return
         self._slider_draft = None
+        self.paint_highlights()
         scale, offset, _, _ = self.sliders[joint]
         if not self.is_visible() or str(scale.cget('state')) == 'disabled' or offset.get() == draft[1]:
             return
         try:
             start, _ = self._arcs[joint]
-            self.controller.move_joint_to(joint, (start + offset.get()) % 4096)
-            self._slider_motion = joint
+            self.request_positions({joint: (start + offset.get()) % 4096})
         except (KeyError, ValueError) as exc:
-            self.report_failure(joint, str(exc))
+            self.report_failure({joint}, str(exc))
 
-    def report_failure(self, joint, message):
+    def request_positions(self, positions, *, fine=False):
+        try:
+            if fine:
+                self.controller.move_joints_to(positions, fine=True)
+            else:
+                self.controller.move_joint_to(*next(iter(positions.items())))
+            self._moving_joints = set(positions)
+            self.paint_highlights()
+        except ValueError as exc:
+            self.report_failure(positions, str(exc))
+
+    def report_failure(self, joints, message):
         self.status.set(message)
         _, _, hand = self.hand_provider()
         if hand is not None:
@@ -129,8 +298,8 @@ class JointJogPage(ttk.Frame):
                 path = limit_store_path(hand).with_name('commissioning_errors.jsonl')
                 with path.open('a', encoding='utf-8') as stream:
                     stream.write(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),
-                                                 origin='joint_control_ui', error=message, selected_joints=[joint],
-                                                 selected_motors=[hand.config.joint_to_motor_map[joint]])) + '\n')
+                                                 origin='joint_control_ui', error=message, selected_joints=list(joints),
+                                                 selected_motors=[hand.config.joint_to_motor_map[joint] for joint in joints])) + '\n')
             except (OSError, KeyError):
                 logging.exception('Could not save manual control error')
 
@@ -169,6 +338,9 @@ class JointJogPage(ttk.Frame):
             slider_state = 'normal' if idle and arc is not None and position is not None else 'disabled'
             if str(scale.cget('state')) != slider_state:
                 scale.configure(state=slider_state)
+                self.entries[joint].configure(state='normal' if slider_state == 'normal' else 'readonly')
+            if slider_state == 'disabled' and self._target_edit == joint:
+                self.cancel_target_edit(joint)
             reading = str(position) if position is not None else '—'
             if feedback.get() != reading:
                 feedback.set(reading)
@@ -177,13 +349,13 @@ class JointJogPage(ttk.Frame):
             else:
                 start, _ = arc
                 editing = self._slider_draft is not None and self._slider_draft[0] == joint
-                if not editing and self._slider_motion != joint:
+                if not editing and joint not in self._moving_joints:
                     safe_position = LegacyLimits.clamp_position(position, arc)
                     safe_offset = (safe_position - start) % 4096
                     if offset.get() != safe_offset:
                         offset.set(safe_offset)
                 requested = str((start + offset.get()) % 4096)
-            if target.get() != requested:
+            if self._target_edit != joint and target.get() != requested:
                 target.set(requested)
 
     def refresh_records(self, hand):
@@ -193,6 +365,7 @@ class JointJogPage(ttk.Frame):
         if signature == self._record_signature:
             return
         self._slider_draft = None
+        self._target_edit = None
         self._records = {row['joint']: row for row in motor_records(hand, self.settings_path)}
         limits = LegacyLimits(hand, self.settings_path)
         self._arcs = {joint: limits.arc_for(record['motor'], limits.directions)
@@ -201,8 +374,16 @@ class JointJogPage(ttk.Frame):
             label = tr('Wrist rotation') if joint == 'wrist' else tr(JOINT_LABELS[joint])
             self.labels[joint].configure(text=f"{record['motor']:02d}  {label}")
         for joint, (_, span) in self._arcs.items():
-            self.sliders[joint][0].configure(from_=limits.MARGIN, to=span - limits.MARGIN)
+            positive = limits.directions[self._records[joint]['motor']]
+            left, right = limits.MARGIN, span - limits.MARGIN
+            left_direction = 'Left' if joint.endswith('_abd') else 'Inward'
+            if joint != 'wrist' and positive == left_direction:
+                left, right = right, left
+            self.sliders[joint][0].configure(from_=left, to=right)
         self._record_signature = signature
+        if self.diagram is not None:
+            self.diagram.set_motors({joint: record['motor'] for joint, record in self._records.items()})
+        self.paint_highlights()
 
     def scroll(self, event):
         if self.is_visible() and (event.widget is self.canvas or str(event.widget).startswith(str(self.canvas) + '.')):
@@ -210,12 +391,12 @@ class JointJogPage(ttk.Frame):
             return 'break'
 
     def escape(self, event=None):
-        if self.is_visible() and (self._slider_motion is not None or self._slider_draft is not None):
+        if self.is_visible() and (self._moving_joints or self._slider_draft is not None):
             self.stop()
             return 'break'
 
     def focus_out(self, event=None):
-        if not self._closed and self._slider_motion is not None:
+        if not self._closed and self._moving_joints:
             self.after_idle(self._check_focus)
 
     def _check_focus(self):
@@ -224,8 +405,10 @@ class JointJogPage(ttk.Frame):
 
     def stop(self):
         self._slider_draft = None
-        if self._slider_motion is not None:
+        self._target_edit = None
+        if self._moving_joints:
             self.controller.stop_recovery()
+        self.paint_highlights()
 
     def release_hand(self):
         self.stop()
@@ -234,12 +417,14 @@ class JointJogPage(ttk.Frame):
         if self._closed:
             return
         state, message, hand = self.hand_provider()
-        if self._slider_motion is not None:
+        if self._moving_joints:
             self.status.set(message)
             if state != 'recovering':
-                self._positions.pop(self._slider_motion, None)
-                self._slider_motion = None
+                for joint in self._moving_joints:
+                    self._positions.pop(joint, None)
+                self._moving_joints.clear()
                 self._feedback_due = 0
+                self.paint_highlights()
         connected = state == 'connected' and hand is not None
         if connected:
             try:
@@ -250,7 +435,7 @@ class JointJogPage(ttk.Frame):
         elif state != 'recovering':
             self._record_signature = None
             self._arcs.clear()
-        if self._slider_motion is not None:
+        if self._moving_joints:
             if not self.cancel_target_button.winfo_manager():
                 self.cancel_target_button.pack(side='right')
         else:

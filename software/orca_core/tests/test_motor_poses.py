@@ -131,6 +131,26 @@ def test_invalid_saved_pose_cannot_send_motion(hand, recorded_settings):
     assert not serial.writes
 
 
+def test_joint_nudge_dispatches_selected_servos_together_with_a_speed_cap(hand, recorded_settings):
+    serial = attach_serial(hand)
+    controller = ConnectionController(Mock(), recorded_settings)
+    controller.hand, controller.state = hand, 'connected'
+    limits = LegacyLimits(hand, recorded_settings)
+    targets = {}
+    for joint, motor in (('index_pip', 2), ('index_mcp', 3)):
+        start, span = limits.arc_for(motor, limits.directions)
+        position = (start + span // 2) % 4096
+        hand.motor_client._pos[motor] = position * RAD_PER_COUNT
+        targets[joint] = (position + 11) % 4096
+    controller.move_joints_to(targets, fine=True)
+    controller._connect_thread.join(2)
+    assert controller.snapshot()[0] == 'connected'
+    assert {mid for mid, _, _ in serial.writes} == {2, 3}
+    speeds = [value for _, addr, value in serial.writes if addr == 46 and value]
+    assert speeds and all((value & 32767) <= 60 for value in speeds)
+    assert all(serial.registers[mid][40] == 0 for mid in (2, 3))
+
+
 @pytest.mark.parametrize('missing', [(2,), (2, 3)])
 def test_partial_pose_skips_unconfirmed_motors_without_modifying_the_pose(hand, recorded_settings, missing):
     serial = attach_serial(hand)
