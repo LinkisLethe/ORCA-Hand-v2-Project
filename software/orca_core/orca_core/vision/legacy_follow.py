@@ -11,11 +11,11 @@ from ..legacy_control import LegacyLimits, bus_for
 from ..legacy_motion import ACCELERATION, LOCK, MODE, TORQUE, StepController
 from ..manual_limits import direction_path
 from ..utils.timing import monotonic
-from .axis_calibration import SPREAD_JOINTS, build_axis_mappings, sample_path as axis_sample_path
+from .axis_calibration import FLEXION_JOINTS, SPREAD_JOINTS, build_axis_mappings, sample_path as axis_sample_path
 from .follow import FollowBridge, FollowWorker, TrackingUnavailable
 from .collision import config_path as collision_config_path
 from .collision_guard import CollisionGuard
-from .demonstration import load_store, store_path as demonstration_path, build_demo_mappings
+from .demonstration import DemonstrationMapping, build_demo_mappings, load_store, signature, store_path as demonstration_path
 from .thumb_root import load_root_path, ROOT_JOINTS
 from .reversal import ReversalGate
 from .finger_pose import finger_angles, load_finger_path
@@ -85,12 +85,32 @@ def _build_unconstrained_mappings(hand, settings, settings_path):
     if demonstration['enabled']:
         limits = LegacyLimits(hand, settings_path)
         mappings, skipped = build_demo_mappings(hand, settings, settings_path, limits, demonstration)
-        # Retargeted thumb-tip flexion already has a signed angle. Other
-        # fingers must not change its target through the full-hand regression.
-        joint = 'thumb_dip'
-        motor = hand.config.joint_to_motor_map.get(joint)
-        if joint in settings['joint_mapping'] and limits.ready(motor):
-            if set(limits.endpoints[motor]) == {'Inward', 'Outward'}:
+        direct_flexion = ['thumb_dip']
+        if settings.get('thumb_root_hold') is None:
+            # The full-hand learned model can move an axis from other fingers'
+            # angles. Root axes in independent mode use single-axis mappings.
+            for joint in ROOT_JOINTS:
+                mappings.pop(joint, None)
+                motor = hand.config.joint_to_motor_map.get(joint)
+                if joint not in settings['joint_mapping'] or not limits.ready(motor):
+                    continue
+                current = signature(limits, motor)
+                pairs = []
+                for pose in demonstration['poses']:
+                    row = pose['joints'].get(joint)
+                    angles = pose['visual']['angles']
+                    if row and row.get('signature') == current and joint in angles:
+                        pairs.append((angles[joint], row.get('position')))
+                try:
+                    mappings[joint] = DemonstrationMapping(current, pairs)
+                    skipped.pop(joint, None)
+                except ValueError as exc:
+                    skipped[joint] = f'拇指单轴映射待确认 · {exc}'
+            direct_flexion.append('thumb_cmc')
+        for joint in direct_flexion:
+            motor = hand.config.joint_to_motor_map.get(joint)
+            if (joint in settings['joint_mapping'] and limits.ready(motor)
+                    and set(limits.endpoints[motor]) == {'Inward', 'Outward'}):
                 start, span = limits.arc_for(motor, limits.directions)
                 low, high = hand.config.joint_roms_dict[joint]
                 mappings[joint] = EndpointMapping(motor, start, span, low, high,
@@ -222,9 +242,11 @@ class LegacyFollowBridge(FollowBridge):
                  self.settings_path.with_name('servo_limits.json'), self.settings_path,
                  mapping_path(self.settings_path), collision_config_path(self.settings_path),
                  demonstration_path(self.settings_path), axis_sample_path(self.settings_path))
-        refs = [self.settings[key] for key in ('thumb_root_hold', 'finger_pose_follow')
+        refs = [(self.settings[key], scope)
+                for key, scope in (('thumb_root_hold', (*ROOT_JOINTS, *FLEXION_JOINTS)),
+                                   ('finger_pose_follow', FLEXION_JOINTS))
                 if self.settings.get(key) is not None]
-        paths += tuple(reference_path(self.hand, choice) for choice in refs)
+        paths += tuple(reference_path(self.hand, choice) for choice, _ in refs)
         raw = {path: path.read_bytes() if path.exists() else None for path in paths}
         if raw == self._record_bytes:
             return self._record_revision
@@ -250,7 +272,7 @@ class LegacyFollowBridge(FollowBridge):
         geometry = {mid: (limits.ready(mid), limits.endpoints.get(mid),
                           limits.directions.get(mid), limits.pose_revisions.get(mid)) for mid in motors}
         settings = document(self.settings_path)
-        for key in ('show_retarget_preview', 'auto_follow', 'manual_wrist', 'hardware',
+        for key in ('show_retarget_preview', 'auto_follow', 'manual_wrist', 'hardware', 'natural_open_reference',
                     'motor_speed_counts_s', 'thumb_motor_speed_counts_s'):
             settings.pop(key, None)
         overrides = {joint: row for joint, row in document(mapping_path(self.settings_path)).items()
@@ -265,12 +287,14 @@ class LegacyFollowBridge(FollowBridge):
         samples = document(axis_sample_path(self.settings_path))
         axis_revision = {slot: visual_record(pose) for slot, pose in samples.get('poses', {}).items()
                          if joints & pose.get('joints', {}).keys()}
-        reference_revision = [
-            [{key: (row['position_counts'], row.get('calibration'))
-              for key, row in pose['motors'].items() if int(key) in motors}
-             for pose in reference_pair(self.hand, choice)]
-            for choice in refs
-        ]
+        reference_revision = []
+        for choice, scope in refs:
+            keys = {str(self.mappings[joint].motor) for joint in scope if joint in joints}
+            reference_revision.append([
+                {key: (row['position_counts'], row.get('calibration'))
+                 for key, row in pose['motors'].items() if key in keys}
+                for pose in reference_pair(self.hand, choice)
+            ])
         self._record_revision = geometry, settings, overrides, collision, demo_revision, axis_revision, reference_revision
         self._record_bytes = raw
         return self._record_revision

@@ -289,22 +289,13 @@ camera-only check and writes local timing/target statistics to
 
 ### Learn from saved demonstrations
 
-The current `thumb_root_hold.pose_ids` references the saved motor poses `paper`
-and `rock`. This constrains only thumb CMC (motor 17) and abduction (motor 14).
-Their targets share one interpolation parameter: paper `(864, 3127)` to rock
-`(783, 3222)` in `(17, 14)` order. Four-finger flexion targets, normalized against
-their saved paper/rock encoder positions, determine that parameter. It is
-smoothed and rate-limited once for both roots. Independent root combinations
-inside the two separate ranges are not allowed. Visual root angles cannot
-override the constraint; the other 14 joints retain visual following.
-
-Feedback must be within the existing 11-count deadband of a common paired target;
-the two allowed parameter intervals are intersected rather than testing a
-least-squares projection. If no common paired target qualifies, other joints halt until the roots
-return. Limits, pose signatures and pose-file changes remain checked. This uses
-the operator's tested paper/rock posture corridor, not a geometric proof that
-all possible distal-finger combinations are collision-free. No saved poses or
-endpoint calibrations are modified by enabling it.
+The default live profile maps thumb CMC (motor 17) and abduction (motor 14)
+from their own visual angles within the calibrated travel. A root axis with
+insufficient current calibration is skipped independently. The
+`finger_pose_follow` references remain active for the four fingers.
+`natural_open_reference` selects the separate thumb-root positions used by
+the Return to natural open action. Existing profiles can still explicitly
+enable the paired live path through `thumb_root_hold`.
 
 The demonstration tab displays the current learning mode without mode-switch
 buttons. The selected method is `pose_learning_v2` in

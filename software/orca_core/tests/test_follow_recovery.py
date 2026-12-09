@@ -1,4 +1,5 @@
 import copy
+import json
 import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -14,6 +15,7 @@ from orca_core.commissioning import recorded_endpoints
 from orca_core.manual_limits import confirm_direction
 from orca_core.vision.ui import VisionPage
 from orca_core.motor_poses import validate_motors
+from orca_core.vision.pose_references import FOLLOW_REFERENCE, reference_path
 from orca_core.connect_recovery import recover_on_connect
 from tests.legacy_serial_fixture import attach_serial
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
@@ -43,6 +45,16 @@ def test_natural_open_uses_saved_encoders_checks_signature_and_excludes_wrist(ha
     assert len(rows) == 16 and '1' not in rows
     for j, row in joints.items():
         assert rows[str(hand.config.joint_to_motor_map[j])]['position_counts'] == row['position']
+    opened = {mid: dict(rows[mid], position_counts=(rows[mid]['position_counts'] + 10) % 4096)
+              for mid in ('14', '17')}
+    old_closed = {mid: dict(row, calibration={}) for mid, row in opened.items()}
+    ref = reference_path(hand, FOLLOW_REFERENCE)
+    ref.write_text(json.dumps({'open': {'motors': opened}, 'closed': {'motors': old_closed}}), encoding='utf-8')
+    data['poses'][0]['joints']['thumb_abd']['signature'] = {}
+    save_store(recorded_settings, data)
+    _, separate = natural_open_target(hand, {'natural_open_reference': FOLLOW_REFERENCE}, recorded_settings)
+    assert all(separate[mid]['position_counts'] == opened[mid]['position_counts'] for mid in opened)
+    data['poses'][0]['joints']['thumb_abd']['signature'] = signature(limits, 14)
     joints['index_pip']['signature']['span'] += 1
     save_store(recorded_settings, data)
     with pytest.raises(ValueError, match='限位方向已改变'):

@@ -12,8 +12,8 @@ from orca_core.legacy_control import LegacyLimits
 from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 from orca_core.utils.timing import monotonic
 from orca_core.vision.thumb_root import ThumbRootPath, load_root_path
-from orca_core.vision.legacy_follow import build_mappings
-from orca_core.vision.demonstration import context, signature, make_record, save_store
+from orca_core.vision.legacy_follow import EndpointMapping, build_mappings
+from orca_core.vision.demonstration import DemonstrationMapping, context, signature, make_record, save_store
 from orca_core.vision.pose_learning import LearnedMapping
 
 
@@ -136,13 +136,53 @@ def test_root_targets_stay_coupled_ignore_visual_root_and_hold_other_motors_unti
         assert not bridge.feedback['index_pip']['held_for_thumb']
         assert serial.registers[2][46] != 0
         stored = json.loads(pose_path(hand).read_text())
-        stored['poses'][settings['thumb_root_hold']['pose_ids'][0]]['name'] = 'edited'
+        stored['poses'][settings['thumb_root_hold']['pose_ids'][0]]['motors']['14']['position_counts'] += 8
         pose_path(hand).write_text(json.dumps(stored))
         bridge.last_time -= 1
         with pytest.raises(ValueError, match='changed'):
             bridge.step(frame(settings))
     finally:
         bridge.stop()
+
+
+def test_independent_root_skips_only_stale_axis_and_uses_current_single_axis_samples(hand, recorded_settings):
+    bridge, settings, serial, limits = install_path(hand, recorded_settings)
+    path = load_root_path(hand, settings, limits)
+    settings['natural_open_reference'] = settings.pop('thumb_root_hold')
+    joints = ('index_pip', 'thumb_cmc', 'thumb_abd')
+    sigs = {joint: signature(limits, hand.config.joint_to_motor_map[joint]) for joint in joints}
+    poses = []
+    for progress, angle in ((0, 10), (1, 70)):
+        positions = path.targets(progress)
+        positions['index_pip'] = 2800 if progress == 0 else 1900
+        sample = dict(angles=dict.fromkeys(joints, angle), spreads=dict.fromkeys(joints, 1.), frames=30)
+        poses.append(make_record(str(angle), sample, positions, sigs, context(hand, settings, recorded_settings)))
+    stale = copy.deepcopy(poses)
+    for row in stale:
+        row['joints']['thumb_abd']['signature']['span'] += 1
+    store = dict(version=1, enabled=True, method='pose_learning_v2', poses=stale)
+    save_store(recorded_settings, store)
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert isinstance(mappings['thumb_cmc'], EndpointMapping)
+    assert 'thumb_abd' in skipped and 'index_pip' in mappings
+    position = sigs['thumb_cmc']['start'] + sigs['thumb_cmc']['span'] // 2
+    hand.motor_client._pos[17] = (position % 4096) * RAD_PER_COUNT
+    hand.motor_client._pos[2] = 2450 * RAD_PER_COUNT
+    try:
+        bridge.arm(hand, frame(settings))
+        now = monotonic()
+        bridge.last_time = now - .06
+        bridge.step(frame(settings, {'index_pip': 70, 'thumb_cmc': 0}, sequence=2, stamp=now), now)
+        assert bridge.root_path is None and 'thumb_abd' not in bridge.feedback
+        assert bridge.feedback['index_pip']['moving']
+        assert not any(mid == 14 for mid, _, _ in serial.writes)
+    finally:
+        bridge.stop()
+    store['poses'] += poses
+    save_store(recorded_settings, store)
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert isinstance(mappings['thumb_abd'], DemonstrationMapping)
+    assert 'thumb_abd' not in skipped
 
 
 @pytest.mark.parametrize('method', ['pose_learning_v1', 'pose_learning_v2'])

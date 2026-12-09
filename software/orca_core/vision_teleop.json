@@ -14,7 +14,7 @@
   "motor_speed_counts_s": 180,
   "thumb_motor_speed_counts_s": 270,
   "thumb_follow_response": {"thumb_mcp": 2.0, "thumb_dip": 2.5},
-  "thumb_root_hold": {
+  "natural_open_reference": {
     "source": "follow_reference"
   },
   "finger_pose_follow": {

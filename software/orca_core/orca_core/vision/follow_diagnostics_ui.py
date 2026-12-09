@@ -93,7 +93,8 @@ class CalibrationCheck(ttk.Frame):
         follow = []
         use_flex = settings.get('finger_pose_follow') == FOLLOW_REFERENCE
         use_thumb = settings.get('thumb_root_hold') == FOLLOW_REFERENCE
-        if use_flex or use_thumb:
+        use_natural = settings.get('natural_open_reference') == FOLLOW_REFERENCE
+        if use_flex or use_thumb or use_natural:
             try:
                 follow = reference_pair(hand, FOLLOW_REFERENCE)
             except (ValueError, OSError):
@@ -111,6 +112,13 @@ class CalibrationCheck(ttk.Frame):
                     choices.append((label + (' · 待确认' if stale else ''), ('reference', role)))
                     if stale:
                         issues.append(label)
+            elif use_natural and joint in ROOT_JOINTS and follow:
+                row = follow[0]['motors'].get(str(mid))
+                stale = row is None or pose_calibration_issue(hand, limits, mid, row)
+                label = '自然张开'
+                choices.append((label + (' · 待确认' if stale else ''), ('reference', 'open')))
+                if stale:
+                    issues.append(label)
             for pose_id, pose in named.items():
                 row = pose['motors'].get(str(mid))
                 if row is not None:
