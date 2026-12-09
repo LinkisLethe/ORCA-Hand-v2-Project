@@ -9,8 +9,8 @@
   "2": {
     "positive_direction": "Outward",
     "endpoints": {
-      "Outward": 2723,
-      "Inward": 941
+      "Inward": 1256,
+      "Outward": 2912
     }
   },
   "3": {

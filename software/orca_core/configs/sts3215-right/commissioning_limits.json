@@ -35,30 +35,30 @@
     "2": {
       "joint": "index_pip",
       "endpoints": {
-        "upper": {
-          "position_counts": 2723,
+        "lower": {
+          "position_counts": 1256,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-08T08:56:06.765867+00:00",
+          "timestamp_utc": "2026-12-09T11:34:24.573326+00:00",
           "joint_description": "Index \u00b7 Tip flexion",
-          "direction": "Outward",
+          "direction": "Inward",
           "source": "operator_mark",
           "note": ""
         },
-        "lower": {
-          "position_counts": 941,
+        "upper": {
+          "position_counts": 2912,
           "current_ma": 0.0,
           "speed_counts_s": 0,
-          "timestamp_utc": "2026-12-08T08:56:39.318583+00:00",
+          "timestamp_utc": "2026-12-09T11:34:46.885254+00:00",
           "joint_description": "Index \u00b7 Tip flexion",
-          "direction": "Inward",
+          "direction": "Outward",
           "source": "operator_mark",
           "note": ""
         }
       },
       "observed_counts": [
-        941,
-        2723
+        1256,
+        2912
       ],
       "margin_counts": 35,
       "coordinates_confirmed": true
