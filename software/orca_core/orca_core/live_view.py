@@ -1,5 +1,6 @@
 """Display encoder feedback, camera targets or slider input on the right-hand model."""
 import json
+import logging
 import math
 from pathlib import Path
 import threading
@@ -87,9 +88,10 @@ def load_right_urdf(settings_path):
         return str(package / fname.removeprefix('package://orcahand_description/'))
 
     xml = ET.parse(model_path)
-    if any(not Path(mesh_file(mesh.attrib['filename'])).is_file()
-           for mesh in xml.findall('.//visual/geometry/mesh')):
-        raise FileNotFoundError('scripts/setup_live_view.py')
+    missing = [mesh_file(mesh.attrib['filename']) for mesh in xml.findall('.//visual/geometry/mesh')
+               if not Path(mesh_file(mesh.attrib['filename'])).is_file()]
+    if missing:
+        raise FileNotFoundError(f'3D 网格文件缺失：{missing[0]}；请运行 scripts/setup_live_view.py')
     return URDF.load(str(model_path), filename_handler=mesh_file, load_collision_meshes=False)
 
 
@@ -133,10 +135,15 @@ class HandModelView:
             status = server.gui.add_markdown(self._initial_status)
             self.url = f'http://127.0.0.1:{server.get_port()}'
             self._follow(server, view, status, ranges)
-        except (ImportError, FileNotFoundError):
-            self.error = 'Install the live-view dependencies and model first.'
+        except ImportError as exc:
+            self.error = f'3D 显示依赖缺失或加载失败：{exc}。请在控制台环境安装 live-view 依赖。'
+            logging.getLogger(__name__).exception('3D dependencies failed to load')
+        except FileNotFoundError as exc:
+            self.error = f'3D 模型文件缺失：{exc}'
+            logging.getLogger(__name__).exception('3D model files missing')
         except Exception as exc:
             self.error = str(exc)
+            logging.getLogger(__name__).exception('3D view failed')
         finally:
             if server is not None:
                 server.stop()

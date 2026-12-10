@@ -337,14 +337,18 @@ class VisionPage(ttk.Frame):
         self.canvas.delete('all')
         self._empty_camera()
 
-    def release_hand(self):
+    def release_hand(self, *, device_removed=False):
         self.pause()
         if self.follower:
             try:
                 self.follower.close()
             except Exception as exc:
                 self._follow_fault = self._follow_fault or str(exc)
-                raise
+                # A removed cable cannot acknowledge torque release. Retire the
+                # worker only once its thread has actually stopped; the desk
+                # will close the old serial client before creating another.
+                if not device_removed or self.follower._thread.is_alive():
+                    raise
             finally:
                 # A fault can arrive between the last UI refresh and teardown.
                 # Preserve it before dropping the worker so page/reload cannot
@@ -368,6 +372,10 @@ class VisionPage(ttk.Frame):
             self.follow_status.set(str(exc))
 
     def refresh_mappings(self):
+        # The control worker checks mapping changes itself. Rebuilding learned
+        # models on the UI thread can stall rendering and its safety heartbeat.
+        if self.follower is not None and self.follower.engaged:
+            return
         if monotonic() < self._mapping_next_refresh:
             return
         self._mapping_next_refresh = monotonic() + 0.5
@@ -459,6 +467,8 @@ class VisionPage(ttk.Frame):
         if fresh:
             processing = '' if frame.processing_ms is None else f' · 画面处理 {frame.processing_ms:.0f} ms'
             mode += processing + f' · 画面年龄 {(monotonic() - frame.timestamp) * 1000:.0f} ms'
+        if phase == 'running' and self.follower is not None:
+            mode += f' · 控制循环 {getattr(self.follower, "loop_ms", 0):.0f} ms'
         self.live_status.set(mode)
         if self.joint_diagnostics.winfo_manager():
             self.joint_diagnostics.show(frame if fresh else None, feedback if phase == 'running' else {})

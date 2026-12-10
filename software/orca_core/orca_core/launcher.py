@@ -26,10 +26,10 @@ from .utils.tk_theme import (
 )
 from .utils.process_lifetime import RELOAD_GUI, run_gui
 from .rps_motion import GamePoseTasks
+from .serial_hotplug import SerialPortMonitor
 
 
 DEFAULT_HAND_CONFIG = Path(__file__).resolve().parents[1] / 'configs' / 'sts3215-right' / 'config.yaml'
-AUTO_CONNECT_ATTEMPTS = 5
 AUTO_CONNECT_INTERVAL_MS = 1000
 
 
@@ -115,6 +115,7 @@ class ConnectionController(GamePoseTasks):
                     hand = None
         except Exception as exc:
             failure = str(exc)
+            logging.getLogger(__name__).warning('Device connection failed: %s', failure)
         finally:
             if hand is not None:
                 try:
@@ -352,7 +353,7 @@ class ConnectionController(GamePoseTasks):
                 if self._disconnect_requested and self.state != 'closed':
                     self.state, self.message = 'disconnected', 'Connection released'
 
-    def disconnect(self):
+    def disconnect(self, *, device_removed=False):
         with self._lock:
             if self.state == 'recovering':
                 self._disconnect_requested = True
@@ -363,12 +364,12 @@ class ConnectionController(GamePoseTasks):
                 return False
             hand, self.hand = self.hand, None
             self.state, self.message = 'disconnecting', 'Releasing connection...'
-            self._disconnect_thread = threading.Thread(target=self._disconnect, args=(hand,),
+            self._disconnect_thread = threading.Thread(target=self._disconnect, args=(hand, device_removed),
                                                        daemon=True, name='orca-disconnect')
             self._disconnect_thread.start()
         return True
 
-    def _disconnect(self, hand):
+    def _disconnect(self, hand, device_removed=False):
         try:
             result = hand.disconnect()
             if isinstance(result, tuple) and not result[0]:
@@ -379,6 +380,7 @@ class ConnectionController(GamePoseTasks):
         with self._lock:
             if self.state != 'closed':
                 self.state, self.message = state, message
+                self._connect_retryable = device_removed
 
     def close(self):
         with self._lock:
@@ -428,6 +430,9 @@ class LauncherWindow:
         self._auto_connect_after = None
         self._auto_connect_attempts = 0
         self._auto_connect_active = False
+        self._port_monitor = None
+        self._serial_ports = None
+        self._hotplug_waiting = auto_connect
         self.joint_page = None
         self.commissioning_page = None
         self.pose_page = None
@@ -560,6 +565,9 @@ class LauncherWindow:
         self.joint_slider_button.pack(side='left')
         self.joint_slider_link = ttk.Button(preview_actions, style='Launch.TButton',
                                            command=self._open_joint_slider_browser)
+        self.preview_status = tk.StringVar(root)
+        ttk.Label(content, textvariable=self.preview_status, wraplength=p(650)).pack(anchor='w', pady=(p(6), 0))
+        self.live_view_link = ttk.Button(content, style='Launch.TButton', command=self._open_live_browser)
         self.recovery_stop_button = ttk.Button(content, text=tr('Stop recovery / Release torque'),
                                                style='Danger.TButton', command=self.controller.stop_recovery)
         self._recovery_escape = root.bind('<Escape>', lambda event: self.controller.stop_recovery(), add='+')
@@ -573,6 +581,7 @@ class LauncherWindow:
         self.show_home()
         self._poll()
         if auto_connect and self.session is not None:
+            self._port_monitor = SerialPortMonitor()
             self.connection.set('Automatic connection')
             self._auto_connect_after = root.after_idle(self._auto_connect)
         if preload_vision:
@@ -593,6 +602,28 @@ class LauncherWindow:
         if self._auto_connect_after is not None:
             self.root.after_cancel(self._auto_connect_after)
             self._auto_connect_after = None
+
+    def _poll_hotplug(self):
+        if self._port_monitor is None:
+            return
+        for ports in self._port_monitor.drain():
+            previous, self._serial_ports = self._serial_ports, ports
+            arrivals = ports - (previous or frozenset())
+            state, _, hand = self.controller.snapshot()
+            if state in ('connected', 'recovering') and hand is not None:
+                port = getattr(hand.motor_client, 'port_name', None)
+                if isinstance(port, str) and port.upper() not in ports:
+                    self.disconnect(device_removed=True)
+            # A new physical insertion also resumes after an explicit Disconnect.
+            if arrivals and previous is not None:
+                self._hotplug_waiting = True
+                self._auto_connect_attempts = 0
+        state, _, _ = self.controller.snapshot()
+        if (self._hotplug_waiting and self._serial_ports and not self._pending_connection
+                and self._auto_connect_after is None
+                and (state == 'disconnected' or (state == 'error' and self.controller.can_retry_connection()))):
+            self._auto_connect_active = True
+            self._auto_connect_after = self.root.after(AUTO_CONNECT_INTERVAL_MS, self._auto_connect)
 
     def _preload_vision(self):
         self._vision_preload_after = None
@@ -824,6 +855,7 @@ class LauncherWindow:
     def start(self, *, automatic=False):
         if not automatic:
             self._cancel_auto_connect()
+            self._hotplug_waiting = True
         if self.session is None:
             return
         state, _, hand = self.controller.snapshot()
@@ -883,12 +915,23 @@ class LauncherWindow:
             from .live_view import LiveHandView
             self.live_view = LiveHandView(hand, self.settings_path)
             self.status.set('Loading live 3D view...')
+            self.preview_status.set(tr('Loading live 3D view...'))
+
+    def _open_live_browser(self):
+        if self.live_view is not None and self.live_view.url:
+            try:
+                if webbrowser.open(self.live_view.url):
+                    return
+            except OSError:
+                pass
+            self.preview_status.set('浏览器未能自动打开，请复制地址访问：' + self.live_view.url)
 
     def _close_live_view(self):
         if self.live_view is not None:
             self.live_view.close()
             self.live_view = None
             self._live_browser_opened = False
+            self.live_view_link.pack_forget()
 
     def _poll_live_view(self, state):
         if state != 'connected':
@@ -897,11 +940,12 @@ class LauncherWindow:
         if view is not None and view.error is not None:
             self._close_live_view()
             self.status.set(view.error)
+            self.preview_status.set(view.error)
         elif view is not None and view.url and not self._live_browser_opened:
-            try:
-                webbrowser.open(view.url)
-            except OSError:
-                pass
+            self.preview_status.set('实物 3D 已就绪，可点击下方地址重新打开。')
+            self.live_view_link.configure(text=tr('Open in browser') + '  ' + view.url)
+            self.live_view_link.pack(anchor='w')
+            self._open_live_browser()
             self.status.set(tr('Live 3D view') + '  ' + view.url)
             self._live_browser_opened = True
         label = 'Close live 3D view' if self.live_view is not None else 'Open live 3D view'
@@ -916,13 +960,16 @@ class LauncherWindow:
         self.joint_slider_view = JointSliderView(config_path, self.settings_path)
         self.joint_slider_button.configure(text=tr('Close joint sliders'))
         self.status.set('Loading joint sliders...')
+        self.preview_status.set(tr('Loading joint sliders...'))
 
     def _open_joint_slider_browser(self):
         if self.joint_slider_view is not None and self.joint_slider_view.url:
             try:
-                webbrowser.open(self.joint_slider_view.url)
+                if webbrowser.open(self.joint_slider_view.url):
+                    return
             except OSError:
                 pass
+            self.preview_status.set('浏览器未能自动打开，请复制地址访问：' + self.joint_slider_view.url)
 
     def _close_joint_sliders(self):
         if self.joint_slider_view is not None:
@@ -939,14 +986,17 @@ class LauncherWindow:
         if view.error:
             self._close_joint_sliders()
             self.status.set(view.error)
+            self.preview_status.set(view.error)
         elif view.url and not self._joint_slider_opened:
             self._joint_slider_opened = True
             self.joint_slider_link.configure(text=tr('Open in browser') + '  ' + view.url)
             self.joint_slider_link.pack(side='left', padx=self.px(8))
+            self.preview_status.set('虚拟关节调试已就绪，可点击地址重新打开。')
             self._open_joint_slider_browser()
             self.status.set(tr('Joint sliders open in browser') + '  ' + view.url)
 
-    def disconnect(self):
+    def disconnect(self, *, device_removed=False):
+        self._hotplug_waiting = device_removed
         self._cancel_auto_connect()
         self._close_live_view()
         if self.game_page:
@@ -954,33 +1004,44 @@ class LauncherWindow:
                 self.game_page.release_hand()
             except Exception as exc:
                 self.status.set(str(exc))
-                return
+                if not device_removed:
+                    return
         if self.commissioning_page:
             try:
                 self.commissioning_page.release_hand()
             except Exception as exc:
                 self.status.set(str(exc))
-                return
+                if not device_removed:
+                    return
         if self.joint_page:
             try:
                 self.joint_page.release_hand()
             except Exception as exc:
                 self.status.set(str(exc))
-                return
+                if not device_removed:
+                    return
         if self.vision_page:
             try:
-                self.vision_page.release_hand()
+                if device_removed:
+                    self.vision_page.stop_follow()
+                    self.vision_page.release_hand(device_removed=True)
+                else:
+                    self.vision_page.release_hand()
             except Exception as exc:
                 self.status.set(str(exc))
                 return
         if self.panel is not None and not self.panel._closed:
             self.panel.close()
-        self.controller.disconnect()
+        if device_removed:
+            self.controller.disconnect(device_removed=True)
+        else:
+            self.controller.disconnect()
 
     def _poll(self):
         if self._closed:
             return
         self.controller.heartbeat()
+        self._poll_hotplug()
         state, message, hand = self.controller.snapshot()
         if self._pending_connection and state not in ('connecting', 'recovering', 'disconnecting'):
             self._pending_connection = False
@@ -988,7 +1049,7 @@ class LauncherWindow:
                 self._cancel_auto_connect()
                 self.status.set(message + ' / Open Joint control to move selected joints.')
             elif self._auto_connect_active:
-                if self._auto_connect_attempts < AUTO_CONNECT_ATTEMPTS and self.controller.can_retry_connection():
+                if self.controller.can_retry_connection() and (self._serial_ports is None or self._serial_ports):
                     self._auto_connect_after = self.root.after(AUTO_CONNECT_INTERVAL_MS, self._auto_connect)
                 else:
                     self._cancel_auto_connect()
@@ -1000,7 +1061,7 @@ class LauncherWindow:
                 connection_status = tr('Automatic connection')
             elif self._auto_connect_after is not None:
                 connection_status = tr('Waiting to retry')
-            connection_status += f' {self._auto_connect_attempts}/{AUTO_CONNECT_ATTEMPTS}'
+            connection_status += f' {self._auto_connect_attempts}'
         self.connection.set(connection_status)
         busy = state in ('connecting', 'recovering', 'disconnecting')
         self.reload_button.configure(state='disabled' if busy else 'normal')
@@ -1080,6 +1141,8 @@ class LauncherWindow:
             return
         self._closed = True
         self._cancel_auto_connect()
+        if self._port_monitor is not None:
+            self._port_monitor.close()
         if self._vision_preload_after:
             self.root.after_cancel(self._vision_preload_after)
         if self._after:
@@ -1112,12 +1175,23 @@ def main():
     parser = argparse.ArgumentParser(description='ORCA Core Control Desk')
     parser.add_argument('--debug-settings', default='servo_debug.json')
     args = parser.parse_args()
+    from logging.handlers import RotatingFileHandler
+    log_path = Path(args.debug_settings).resolve().parent / '.cache' / 'connection.log'
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(log_path, maxBytes=1_000_000, backupCount=2, encoding='utf-8')
+    handler.setLevel(logging.WARNING)
+    handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s'))
+    logging.getLogger('orca_core').addHandler(handler)
     os.environ.setdefault('ORCA_LANGUAGE', 'zh_CN')
     enable_high_dpi()
     root = tk.Tk()
     window = LauncherWindow(root, args.debug_settings)
     from .utils.tk_lifecycle import run_window
-    run_window(root, window.close)
+    try:
+        run_window(root, window.close)
+    finally:
+        logging.getLogger('orca_core').removeHandler(handler)
+        handler.close()
     return RELOAD_GUI if window.reload_requested else 0
 
 

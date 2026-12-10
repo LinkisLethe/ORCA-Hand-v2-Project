@@ -205,6 +205,42 @@ def test_model_mismatch_closes_port(bus):
     assert client not in client.OPEN_CLIENTS
 
 
+def test_connect_retries_only_failed_motor_after_settle(bus, monkeypatch, caplog):
+    client, packets = bus
+    client.disconnect()
+    client.packet_handler.write1ByteTxRx.reset_mock()
+    client.packet_handler.ping.reset_mock()
+    client.packet_handler.ping.side_effect = [(777, 0, 0), (0, -3001, 0), (777, 0, 0)]
+    sleeps = Mock()
+    monkeypatch.setattr(module.time, 'sleep', sleeps)
+    client.connect()
+    assert [call.args[0] for call in client.packet_handler.ping.call_args_list] == [2, 3, 3]
+    assert [call.args[0] for call in sleeps.call_args_list] == [module.CONNECT_SETTLE_S, module.CONNECT_RETRY_S]
+    assert 'motor=3 attempt=1/3' in caplog.text
+    assert 'transport=-3001' in caplog.text
+    assert client.is_connected
+    client.packet_handler.write1ByteTxRx.assert_not_called()
+    assert not packets
+
+
+@pytest.mark.parametrize('reply,attempts', [((0, -3001, 0), 3), ((4106, 0, 0), 1), ((777, 0, 4), 1)])
+def test_connect_failure_is_bounded_and_closes_port(bus, monkeypatch, caplog, reply, attempts):
+    client, _ = bus
+    client.disconnect()
+    client.packet_handler.write1ByteTxRx.reset_mock()
+    client.packet_handler.ping.reset_mock()
+    client.packet_handler.ping.return_value = reply
+    monkeypatch.setattr(module.time, 'sleep', lambda _: None)
+    with pytest.raises(MotorError, match='Motor 2.*fake.*transport='):
+        client.connect()
+    assert client.packet_handler.ping.call_count == attempts
+    assert not client.is_connected
+    assert not client.port_handler.is_open
+    assert client not in client.OPEN_CLIENTS
+    assert 'motor=2' in caplog.text
+    client.packet_handler.write1ByteTxRx.assert_not_called()
+
+
 def test_probe_is_read_only_and_checks_model(bus, monkeypatch):
     client, _ = bus
     client.disconnect()

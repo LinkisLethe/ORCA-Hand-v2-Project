@@ -38,6 +38,7 @@ class RPSPage(ttk.Frame):
         self.match = None
         self._sequence = None
         self._image = self._image_size = self._image_sequence = None
+        self._preview_size = None
         self._motion_token = None
         self._restart_requested = False
         self._return_at = None
@@ -204,6 +205,7 @@ class RPSPage(ttk.Frame):
             else:
                 self.tracker.stop()
         self._image = self._image_size = self._image_sequence = None
+        self._preview_size = None
         self.canvas.delete('all')
         self.camera_status.set('相机已停止')
 
@@ -311,16 +313,21 @@ class RPSPage(ttk.Frame):
                 self.stop('没看清你出的是石头、剪刀还是布，本局作废，不计分。')
 
     def _preview(self, frame, now):
-        if frame is not None and frame.rgb is not None and frame.sequence != self._image_sequence:
+        size = (max(1, self.canvas.winfo_width()), max(1, self.canvas.winfo_height()))
+        if frame is not None and frame.rgb is not None and (
+                frame.sequence != self._image_sequence or size != self._preview_size):
             try:
                 from PIL import Image, ImageTk
                 image = Image.fromarray(frame.rgb)
-                image.thumbnail((max(1, self.canvas.winfo_width()), max(1, self.canvas.winfo_height())))
+                scale = min(size[0] / image.width, size[1] / image.height)
+                image = image.resize(tuple(max(1, round(n * scale)) for n in image.size),
+                                     Image.Resampling.BILINEAR)
                 self._image = ImageTk.PhotoImage(image, master=self)
                 self._image_size = image.size
                 self.canvas.delete('all')
                 self.canvas.create_image(self.canvas.winfo_width() / 2, self.canvas.winfo_height() / 2, image=self._image)
                 self._image_sequence = frame.sequence
+                self._preview_size = size
             except Exception as exc:
                 self.camera_status.set(f'画面显示失败：{exc}')
         if self._fresh(frame, now) and frame.sequence == self._image_sequence:

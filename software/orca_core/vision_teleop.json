@@ -9,7 +9,7 @@
   "model_path": ".cache/vision/hand_landmarker.task",
   "min_confidence": 0.7,
   "frame_timeout_s": 0.35,
-  "smoothing_s": 0.08,
+  "smoothing_s": 0.04,
   "max_joint_speed_deg_s": 45.0,
   "motor_speed_counts_s": 180,
   "thumb_motor_speed_counts_s": 270,
@@ -23,7 +23,7 @@
   "finger_pose_follow": {
     "source": "follow_reference"
   },
-  "command_hz": 20,
+  "command_hz": 50,
   "joint_mapping": {
     "thumb_mcp": {
       "gain": 1.0,
@@ -188,6 +188,7 @@
     "ring_pip": 14.7,
     "pinky_pip": 11.8
   },
+  "thumb_tip_open_deg": 10.0,
   "thumb_tip_straight": {
     "position_counts": 1478,
     "calibration": {

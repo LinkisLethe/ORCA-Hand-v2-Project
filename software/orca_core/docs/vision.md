@@ -201,12 +201,36 @@ Do not infer Left/Right signs for spread joints from their motor numbers.
 ```
 
 Targets start at the measured motor position mapped back into the model range.
-They update at 20 Hz with 0.08-second smoothing and a model-angle rate limit of
-45 degrees/s. Each selected motor uses an original `StepController` on the shared
+They update at up to 50 Hz with 0.04-second smoothing in calibrated encoder
+counts. When the target is far enough away, smoothing advances it at 70–100% of
+the shared action speed (245–350 counts/s at a setting of 350), replacing the
+fixed 45 degrees/s target cap. Smaller remaining distances are reached without
+overshoot. Frame intervals are accounted for up to the visual timeout; stale
+frames still stop following. Coupled thumb roots retain their shared path, with
+the longest-travel axis defining its speed. This target rate does not override
+motor deadbands, approach/endpoint braking, or collision protection.
+Camera capture runs independently of inference and retains only its latest
+frame. Control polling waits only for the remainder of its interval, rather
+than adding a fixed delay after serial work. A target that moves away again
+can restore the configured motor speed after approach braking; endpoint and
+collision caps still take priority. Startup validates a fresh camera frame
+after zero-speed preparation instead of expiring the original pre-read frame.
+The follow page shows frame processing time, frame age and control-loop time.
+`.cache/vision_follow_live.json` also records `loop_ms`, `start_count` and
+`last_tracking_pause` for diagnosing repeated recovery. Configured rates are
+upper bounds: actual throughput depends on camera inference and serial latency.
+Each selected motor uses an original `StepController` on the shared
 bus. At the start of tracking, all fingers read the shared action speed from the
 desktop sidebar setting stored in `motion_speed.local.json`, with the shared
 profile in `motion_speed.json` as the default. The shared profile is set to
 350 counts/s. The same setting applies to pose playback and continuous jogging.
+With `thumb_tip_straight` calibrated, the thumb tip uses its local bone bend.
+`thumb_tip_open_deg` defines a straight band (10 degrees in the desktop profile;
+omitting it retains the zero-degree reference). Angles inside that band target
+the saved straight encoder position, never beyond it. Larger angles interpolate
+continuously to the same inward endpoint. Tip visual deadband is one degree,
+and entering the straight band always updates the accepted angle. Missing tip
+landmarks still pause that axis rather than treating missing data as straight.
 `thumb_follow_response` increases learned motor-target displacement around the
 saved `Naturally open` reference: currently 2.0 for `thumb_mcp` and 2.5 for
 `thumb_dip`. Gains must be finite and between 1 and 3. This changes the thumb's

@@ -178,6 +178,9 @@ class FollowWorker:
         self._arming = False
         self._status = 'View only / No motor commands'
         self._feedback = {}
+        self.loop_ms = 0.0
+        self.start_count = 0
+        self.last_tracking_pause = None
         self.fault = None
         self._thread = threading.Thread(target=self._run, daemon=True, name='orca-vision-follow')
         self._thread.start()
@@ -247,8 +250,11 @@ class FollowWorker:
                               if self.bridge.active else {})
 
     def _run(self):
+        next_tick = monotonic()
         try:
-            while not self._exit.wait(self.interval):
+            while not self._exit.wait(max(0, next_tick - monotonic())):
+                started = monotonic()
+                next_tick = started + self.interval
                 try:
                     if self._stop.is_set():
                         while not self._requests.empty():
@@ -264,6 +270,7 @@ class FollowWorker:
                     except queue.Empty:
                         hand = None
                     if hand is not None:
+                        self.start_count += 1
                         try:
                             self._check_ui_lease()
                             frame, _ = self.tracker.snapshot()
@@ -282,6 +289,8 @@ class FollowWorker:
                         if hasattr(self.bridge, 'status'):
                             self._set_status(self.bridge.status)
                 except Exception as exc:
+                    if isinstance(exc, TrackingUnavailable):
+                        self.last_tracking_pause = str(exc)
                     self.fault = None if isinstance(exc, (TrackingUnavailable, FollowCancelled)) else str(exc)
                     self._set_status(str(exc))
                     try:
@@ -291,6 +300,8 @@ class FollowWorker:
                         self.fault = f'{exc}; {stop_error}'
                         self._set_status(f'{exc}; {stop_error}')
                         self._stop.set()
+                finally:
+                    self.loop_ms = (monotonic() - started) * 1000
         finally:
             with self._lock:
                 self._arming = False

@@ -17,6 +17,56 @@ import time
 from types import SimpleNamespace
 
 
+class LatestCapture:
+    """Drain camera frames while inference runs; never queue old images."""
+
+    def __init__(self, capture):
+        self.capture = capture
+        self._condition = threading.Condition()
+        self._stop = threading.Event()
+        self._latest = None
+        self._error = None
+        self._thread = threading.Thread(target=self._run, daemon=True, name='latest-camera')
+        self._thread.start()
+
+    def _run(self):
+        try:
+            while not self._stop.is_set():
+                # Keep the pre-read timestamp: driver wait must count as age.
+                captured = time.perf_counter()
+                ok, image = self.capture.read()
+                if not ok:
+                    raise RuntimeError('Camera read failed')
+                with self._condition:
+                    self._latest = captured, image
+                    self._condition.notify_all()
+        except Exception as exc:
+            with self._condition:
+                self._error = exc
+                self._condition.notify_all()
+        finally:
+            self.capture.release()
+
+    def read_latest(self, timeout=1):
+        with self._condition:
+            ready = self._condition.wait_for(
+                lambda: self._latest is not None or self._error is not None or self._stop.is_set(), timeout)
+            if self._error is not None:
+                raise self._error
+            if not ready or self._stop.is_set():
+                raise RuntimeError('Camera capture timed out or stopped')
+            result, self._latest = self._latest, None
+            return result
+
+    def release(self):
+        self._stop.set()
+        with self._condition:
+            self._condition.notify_all()
+        self._thread.join(timeout=2)
+        if self._thread.is_alive():
+            raise RuntimeError('Camera capture has not stopped')
+
+
 def select_result(result, side, confidence, single_hand=False):
     if single_hand and len(result.handedness) != 1:
         return None
@@ -192,10 +242,12 @@ def run(args, emit):
                     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
                     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    cap = LatestCapture(cap)
             captured = time.perf_counter()
-            ok, bgr = (True, fixed_image.copy()) if fixed_image is not None else cap.read()
-            if not ok:
-                raise RuntimeError('Camera read failed')
+            if fixed_image is not None:
+                bgr = fixed_image.copy()
+            else:
+                captured, bgr = cap.read_latest()
             scale = min(640 / bgr.shape[1], 480 / bgr.shape[0], 1)
             bgr = cv2.resize(bgr, (round(bgr.shape[1] * scale), round(bgr.shape[0] * scale)))
             stamp_ms = max(last_ms + 1, int(captured * 1000))
@@ -238,11 +290,14 @@ def run(args, emit):
             sequence += 1
             if args.image and sequence >= args.frames:
                 return
-            stop.wait(max(0, 1 / 30 - (time.perf_counter() - captured)))
+            if fixed_image is not None:
+                stop.wait(max(0, 1 / 30 - (time.perf_counter() - captured)))
     finally:
-        if cap is not None:
-            cap.release()
-        publisher._landmarker.close()
+        try:
+            if cap is not None:
+                cap.release()
+        finally:
+            publisher._landmarker.close()
 
 
 def main():

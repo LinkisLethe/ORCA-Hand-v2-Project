@@ -22,6 +22,10 @@ from .motor_load_protection import LoadProtectionMixin
 
 RAD_PER_COUNT = 2 * math.pi / 4096
 MODEL_NUMBER = 777  # model bytes 9, 3, little-endian
+CONNECT_SETTLE_S = 0.1
+CONNECT_ATTEMPTS = 3
+CONNECT_RETRY_S = 0.05
+logger = logging.getLogger(__name__)
 
 
 class STS3215Semantics(LoadProtectionMixin):
@@ -160,17 +164,33 @@ class STS3215Client(STS3215Semantics, MotorClient):
                 self.port_handler.baudrate = self.baudrate
                 if not self.port_handler.openPort():
                     raise OSError(f'Cannot open {self.port_name}')
+                time.sleep(CONNECT_SETTLE_S)
+                self._flush_input_buffer()
                 # Read-only validation: never energize or change EEPROM here.
                 for mid in self.motor_ids:
-                    model, result, _ = self.packet_handler.ping(mid)
-                    if result != COMM_SUCCESS or model != MODEL_NUMBER:
-                        raise MotorError(f'Motor {mid} did not identify as STS3215 (model={model})')
+                    self._identify_motor(mid)
                 self._connected = True
                 self.OPEN_CLIENTS.add(self)
             except Exception:
                 if self.port_handler.is_open:
                     self.port_handler.closePort()
                 raise
+
+    def _identify_motor(self, mid):
+        for attempt in range(1, CONNECT_ATTEMPTS + 1):
+            model, result, error = self.packet_handler.ping(mid)
+            if result == COMM_SUCCESS and model == MODEL_NUMBER and not error:
+                return
+            reason = (f'transport={result} ({self.packet_handler.getTxRxResult(result)}), '
+                      f'model={model}, device_error={error}')
+            logger.warning('STS3215 identification failed: port=%s baud=%s motor=%s attempt=%s/%s %s',
+                           self.port_name, self.baudrate, mid, attempt, CONNECT_ATTEMPTS, reason)
+            # A valid reply from a different model or a faulted device is not
+            # a transient transport failure. Never retry it into acceptance.
+            if result == COMM_SUCCESS or attempt == CONNECT_ATTEMPTS:
+                raise MotorError(f'Motor {mid} did not identify as STS3215 on {self.port_name}: {reason}')
+            time.sleep(CONNECT_RETRY_S)
+            self._flush_input_buffer()
 
     @staticmethod
     def probe(port, baudrate, motor_ids):

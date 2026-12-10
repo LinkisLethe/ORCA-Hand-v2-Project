@@ -46,11 +46,27 @@ class EndpointMapping:
         return self.low_deg + min(1.0, max(0.0, fraction)) * (self.high_deg - self.low_deg)
 
 
+def smooth_speed_step(error, alpha, budget):
+    """Smooth within 70..100% of the speed budget, without overshooting."""
+    distance = abs(error)
+    step = min(distance, budget, max(distance * alpha, budget * 0.7))
+    return math.copysign(step, error)
+
+
+def angle_at_offset(mapping, offset):
+    """Retain fractional target counts without passing floats as encoder reads."""
+    lower = math.floor(offset)
+    fraction = offset - lower
+    a = mapping.angle((mapping.start + lower) % 4096)
+    b = mapping.angle((mapping.start + lower + 1) % 4096)
+    return a + fraction * (b - a)
+
+
 def mapping_path(settings_path):
     return Path(settings_path).with_name('vision_legacy_mapping.json')
 
 
-def thumb_tip_mapping(hand, limits, reference):
+def thumb_tip_mapping(hand, limits, reference, open_deg=0.0):
     joint = 'thumb_dip'
     motor = hand.config.joint_to_motor_map[joint]
     current = signature(limits, motor)
@@ -63,7 +79,10 @@ def thumb_tip_mapping(hand, limits, reference):
     inward_is_positive = current['positive'] == 'Inward'
     inward = (start + (span - limits.MARGIN if inward_is_positive else limits.MARGIN)) % 4096
     _, high = hand.config.joint_roms_dict[joint]
-    mapping = DemonstrationMapping(current, [(0.0, straight), (high, inward)])
+    if (type(open_deg) not in (int, float) or not math.isfinite(open_deg)
+            or not 0 <= open_deg <= min(30, high - 5)):
+        raise ValueError('拇指末端伸直角度容差必须在 0～30° 内，并小于弯曲端至少 5°')
+    mapping = DemonstrationMapping(current, [(float(open_deg), straight), (high, inward)])
     if mapping.high_is_positive != inward_is_positive:
         raise ValueError('拇指末端伸直位置与屈伸方向不一致')
     return mapping
@@ -99,7 +118,7 @@ def build_mappings(hand, settings, settings_path):
     reference = settings.get('thumb_tip_straight')
     if reference is not None and 'thumb_dip' in mappings:
         try:
-            mappings['thumb_dip'] = thumb_tip_mapping(hand, limits, reference)
+            mappings['thumb_dip'] = thumb_tip_mapping(hand, limits, reference, settings.get('thumb_tip_open_deg', 0.0))
         except ValueError as exc:
             mappings.pop('thumb_dip')
             skipped['thumb_dip'] = str(exc)
@@ -220,6 +239,7 @@ class LegacyFollowBridge(FollowBridge):
     poll_interval_s = 0.005
     deadband_counts = 11
     visual_deadband_deg = 5.0
+    thumb_tip_visual_deadband_deg = 1.0
 
     def __init__(self, settings, settings_path):
         super().__init__(settings)
@@ -413,7 +433,9 @@ class LegacyFollowBridge(FollowBridge):
                         raise ValueError('Collision at starting pose: ' + ' / '.join(result.pair))
                     # Zero-speed initialization is shared with the unguarded
                     # path in prepare_tracking(), before taking a fresh frame.
-            self.validate_frame(frame, monotonic())
+            # Only encoder reads occurred here. prepare_tracking() takes a fresh
+            # frame after setup; rechecking the original frame would retry slow
+            # startups forever even while the camera is producing fresh frames.
             if cancelled():
                 raise ValueError('Following startup cancelled')
             self._stamp = self._record_stamp()
@@ -464,9 +486,11 @@ class LegacyFollowBridge(FollowBridge):
             if self._record_stamp() != self._stamp:
                 raise ValueError('Endpoint or mapping settings changed; re-enable following')
             if frame.sequence != self.last_sequence:
-                dt = min(elapsed, 1 / self.settings['command_hz'])
+                # Account for the actual interval between accepted frames. Capping
+                # every frame at one command tick artificially slows lower FPS.
+                dt = min(elapsed, self.settings['frame_timeout_s'])
                 alpha = -math.expm1(-dt / self.settings['smoothing_s'])
-                max_step = dt * self.settings['max_joint_speed_deg_s']
+                count_budget = dt * self.motor_speed
                 model = next((m.model for m in self.mappings.values() if getattr(m, 'model', None) is not None), None)
                 angles = accept_visual_angles(frame.targets, self._accepted_angles, self.visual_deadband_deg)
                 self._visual = {joint: (value, angles[joint]) for joint, value in frame.targets.items()}
@@ -482,22 +506,33 @@ class LegacyFollowBridge(FollowBridge):
                                         for joint in self.finger_path.arcs)
                 if tip_from_landmarks:
                     if tip_angle is not None:
+                        # Entering the calibrated straight band must not retain
+                        # the previous bent target through the visual deadband.
+                        if tip_angle <= self.mappings['thumb_dip'].low_deg:
+                            self._accepted_thumb_angles['thumb_dip'] = tip_angle
                         accepted = accept_visual_angles({'thumb_dip': tip_angle}, self._accepted_thumb_angles,
-                                                        self.visual_deadband_deg)
+                                                        self.thumb_tip_visual_deadband_deg)
                         desired['thumb_dip'] = accepted['thumb_dip']
                     else:
                         desired['thumb_dip'] = self.targets['thumb_dip']
                 if self.root_path is not None:
                     progress = self.root_path.progress_for(self.mappings, desired)
-                    cap = max_step / max(self.root_path.extent_deg, 1e-6)
-                    self.root_progress += min(cap, max(-cap, (progress - self.root_progress) * alpha))
+                    extent = max(abs(self.root_path.closed[j] - self.root_path.open[j]) for j in ROOT_JOINTS)
+                    cap = count_budget / max(extent, 1e-6)
+                    self.root_progress += smooth_speed_step(progress - self.root_progress, alpha, cap)
                     self.fixed_roots = self.root_path.targets(self.root_progress)
                 for joint, previous in self.targets.items():
                     mapping = self.mappings[joint]
                     angle = (mapping.angle(self.fixed_roots[joint]) if joint in self.fixed_roots else
                              min(mapping.high_deg, max(mapping.low_deg, desired[joint])))
-                    change = min(max_step, max(-max_step, (angle - previous) * alpha))
-                    self.targets[joint] = angle if joint in self.fixed_roots else previous + change
+                    if joint in self.fixed_roots:
+                        self.targets[joint] = angle
+                    else:
+                        # Work in calibrated encoder counts: degrees/count differ
+                        # by joint and even by segment in measured mappings.
+                        offset = mapping.offset(previous)
+                        change = smooth_speed_step(mapping.offset(angle) - offset, alpha, count_budget)
+                        self.targets[joint] = angle_at_offset(mapping, offset + change)
                 self.last_time, self.last_sequence = now, frame.sequence
         with self.hand.motor_client._bus_lock:
             root_positions = {j: self.bus.read_position(self.mappings[j].motor) for j in self.fixed_roots}
@@ -565,10 +600,20 @@ class LegacyFollowBridge(FollowBridge):
                             if speed > 300 and abs(error) <= target_brake_distance(speed):
                                 speed = 60
                             controller.start([mapping.motor], sign, continuous=True, speed=speed)
-                    elif (controller.speed > 300 and abs(error) <= target_brake_distance(controller.speed)
-                          and mapping.motor not in controller.slowed):
-                        controller.speed = 60
-                        controller.bus.sync_speed([mapping.motor], 60 * sign)
+                    elif mapping.motor not in controller.slowed:
+                        speed = min(self.motor_speed, collision_speed) if collision_speed is not None else self.motor_speed
+                        brake = target_brake_distance(speed)
+                        # Hysteresis avoids toggling around the approach boundary.
+                        # A moving target can pull away again after braking.
+                        if speed > 300 and abs(error) <= brake + (self.deadband_counts if controller.speed == 60 else 0):
+                            speed = 60
+                        distance = controller.limits.distance_to_limit(position, sign, (mapping.start, mapping.span))
+                        if distance < controller.limits.MARGIN + speed * .5 + 5:
+                            controller.slowed.add(mapping.motor)
+                            speed = min(30, speed)
+                        if controller.speed != speed:
+                            controller.speed = speed
+                            controller.bus.sync_speed([mapping.motor], speed * sign)
                 target_counts = round(mapping.start + target) % 4096
                 sampled = monotonic()
                 reached = abs(error) <= self.deadband_counts
@@ -658,8 +703,13 @@ class LegacyFollowWorker(FollowWorker):
                         if controller.last_fault is not None}
         try:
             self._diagnostic_path.parent.mkdir(exist_ok=True)
+            frame, _ = self.tracker.snapshot()
             record = dict(monotonic_s=now, phase=phase, message=message,
-                          feedback=feedback, motor_faults=motor_faults)
+                          feedback=feedback, motor_faults=motor_faults, loop_ms=self.loop_ms,
+                          start_count=self.start_count, last_tracking_pause=self.last_tracking_pause,
+                          frame_sequence=None if frame is None else frame.sequence,
+                          frame_age_ms=None if frame is None else (now - frame.timestamp) * 1000,
+                          processing_ms=None if frame is None else frame.processing_ms)
             # Windows readers can briefly prevent atomic replacement. Retry only
             # after motion has stopped; never delay an active control loop.
             for attempt in range(4 if not self.bridge.active else 1):

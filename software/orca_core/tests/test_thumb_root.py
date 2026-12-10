@@ -175,6 +175,11 @@ def test_independent_root_skips_only_stale_axis_and_uses_current_single_axis_sam
         bridge.last_time = now - .06
         bridge.step(frame(settings, {'index_pip': 70, 'thumb_cmc': 0}, sequence=2, stamp=now), now)
         assert bridge.root_path is None and 'thumb_abd' not in bridge.feedback
+        # One 180 counts/s tick is within the 11-count motor deadband.
+        # Accumulate another fresh target update before expecting motion.
+        now = monotonic()
+        bridge.last_time = now - .06
+        bridge.step(frame(settings, {'index_pip': 70, 'thumb_cmc': 0}, sequence=3, stamp=now), now)
         assert bridge.feedback['index_pip']['moving']
         assert not any(mid == 14 for mid, _, _ in serial.writes)
     finally:

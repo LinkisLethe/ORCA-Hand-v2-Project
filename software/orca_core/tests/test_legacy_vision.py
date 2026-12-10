@@ -123,6 +123,50 @@ def test_thumb_tip_follows_bone_bend_and_holds_if_landmarks_are_missing(hand, re
         bridge.stop()
 
 
+@pytest.mark.parametrize('visual_angle', [0.0, 9.5, 10.0])
+def test_thumb_tip_returns_to_saved_straight_with_residual_visual_bend(hand, recorded_settings, visual_angle):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ('thumb_dip',))
+    limits, _, _ = build_mappings(hand, settings, recorded_settings)
+    sig = signature(limits, 16)
+    straight = (sig['start'] + sig['span'] // 2) % 4096
+    settings['thumb_tip_straight'] = dict(position_counts=straight, calibration=sig)
+    settings['thumb_tip_open_deg'] = 10.0
+    hand.motor_client._pos[16] = ((straight - 50) % 4096) * RAD_PER_COUNT
+    try:
+        bridge.arm(hand, replace(frame(settings), world_landmarks=thumb_landmarks(30)))
+        # A small final extension must clear the accepted bent angle even if
+        # the change is smaller than the tip's one-degree noise deadband.
+        bridge._accepted_thumb_angles['thumb_dip'] = 10.1
+        for sequence in range(2, 6):
+            now = monotonic()
+            bridge.last_time = now - .1
+            sample = replace(frame(settings, sequence=sequence, stamp=now),
+                             world_landmarks=thumb_landmarks(visual_angle))
+            bridge.step(sample, now=now)
+        assert bridge.feedback['thumb_dip']['target_counts'] == straight
+        assert bridge.feedback['thumb_dip']['accepted_deg'] == pytest.approx(visual_angle)
+        assert any(mid == 16 and address == 46 and 0 < value < 32768 for mid, address, value in serial.writes)
+        mapping = bridge.mappings['thumb_dip']
+        # Full flexion is still available, and no angle commands past straight.
+        assert mapping.offset(107) == limits.MARGIN
+        assert mapping.offset(-10) == mapping.offset(0) == mapping.offset(10)
+        assert mapping.offset(10.5) < mapping.offset(10)
+    finally:
+        bridge.stop()
+
+
+@pytest.mark.parametrize('open_deg', [-1, 31, True, float('nan')])
+def test_invalid_thumb_tip_straight_band_excludes_axis(hand, recorded_settings, open_deg):
+    _, settings, _ = make_bridge(hand, recorded_settings, ('thumb_dip',))
+    limits, _, _ = build_mappings(hand, settings, recorded_settings)
+    sig = signature(limits, 16)
+    settings['thumb_tip_straight'] = dict(position_counts=(sig['start'] + sig['span'] // 2) % 4096,
+                                          calibration=sig)
+    settings['thumb_tip_open_deg'] = open_deg
+    _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
+    assert 'thumb_dip' not in mappings and '容差' in skipped['thumb_dip']
+
+
 @pytest.mark.parametrize('has_open_reference', [False, True])
 def test_thumb_middle_demos_work_without_full_hand_open_reference(hand, recorded_settings, has_open_reference):
     from orca_core.vision.demonstration import save_store
@@ -431,14 +475,47 @@ def test_upstream_packet_is_smoothed_into_saved_encoder_interval(hand, recorded_
     try:
         bridge.arm(hand, result)
         previous = bridge.targets['index_pip']
-        bridge.last_time -= .05
-        bridge.step(frame(settings, {'index_pip': 107}, 2))
-        assert previous < bridge.targets['index_pip'] <= previous + settings['max_joint_speed_deg_s'] / settings['command_hz']
+        now = monotonic()
+        bridge.last_time = now - .06
+        bridge.step(frame(settings, {'index_pip': 107}, 2, stamp=now), now=now)
+        mapping = bridge.mappings['index_pip']
+        advance = abs(mapping.offset(bridge.targets['index_pip']) - mapping.offset(previous))
+        assert .7 * bridge.motor_speed * .06 - 1e-6 <= advance <= bridge.motor_speed * .06 + 1e-6
         trace = bridge.feedback['index_pip']
         assert 1579 <= trace['target_counts'] <= 3076
         assert trace['visual_deg'] == trace['accepted_deg'] == 107
         assert trace['filtered_deg'] == bridge.targets['index_pip']
         assert trace['frame_age_ms'] >= 0
+    finally:
+        bridge.stop()
+
+
+@pytest.mark.parametrize('speed', [90, 350, 700])
+@pytest.mark.parametrize('interval', [.06, .15])
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_follow_smoothing_keeps_seventy_percent_of_shared_speed(hand, recorded_settings, speed, interval, direction):
+    bridge, settings, _ = make_bridge(hand, recorded_settings)
+    save_action_speed(recorded_settings, speed)
+    settings['smoothing_s'] = 10.0  # Strong smoothing must not defeat the speed floor.
+    settings['max_joint_speed_deg_s'] = 1.0  # Legacy angle cap does not control this bridge.
+    try:
+        bridge.arm(hand, frame(settings))
+        mapping = bridge.mappings['index_pip']
+        start = mapping.span // 2
+        bridge.targets['index_pip'] = mapping.angle((mapping.start + start) % 4096)
+        desired = mapping.angle((mapping.start + start + direction * 300) % 4096)
+        now = monotonic()
+        bridge.last_time = now - interval
+        bridge.step(frame(settings, {'index_pip': desired}, 2, stamp=now), now=now)
+        actual = mapping.offset(bridge.targets['index_pip'])
+        assert direction * (actual - start) == pytest.approx(speed * .7 * interval)
+
+        # Even the minimum step must not overshoot a nearby target.
+        bridge.targets['index_pip'] = mapping.angle((mapping.start + start + direction * 299) % 4096)
+        now = monotonic()
+        bridge.last_time = now - interval
+        bridge.step(frame(settings, {'index_pip': desired}, 3, stamp=now), now=now)
+        assert mapping.offset(bridge.targets['index_pip']) == pytest.approx(start + direction * 300)
     finally:
         bridge.stop()
 

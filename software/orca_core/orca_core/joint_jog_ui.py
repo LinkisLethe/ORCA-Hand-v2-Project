@@ -44,7 +44,7 @@ class JointJogPage(ttk.Frame):
 
         header = ttk.Frame(self)
         header.pack(fill='x', pady=(0, px(6)))
-        ttk.Label(header, text=tr('Joint control'), font=(FONT, 11, 'bold')).pack(side='left')
+        ttk.Label(header, text=tr('Joint control'), font=(FONT, 13, 'bold')).pack(side='left')
         self.commission_button = ttk.Button(header, text=tr('Limit calibration'), command=show_commissioning)
         self.commission_button.pack(side='right')
 
@@ -65,17 +65,21 @@ class JointJogPage(ttk.Frame):
         panel = card(self.canvas, px, 6)
         item = self.canvas.create_window((0, 0), window=panel, anchor='nw')
         panel.bind('<Configure>', lambda event: self.canvas.configure(scrollregion=self.canvas.bbox('all')))
-        self.canvas.bind('<Configure>', lambda event: self.canvas.itemconfigure(item, width=event.width))
+        def fit_panel(event):
+            self.canvas.itemconfigure(item, width=event.width,
+                                      height=max(event.height, panel.winfo_reqheight()))
+        self.canvas.bind('<Configure>', fit_panel)
         panel.columnconfigure(1, weight=1)
         for column, title in enumerate(('关节', '行程', '目标', '实测')):
-            tk.Label(panel, text=title, bg=SURFACE, fg=MUTED, font=(FONT, 9, 'bold')).grid(
+            tk.Label(panel, text=title, bg=SURFACE, fg=MUTED, font=(FONT, 10, 'bold')).grid(
                 row=0, column=column, sticky='w', padx=px(3), pady=(0, px(4)))
         row = 1
         for _, joints in (*reversed(JOINT_GROUPS[:-1]), JOINT_GROUPS[-1]):
             for index, (joint, _) in enumerate(joints):
-                padding = (px(4) if index == 0 else 0, px(1))
+                padding = (px(6) if index == 0 else px(2), px(2))
+                panel.rowconfigure(row, weight=1)
                 label = tk.Label(panel, text=tr(JOINT_LABELS[joint]), bg=SURFACE, fg=INK,
-                                 font=(FONT, 9), anchor='w', cursor='hand2', takefocus=True)
+                                 font=(FONT, 10), anchor='w', cursor='hand2', takefocus=True)
                 label.grid(row=row, column=0, sticky='w', padx=(px(2), px(4)), pady=padding)
                 for event in ('<Button-1>', '<space>', '<Return>'):
                     label.bind(event, lambda event, j=joint: self.toggle_joint(j))
@@ -84,7 +88,7 @@ class JointJogPage(ttk.Frame):
                 scale = tk.Scale(panel, from_=0, to=1, orient='horizontal', variable=offset, length=px(82),
                                  showvalue=False, bg=SURFACE, troughcolor='#e4edf4',
                                  activebackground=ACCENT, highlightbackground=SURFACE,
-                                 highlightcolor=ACCENT, borderwidth=1, sliderlength=px(16),
+                                 highlightcolor=ACCENT, borderwidth=1, sliderlength=px(20), width=px(12),
                                  state='disabled', takefocus=True)
                 scale.grid(row=row, column=1, sticky='ew', padx=px(4), pady=padding)
                 scale.bind('<ButtonPress-1>', lambda event, j=joint: self.begin_slider(j))
@@ -95,7 +99,7 @@ class JointJogPage(ttk.Frame):
                 scale.bind('<FocusOut>', lambda event, j=joint: self.cancel_slider(j))
                 target, feedback = tk.StringVar(self, '—'), tk.StringVar(self, '—')
                 entry = tk.Entry(panel, textvariable=target, bg=SURFACE, readonlybackground=SURFACE,
-                                 fg=ACCENT, width=6, font=(FONT, 9), relief='flat', borderwidth=1,
+                                 fg=ACCENT, width=5, font=(FONT, 10), relief='flat', borderwidth=1,
                                  highlightthickness=1, highlightbackground='#d5e1e9', highlightcolor=ACCENT,
                                  state='readonly')
                 entry.grid(row=row, column=2, sticky='w', padx=px(2), pady=padding)
@@ -105,7 +109,7 @@ class JointJogPage(ttk.Frame):
                 entry.bind('<Return>', lambda event, j=joint: self.commit_target(j))
                 entry.bind('<Escape>', lambda event, j=joint: self.cancel_target_edit(j))
                 self.entries[joint] = entry
-                readout = tk.Label(panel, textvariable=feedback, bg=SURFACE, fg=INK, width=5, anchor='w', font=(FONT, 9))
+                readout = tk.Label(panel, textvariable=feedback, bg=SURFACE, fg=INK, width=4, anchor='w', font=(FONT, 10))
                 readout.grid(row=row, column=3, sticky='w', padx=px(2), pady=padding)
                 self.readouts[joint] = readout
                 self.sliders[joint] = (scale, offset, target, feedback)
