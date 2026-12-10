@@ -629,7 +629,8 @@ def test_switching_control_pages_finishes_previous_controller(launcher):
     page.release_hand.assert_called_once()
 
 
-def test_joint_slider_submits_only_on_release_and_keeps_wraparound(launcher, raw_hand, monkeypatch):
+@pytest.mark.parametrize('slider_state', ['normal', 'active'])
+def test_joint_slider_submits_only_on_release_and_keeps_wraparound(launcher, raw_hand, monkeypatch, slider_state):
     install_manual_hand(launcher, raw_hand)
     monkeypatch.setattr(raw_hand.motor_client, 'try_read_position_counts',
                         lambda mid: 4050 if mid == 2 else None, raising=False)
@@ -647,15 +648,40 @@ def test_joint_slider_submits_only_on_release_and_keeps_wraparound(launcher, raw
     assert str(scale.cget('state')) == 'normal'
     assert offset.get() == 150 and feedback.get() == '4050'
 
+    # Tk enters "active" when the pointer is over the handle, before the press.
+    scale.configure(state=slider_state)
     page.begin_slider(joint)
+    assert page._slider_draft == (joint, 150)
     offset.set(250)
     page.refresh_sliders('connected', raw_hand, True)
+    assert str(scale.cget('state')) == slider_state
     assert target.get() == '54'
     move.assert_not_called()
     page.commit_slider(joint)
     move.assert_called_once_with(joint, 54)
     page.commit_slider(joint)
     assert move.call_count == 1
+
+
+def test_joint_nudge_accepts_hovered_slider(launcher, raw_hand, monkeypatch):
+    install_manual_hand(launcher, raw_hand)
+    monkeypatch.setattr(raw_hand.motor_client, 'try_read_position_counts',
+                        lambda mid: 4050 if mid == 2 else None, raising=False)
+    launcher.show_joints()
+    page = launcher.joint_page
+    joint = 'index_pip'
+    page._arcs[joint] = (3900, 400)
+    scale, offset, target, _ = page.sliders[joint]
+    scale.configure(from_=35, to=365)
+    page._feedback_request.result(timeout=2)
+    page.refresh_sliders('connected', raw_hand, True)
+    page.toggle_joint(joint)
+    scale.configure(state='active')
+    move = Mock()
+    monkeypatch.setattr(launcher.controller, 'move_joints_to', move)
+    page.nudge(1)
+    move.assert_called_once_with({joint: 4061}, fine=True)
+    assert target.get() == '4061'
 
 
 def test_joint_target_edit_and_multi_selection_only_submit_valid_targets(launcher, raw_hand, monkeypatch):

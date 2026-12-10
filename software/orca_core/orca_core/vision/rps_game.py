@@ -39,6 +39,7 @@ class RPSGame:
         self.phase = 'idle'
         self.robot = self.human = self.outcome = None
         self.started = self.reveal_at = self.deadline = None
+        self._move_sent = self._move_done = False
         self.message = '点击“开始一局”，倒计时结束后对着镜头亮出你的手势。'
         self.scores = {'player': 0, 'robot': 0, 'draw': 0}
 
@@ -52,12 +53,21 @@ class RPSGame:
         if robot not in CHOICES:
             raise ValueError('灵巧手出招无效')
         self.robot = robot
+        self._move_sent = self._move_done = False
         self.human = self.outcome = None
         self.started = now
         self.reveal_at = now + self.countdown_seconds
         self.deadline = self.reveal_at + self.capture_seconds
         self.phase = 'countdown'
         self.message = '准备出拳…'
+
+    def take_robot_move(self, now):
+        """Dispatch the committed random move once, independently of the camera."""
+        if (self.phase not in ('countdown', 'waiting') or self._move_sent or not _valid_time(now)
+                or not self.reveal_at - 1 <= now < self.deadline):
+            return None
+        self._move_sent = True
+        return self.robot
 
     def update(self, now, label=None, observed_at=None):
         """Return the robot's move once, when a stable fresh gesture is locked.
@@ -84,14 +94,21 @@ class RPSGame:
         self.human = label
         self.phase = 'moving'
         self.message = '看清了！机械手正在出招…'
+        if self._move_done:
+            self.complete(True)
         return self.robot
 
     def complete(self, success, message=''):
         """Score only a completed physical move, and never score it twice."""
-        if self.phase != 'moving':
+        if self.phase not in _ACTIVE:
+            return None
+        if self.phase != 'moving' and not self._move_sent:
             return None
         if success is not True:
             self.cancel(message or '灵巧手未完成出招，本局不计分。')
+            return None
+        self._move_done = True
+        if self.human is None:
             return None
         self.outcome = winner(self.human, self.robot)
         self.scores[self.outcome] += 1

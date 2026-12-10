@@ -238,7 +238,7 @@ class JointJogPage(ttk.Frame):
         offsets = {}
         for joint in self.sliders:
             scale, offset, _, _ = self.sliders[joint]
-            if joint not in self.selected or str(scale.cget('state')) != 'normal':
+            if joint not in self.selected or str(scale.cget('state')) == 'disabled':
                 continue
             left, right = int(float(scale.cget('from'))), int(float(scale.cget('to')))
             low, high = sorted((left, right))
@@ -258,7 +258,8 @@ class JointJogPage(ttk.Frame):
 
     def begin_slider(self, joint):
         scale, offset, _, _ = self.sliders[joint]
-        if str(scale.cget('state')) == 'normal' and (
+        # Tk marks a hovered handle "active"; it is still enabled for dragging.
+        if str(scale.cget('state')) != 'disabled' and (
                 self._slider_draft is None or self._slider_draft[0] != joint):
             self._slider_draft = (joint, offset.get())
             self.paint_highlights()
@@ -340,7 +341,8 @@ class JointJogPage(ttk.Frame):
         for joint, (scale, offset, target, feedback) in self.sliders.items():
             arc, position = self._arcs.get(joint), self._positions.get(joint)
             slider_state = 'normal' if idle and arc is not None and position is not None else 'disabled'
-            if str(scale.cget('state')) != slider_state:
+            # Preserve Tk's hover state. Only change whether input is enabled.
+            if (str(scale.cget('state')) == 'disabled') != (slider_state == 'disabled'):
                 scale.configure(state=slider_state)
                 self.entries[joint].configure(state='normal' if slider_state == 'normal' else 'readonly')
             if slider_state == 'disabled' and self._target_edit == joint:

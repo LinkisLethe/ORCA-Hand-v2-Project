@@ -66,7 +66,7 @@ def test_full_hand_learned_path_predicts_drives_stops_and_rearms(
         serial.writes.clear()
         try:
             bridge.arm(hand, observation())
-            assert len(bridge.mappings) == (15 if recalibrated else 16)
+            assert len(bridge.mappings) == (15 if recalibrated else 16), bridge.skipped
             if recalibrated:
                 assert bridge.skipped == {'index_pip': 'pose target needs confirmation'}
                 assert 'index_pip' not in bridge.controllers

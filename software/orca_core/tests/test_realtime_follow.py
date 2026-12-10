@@ -108,7 +108,8 @@ def test_slow_control_cycles_do_not_add_a_fixed_wait(monkeypatch):
     worker._requests = queue.Queue()
     worker._lock = threading.Lock()
     worker._check_ui_lease = Mock()
-    worker.tracker = SimpleNamespace(snapshot=lambda: (object(), 'live'))
+    worker.tracker = SimpleNamespace(snapshot=lambda: (SimpleNamespace(timestamp=clock[0]), 'live'))
+    worker._tracking_paused = False
     worker.bridge = SimpleNamespace(active=True, step=step, stop=Mock())
     worker._run()
     assert waits == [0, 0, 0, 0]

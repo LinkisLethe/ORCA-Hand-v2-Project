@@ -97,6 +97,7 @@ celerybeat-schedule
 .conda/
 .conda-teleop/
 /orca_environment.local.json
+# Per-computer override; motion_speed.json supplies the shared default.
 /motion_speed.local.json
 env/
 venv/
@@ -131,6 +132,7 @@ dmypy.json
 # and servo_limit_reference_overrides*.json versionable so hand settings are
 # included in project snapshots. Only generated observation/error logs are ignored.
 servo_limit_marks.jsonl
+servo_limit_marks.demo.jsonl
 commissioning_samples.jsonl
 commissioning_errors.jsonl
 

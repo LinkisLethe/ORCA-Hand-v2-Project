@@ -161,7 +161,7 @@ class FollowBridge:
 
 
 class FollowWorker:
-    """Motor loop independent of camera inference; missing frames disarm it."""
+    """Independent motor loop with bounded dropout standby where supported."""
 
     def __init__(self, tracker, settings, *, ui_timeout_s=None, bridge=None):
         if ui_timeout_s is not None and (not math.isfinite(ui_timeout_s) or ui_timeout_s <= 0):
@@ -181,6 +181,9 @@ class FollowWorker:
         self.loop_ms = 0.0
         self.start_count = 0
         self.last_tracking_pause = None
+        self._tracking_paused = False
+        self._tracking_valid_at = None
+        self.resume_count = 0
         self.fault = None
         self._thread = threading.Thread(target=self._run, daemon=True, name='orca-vision-follow')
         self._thread.start()
@@ -192,7 +195,8 @@ class FollowWorker:
     def control_snapshot(self):
         with self._lock:
             phase = ('stopping' if self._stop.is_set() else 'fault' if self.fault else
-                     'starting' if self._arming else 'running' if self.bridge.active else 'idle')
+                     'starting' if self._arming else 'paused' if self._tracking_paused else
+                     'running' if self.bridge.active else 'idle')
             return phase, ({j: dict(v) for j, v in self._feedback.items()}
                            if self.bridge.active and phase == 'running' else {})
 
@@ -249,6 +253,33 @@ class FollowWorker:
             self._feedback = ({j: dict(v) for j, v in getattr(self.bridge, 'feedback', {}).items()}
                               if self.bridge.active else {})
 
+    def _pause_tracking(self):
+        """Halt a brief dropout without rebuilding a prepared legacy controller.
+
+        Only fresh, valid captures renew the existing visual lease. Invalid
+        frames cannot keep torque engaged indefinitely, even if still arriving.
+        """
+        if not self.bridge.active or not hasattr(self.bridge, 'pause_tracking'):
+            return False
+        self._check_ui_lease()
+        if self._stop.is_set() or self._exit.is_set():
+            return False
+        frame, _ = self.tracker.snapshot()
+        try:
+            self.bridge.validate_frame(frame, monotonic())
+        except TrackingUnavailable:
+            pass
+        else:
+            self._tracking_valid_at = frame.timestamp
+        if (self._tracking_valid_at is None or
+                monotonic() - self._tracking_valid_at >= self.bridge.settings['frame_timeout_s']):
+            return False
+        if not self._tracking_paused:
+            self.bridge.pause_tracking()
+            self._tracking_paused = True
+        self._set_status('视觉短暂中断，已停止运动；等待新目标直接恢复。')
+        return True
+
     def _run(self):
         next_tick = monotonic()
         try:
@@ -262,6 +293,8 @@ class FollowWorker:
                         with self._lock:
                             self._arming = False
                         self.bridge.stop()
+                        self._tracking_paused = False
+                        self._tracking_valid_at = None
                         self._stop.clear()
                         self._set_status('Following stopped / Torque released / Re-arm to resume')
                         continue
@@ -271,6 +304,8 @@ class FollowWorker:
                         hand = None
                     if hand is not None:
                         self.start_count += 1
+                        self._tracking_paused = False
+                        self._tracking_valid_at = None
                         try:
                             self._check_ui_lease()
                             frame, _ = self.tracker.snapshot()
@@ -286,15 +321,26 @@ class FollowWorker:
                         self._check_ui_lease()
                         frame, _ = self.tracker.snapshot()
                         self.bridge.step(frame)
+                        self._tracking_valid_at = frame.timestamp
+                        if self._tracking_paused:
+                            self.resume_count += 1
+                            self._tracking_paused = False
                         if hasattr(self.bridge, 'status'):
                             self._set_status(self.bridge.status)
                 except Exception as exc:
                     if isinstance(exc, TrackingUnavailable):
                         self.last_tracking_pause = str(exc)
+                        try:
+                            if self._pause_tracking():
+                                continue
+                        except Exception as pause_error:
+                            exc = pause_error
                     self.fault = None if isinstance(exc, (TrackingUnavailable, FollowCancelled)) else str(exc)
                     self._set_status(str(exc))
                     try:
                         self.bridge.stop()
+                        self._tracking_paused = False
+                        self._tracking_valid_at = None
                         self._set_status(str(exc))
                     except Exception as stop_error:
                         self.fault = f'{exc}; {stop_error}'

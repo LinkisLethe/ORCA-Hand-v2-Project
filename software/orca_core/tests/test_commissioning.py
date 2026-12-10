@@ -87,6 +87,10 @@ def recorded_settings(tmp_path, hand):
     vision_config.pop('finger_pose_follow', None)
     vision_config.pop('thumb_follow_response', None)
     vision_config.pop('check_motion_direction', None)
+    vision_config.pop('visual_position_limits_counts', None)
+    # Workstation-specific straight references do not match this fixture's
+    # original endpoint records. Tests for them install a matching reference.
+    vision_config.pop('thumb_tip_straight', None)
     vision_path.write_text(json.dumps(vision_config), encoding='utf-8')
     # Existing bounded-motion cases use explicit non-wrapping direction records.
     from orca_core.commissioning import recorded_endpoints

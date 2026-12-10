@@ -34,7 +34,7 @@ def test_auto_waits_recovers_and_manual_stop_cancels(tmp_path, gui_root):
         assert view._start_follow.call_count == 2
         assert not view._auto_requested
         view.arm()  # one click, even with no visible hand, enables waiting
-        assert view._auto_requested and view.confirmed.get()
+        assert view._auto_requested
         view.follower = SimpleNamespace(fault='motor direction failure', stop=Mock(), close=Mock())
         view._auto_tick(fresh(16), 16)
         assert view._auto_requested  # mode stays on; hardware motion stays paused

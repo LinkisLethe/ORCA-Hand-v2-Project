@@ -316,7 +316,9 @@ class VisionPage(ttk.Frame):
         if frame is None or not 0 <= now - frame.timestamp <= self.tracker.settings['frame_timeout_s']:
             return '等你的右手入镜，请把整只右手放到镜头前。'
         if frame.confidence < self.tracker.settings['min_confidence'] or frame.targets is None:
-            return '尚无有效右手目标角度，请保持右手可见并等待模型就绪。'
+            if 'Calibrating hand scale' in frame.message:
+                return '首次手型校准中，请保持整只手可见。'
+            return '当前画面未识别到可用的单手目标，请保持整只手清晰可见。'
         return ''
 
     def pause(self):
@@ -439,13 +441,18 @@ class VisionPage(ttk.Frame):
             self.fault_label.pack(fill='x', before=self.canvas.master, pady=(0, self.px(5)))
         elif not self.fault_status.get():
             self.fault_label.pack_forget()
-        title = '正在停止…' if phase == 'stopping' else ('停止跟随' if watching else '开启实时跟随')
+        title = ('正在停止…' if phase == 'stopping' else '故障暂停 · 点击关闭' if fault and watching else
+                 '停止跟随' if watching else '开启实时跟随')
         self.arm_button.configure(text=title, state='disabled' if phase == 'stopping' else 'normal')
-        if phase == 'running':
+        if fault:
+            self.arming_status.set('跟随因故障暂停：' + str(fault))
+        elif phase == 'running':
             driving = sum(bool(row['moving']) for row in feedback.values())
             self.arming_status.set(f'实时跟随中 · {driving} 个舵机正在移动')
         elif phase == 'starting':
             self.arming_status.set('正在启动控制器并读取当前位置。')
+        elif phase == 'paused':
+            self.arming_status.set('识别短暂中断，运动已暂停；新目标到来后直接恢复。')
         elif phase == 'stopping':
             self.arming_status.set('正在停止并释放扭矩。')
         elif isinstance(stop_message, str) and stop_message.startswith('Following stopped / Torque released'):

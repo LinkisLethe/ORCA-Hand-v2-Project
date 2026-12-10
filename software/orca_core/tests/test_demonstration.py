@@ -42,7 +42,7 @@ def test_sampler_rejects_stale_duplicate_input_but_accepts_noisy_angles():
     sampler = PoseSampler(sampler_settings(), 10)
     for i in range(30):
         sampler.add(visual(20, 0, 10+i*.1), 10+i*.1)
-    with pytest.raises(ValueError, match='有效帧不足'):
+    with pytest.raises(ValueError, match='有效画面不够'):
         sampler.add(visual(20, 0, 13), 13)
     sampler = PoseSampler(sampler_settings(), 10)
     for i in range(30):
@@ -111,7 +111,7 @@ def test_interpolation_wraps_and_clamps_to_demonstration_range(reverse):
 
 @pytest.mark.parametrize('pairs, message', [
     ([(10, 1100)], '两个'),
-    ([(10, 1100), (11, 1400)], '冲突'),
+    ([(10, 1100), (11, 1400)], '位置却差很大'),
     ([(10, 1100), (40, 1400), (70, 1300)], '方向'),
     ([(10, 1100), (40, 1100)], '变化不足'),
 ])
@@ -326,7 +326,7 @@ def test_demonstration_ui_capture_manual_return_read_save_enable(hand, recorded_
             demo.tick(frame(settings, {'index_pip': float(i)}, sequence=i, stamp=now[0]))
         assert demo.sample is not None and demo.positions is None and demo.sampler is None
         assert demo.sample['spreads']['index_pip'] == 27
-        assert '仍可继续' in demo.status.get()
+        assert '可以继续配对保存' in demo.status.get()
         assert demo.preview.get_children()
         assert str(demo.read_button['state']) == 'normal'
         hand.motor_client._pos[2] = 1560 * RAD_PER_COUNT

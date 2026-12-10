@@ -24,6 +24,9 @@
     "source": "follow_reference"
   },
   "command_hz": 50,
+  "visual_position_limits_counts": {
+    "thumb_abd": [3000, 3200]
+  },
   "joint_mapping": {
     "thumb_mcp": {
       "gain": 1.0,

@@ -81,7 +81,8 @@ def test_one_throw_one_score_and_one_return_to_default_per_round(page):
     for i in range(3):
         now[0] = 100 + i
         view.tick(frame(i, now[0]), now[0])
-    assert controller.calls == []
+    assert controller.calls == ['s']
+    assert view.game.human is None
     lock_player(view, now)
     assert controller.calls == ['s']
     assert view.game.scores == dict(player=0, robot=0, draw=0)
@@ -116,18 +117,18 @@ def test_old_countdown_label_cannot_lock_human_choice(page):
     # At reveal a slightly delayed pre-reveal camera frame is still rejected.
     view.tick(frame(4, 102.95), 103.0)
     view.tick(frame(4, 102.95), 103.3)
-    assert controller.calls == []
+    assert controller.calls == ['s']
     assert view.game.human is None and sum(view.game.scores.values()) == 0
 
 
-def test_unknown_timeout_never_dispatches_a_throw_or_scores(page):
+def test_unknown_timeout_stops_committed_throw_without_scoring(page):
     view, controller, _, now = page
     view.start_round()
     for i in range(9):
         now[0] = 100 + i
         view.tick(None, now[0])
     assert view.game.phase == 'cancelled'
-    assert controller.calls == [] and controller.stops == 0
+    assert controller.calls == ['s'] and controller.stops == 1
     assert sum(view.game.scores.values()) == 0
 
 
@@ -278,3 +279,67 @@ def test_connection_loss_while_waiting_for_robot_cancels_round(page):
     view.tick(None, now[0])
     assert view.game.phase == 'cancelled'
     assert controller.stops == 1 and sum(view.game.scores.values()) == 0
+
+
+def test_preview_labels_show_immediately_before_and_during_countdown(page):
+    view, controller, _, now = page
+    observation = replace(frame(1, 100), image_landmarks=tuple((.5, .5) for _ in range(21)))
+    view.tick(observation, 100)
+    assert '石头' in view.live_gesture.get()
+    assert view.preview_match.label == '石头'
+    view._image_sequence, view._image_size = 1, (640, 480)
+    view._preview(observation, 100)
+    assert any(view.canvas.itemcget(item, 'text') == '石头' for item in view.canvas.find_withtag('gesture')
+               if view.canvas.type(item) == 'text')
+    assert controller.calls == []
+    view.start_round()
+    view.tick(replace(frame(2, 101), gesture='Victory', gesture_score=.95), 101)
+    assert '剪刀' in view.live_gesture.get()
+    assert view.game.human is None and view.match is None
+    assert controller.calls == []
+    view.tick(replace(frame(3, 101.1), gesture='Open_Palm', gesture_score=.95), 101.1)
+    assert view.preview_match.label == '布'
+    assert view.game.human is None and sum(view.game.scores.values()) == 0
+    view.tick(frame(3, 101.1), 101.9)
+    assert view.preview_match is None and '等待' in view.live_gesture.get()
+
+
+def test_non_game_pretrained_gesture_is_displayed_but_not_reclassified_as_rock(page):
+    view, controller, _, now = page
+    view.start_round()
+    for i, stamp in enumerate((103., 103.15, 103.3)):
+        view.tick(replace(frame(i, stamp), gesture='Thumb_Up', gesture_score=.95), stamp)
+    assert '点赞' in view.live_gesture.get()
+    assert controller.calls == ['s']  # Its own committed random move.
+    assert view.game.human is None and sum(view.game.scores.values()) == 0
+
+
+def test_robot_finishing_before_capture_waits_for_player_and_scores_once(page):
+    view, controller, _, now = page
+    view.start_round()
+    now[0] = 102
+    view.tick(None, now[0])
+    assert controller.calls == ['s'] and view.game.human is None
+    controller.results[1] = dict(success=True, message='done early')
+    controller.state = 'connected'
+    view.tick(frame(2, 102.1), 102.1)
+    assert view.game.phase == 'countdown'
+    assert view._return_at is None and sum(view.game.scores.values()) == 0
+    lock_player(view, now)
+    assert view.game.phase == 'result' and view.game.scores['player'] == 1
+    assert view._return_at == pytest.approx(103.9)
+    view.tick(frame(20, 103.4), 103.4)
+    assert view.game.scores['player'] == 1 and controller.calls == ['s']
+
+
+def test_stop_during_early_throw_cancels_before_player_is_locked(page):
+    view, controller, _, now = page
+    view.start_round()
+    view.tick(None, 102)
+    assert controller.calls == ['s'] and view.game.human is None
+    view.stop()
+    assert controller.stops == 1
+    controller.results[1] = dict(success=True, message='late')
+    controller.state = 'connected'
+    lock_player(view, now)
+    assert view.game.phase == 'cancelled' and sum(view.game.scores.values()) == 0

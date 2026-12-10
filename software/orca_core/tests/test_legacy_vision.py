@@ -219,12 +219,10 @@ def test_thumb_middle_demos_work_without_full_hand_open_reference(hand, recorded
     save_store(recorded_settings, {'version': 1, 'enabled': True, 'method': 'pose_learning_v2', 'poses': rows})
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
     assert joint not in skipped
-    model = mappings[joint].model
-    assert (joint in model.response) == has_open_reference
-    if not has_open_reference:
-        for row in rows:
-            offset = model.predict(row['visual']['angles'])[joint]
-            assert round(sig['start'] + offset) % 4096 == row['joints'][joint]['position']
+    assert not hasattr(mappings[joint], 'model')
+    for row in rows:
+        offset = mappings[joint].offset(row['visual']['angles'][joint])
+        assert round(sig['start'] + offset) % 4096 == row['joints'][joint]['position']
 
 
 def test_follow_reacquisition_only_skips_confirmed_registers():
@@ -578,9 +576,10 @@ def test_delayed_initialization_cannot_send_nonzero_speed_after_visual_lease_exp
     assert serial.registers[2][40] == 0
 
 
-def wait(predicate):
+def wait(predicate, heartbeat=lambda: None):
     deadline = monotonic() + 3
     while monotonic() < deadline:
+        heartbeat()
         if predicate():
             return
         time.sleep(.005)
@@ -595,7 +594,7 @@ def test_worker_releases_torque_on_loss_or_cancel_and_never_auto_restarts(hand, 
     worker = LegacyFollowWorker(tracker, settings, recorded_settings, ui_timeout_s=.35 if failure == 'ui' else None)
     try:
         worker.arm(hand)
-        wait(lambda: bool(serial.registers[2][46]))
+        wait(lambda: bool(serial.registers[2][46]), heartbeat=worker.heartbeat)
         if failure == 'stale':
             snapshot.side_effect = lambda: (frame(settings, stamp=monotonic() - 1), 'stale')
         elif failure == 'settings':
@@ -619,6 +618,97 @@ def test_worker_releases_torque_on_loss_or_cancel_and_never_auto_restarts(hand, 
             worker.arm(hand)
             wait(lambda: bool(serial.registers[2][46]))
             assert worker.engaged
+    finally:
+        worker.close()
+
+
+@pytest.mark.parametrize('loss', ['missing', 'targets', 'confidence'])
+def test_short_tracking_loss_halts_then_resumes_without_rearming(hand, recorded_settings, loss):
+    from dataclasses import replace
+    _, settings, serial = make_bridge(hand, recorded_settings)
+    mode = ['live']
+    def snapshot():
+        sample = frame(settings, {'index_pip': 107 if mode[0] == 'live' else 0},
+                       int(monotonic() * 1000000))
+        if mode[0] == 'lost':
+            sample = (None if loss == 'missing' else replace(sample, targets=None)
+                      if loss == 'targets' else replace(sample, confidence=.1))
+        return sample, mode[0]
+    worker = LegacyFollowWorker(SimpleNamespace(snapshot=snapshot), settings, recorded_settings, ui_timeout_s=None)
+    try:
+        worker.arm(hand)
+        wait(lambda: bool(serial.registers[2][46]))
+        controller = worker.bridge.controllers['index_pip']
+        before = len(serial.writes)
+        mode[0] = 'lost'
+        wait(lambda: worker.control_snapshot()[0] == 'paused')
+        assert serial.registers[2][46] == 0
+        assert serial.registers[2][40] == 1
+        assert not controller.active
+        assert worker.engaged and worker.start_count == 1
+        mode[0] = 'recovered'
+        wait(lambda: worker.resume_count == 1)
+        assert worker.start_count == 1
+        assert worker.bridge.controllers['index_pip'] is controller
+        assert worker.control_snapshot()[0] == 'running'
+        assert worker.bridge.feedback['index_pip']['visual_deg'] == 0
+        assert not any(address in (MODE, TORQUE) for _, address, _ in serial.writes[before:])
+    finally:
+        worker.close()
+    assert serial.registers[2][46] == serial.registers[2][40] == 0
+
+
+@pytest.mark.parametrize('end', ['expired', 'stop', 'ui', 'settings'])
+def test_paused_tracking_keeps_stop_and_fault_guards(hand, recorded_settings, end):
+    from dataclasses import replace
+    _, settings, serial = make_bridge(hand, recorded_settings)
+    lost = [False]
+    def snapshot():
+        sample = frame(settings, {'index_pip': 107}, int(monotonic() * 1000000))
+        return (replace(sample, targets=None) if lost[0] else sample), 'test'
+    worker = LegacyFollowWorker(SimpleNamespace(snapshot=snapshot), settings, recorded_settings,
+                                ui_timeout_s=.35 if end == 'ui' else None)
+    try:
+        worker.arm(hand)
+        wait(lambda: bool(serial.registers[2][46]), heartbeat=worker.heartbeat)
+        lost[0] = True
+        wait(lambda: worker.control_snapshot()[0] == 'paused', heartbeat=worker.heartbeat)
+        if end == 'stop':
+            worker.stop()
+        elif end == 'ui':
+            with worker._lock:
+                worker._ui_heartbeat = monotonic() - 1
+        elif end == 'settings':
+            direction_path(hand).write_text('{}')
+            lost[0] = False
+        wait(lambda: not worker.engaged)
+        assert serial.registers[2][46] == serial.registers[2][40] == 0
+        assert worker.start_count == 1 and worker.resume_count == 0
+        assert bool(worker.fault) == (end in ('settings', 'ui'))
+    finally:
+        worker.close()
+
+
+def test_frame_expiring_inside_motor_cycle_uses_new_capture_without_reinitializing(hand, recorded_settings):
+    from orca_core.vision.follow import TrackingUnavailable
+    _, settings, serial = make_bridge(hand, recorded_settings)
+    def snapshot():
+        return frame(settings, {'index_pip': 107}, int(monotonic() * 1000000)), 'live'
+    worker = LegacyFollowWorker(SimpleNamespace(snapshot=snapshot), settings, recorded_settings, ui_timeout_s=None)
+    try:
+        worker.arm(hand)
+        wait(lambda: bool(serial.registers[2][46]))
+        step = worker.bridge.step
+        expired = []
+        def expire_once(sample):
+            if not expired:
+                expired.append(True)
+                raise TrackingUnavailable('Frame expired during serial reads')
+            return step(sample)
+        worker.bridge.step = expire_once
+        wait(lambda: worker.resume_count == 1)
+        assert worker.start_count == 1 and worker.fault is None
+        assert worker.control_snapshot()[0] == 'running'
     finally:
         worker.close()
 

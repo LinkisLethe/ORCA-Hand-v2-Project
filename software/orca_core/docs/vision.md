@@ -53,6 +53,15 @@ re-entering the page starts it again. Reloading settings or closing the applicat
 fully shuts down the worker; reloading then starts fresh models and the camera.
 Camera startup never enables motor following automatically.
 
+During legacy following, a brief recognition dropout immediately sends zero
+velocity to all participating motors while retaining the prepared controllers.
+A fresh valid frame resumes the same session without another arming delay.
+This standby lasts only until the last valid capture's existing frame lease
+expires (350 ms by default); arriving frames without valid targets do not renew
+it. Expiry, explicit stop, UI heartbeat loss and control faults still release
+torque. Short standby retains holding torque. Diagnostics distinguish `paused`
+from `starting` and record `resume_count`, target availability and tracker status.
+
 The selected backend is the official RMSprop URDF retargeter. The upstream default
 `adaptive_analytical` requires `pin>=3.8`, unavailable from the configured pip source
 for this Windows/Python 3.10 installation. Unrelated simulator, headset and glove
@@ -62,6 +71,22 @@ An earlier left-hand detection cannot overwrite right-hand targets. Ambiguous
 multiple right hands pause output.
 
 ## Physical mapping and protection
+
+`visual_position_limits_counts` in `vision_teleop.json` adds encoder limits only
+to visual following. Thumb root spread (`thumb_abd`, motor 14) is restricted to
+3000–3200 counts. Targets are clipped after mapping, and the velocity controller
+uses the same boundaries for braking and stopping. The range intersects the
+existing calibrated travel; manual sliders, saved poses and calibration records
+retain their original limits. A starting position outside the visual range is
+directed back into it. Incompatible coupled thumb-root poses are rejected before
+motor commands rather than bypassing the visual limits.
+
+Thumb middle flexion (`thumb_mcp`, motor 15) uses its own paired demonstration
+angles and encoder positions, independently of the other fingers. Reaching a
+taught endpoint overrides the visual deadband, so a nearly straight accepted
+angle cannot hold a residual bend. The saved straight position is used instead
+of assuming that the mechanical outward limit is straight. These independent
+thumb axes do not use the full-hand model's `thumb_follow_response` gain.
 
 ### Inter-finger collision gate
 
@@ -426,7 +451,7 @@ Enable following explicitly on the tracking tab after reviewing the ready joints
 `orca_environment.local.json` holds `conda_prefix` and `teleop_conda_prefix`.
 Source revisions are pinned in `upstream_teleop.json`; third-party dependencies are
 pinned in `requirements-upstream.txt`. After the README's desktop installation,
-run these from the repository root in Anaconda Prompt:
+run these from `software/orca_core` (the directory containing `environment.yml`) in Anaconda Prompt:
 
 ```powershell
 conda activate robot_project
@@ -447,11 +472,15 @@ Network access to GitHub and the Python/Conda package indexes is required during
 installation. Downloads are reusable; do not copy another computer's ignored
 `orca_environment.local.json`. The setup script registers the new teleop prefix.
 
-These steps restore the software and preview assets. They do not supply missing
-physical measurements: this checkout's `vision_collision.json` has
-`hardware_match_verified: false` and empty `joint_samples`, so hardware following
-remains unavailable until the measurement workflow above is complete. Manual
-joint control and saved poses use their existing endpoint records independently.
+`setup_upstream_teleop.py` restores the runtime and recognition model needed by
+both camera pages, including Rock paper scissors. The three geometry commands
+restore assets for the optional collision gate; they are not prerequisites for
+camera recognition or the currently selected legacy following mode.
+This checkout's `vision_collision.json` has `enabled: false`,
+`hardware_match_verified: false` and empty `joint_samples`. Enabling that gate
+requires completing the measurement workflow above. Downloading geometry alone
+does not provide physical measurements or verify collision protection. Legacy
+following uses the saved per-hand mappings and endpoint limits independently.
 
 Checks without opening a camera or serial port:
 

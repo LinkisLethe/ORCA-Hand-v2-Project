@@ -145,3 +145,31 @@ def test_invalid_clock_or_choice_cannot_start_or_complete_round():
     assert game.update(float('nan')) is None
     assert game.phase == 'cancelled'
     assert not any(game.scores.values())
+
+
+@pytest.mark.parametrize('robot', CHOICES)
+@pytest.mark.parametrize('human', CHOICES)
+@pytest.mark.parametrize('robot_finishes_first', [False, True])
+def test_early_random_throw_and_player_capture_are_independent(robot, human, robot_finishes_first):
+    choose = Mock(return_value=robot)
+    game = RPSGame(choose)
+    game.start(100)
+    assert game.take_robot_move(101.9) is None
+    assert game.take_robot_move(102) == robot
+    assert game.human is None
+    assert game.take_robot_move(102.1) is None
+    if robot_finishes_first:
+        assert game.complete(True) is None
+        assert game.complete(True) is None
+        assert sum(game.scores.values()) == 0
+    assert game.update(102.5, human, 102.5) is None
+    assert game.human is None
+    assert game.update(103.3, human, 103.3) == robot
+    if not robot_finishes_first:
+        assert sum(game.scores.values()) == 0
+        game.complete(True)
+    assert game.outcome == winner(human, robot)
+    assert game.scores[game.outcome] == 1 and sum(game.scores.values()) == 1
+    game.complete(True)
+    assert sum(game.scores.values()) == 1
+    choose.assert_called_once_with(CHOICES)

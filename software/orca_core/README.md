@@ -37,11 +37,13 @@ Thumb Up（拇指朝上）和 OK。本地与上游视觉模式均支持；匹配
 
 ## 石头剪刀布小游戏
 
-左侧“06 石头剪刀布”可与灵巧手对战。先连接机械手，在“05 姿态设置”保存
+左侧“04 石头剪刀布”可与灵巧手对战。先连接机械手，在“02 关节与姿态”保存
 Rock、Paper、Scissors 三个完整的手指姿态，确认限位及方向仍与保存时一致。
 游戏页会检查三个姿态是否可用；打开页面只开启相机，点击“开始一局”才授权本局出招。
 
 每局开始时灵巧手先随机选择自己的招式，3 秒倒计时剩 1 秒时提前执行保存的姿态。
+机器出招不依赖玩家的识别结果，随机对局仍可能平局。开局前、倒计时中及结算后，
+画面框和“当前识别”持续显示最新手势；本局锁定的手势另行显示，避免混淆。
 倒计时结束后，将右手保持为石头、剪刀或布；相机在接下来的 5 秒内识别稳定手势。
 同时等待机械手完成动作：先到位的关节保留扭矩，整手最多再用 5 秒低速修正，
 连续稳定 0.2 秒后才算动作完成。识别结果和动作都完成后结算比分。
@@ -59,8 +61,8 @@ Rock、Paper、Scissors 三个完整的手指姿态，确认限位及方向仍�
 Install Git and Miniconda or Anaconda, then run the following from Anaconda Prompt:
 
 ```bat
-git clone https://github.com/LinkisLethe/ORCA-Hand-v2-Project.git
-cd ORCA-Hand-v2-Project
+git clone --branch test https://github.com/LinkisLethe/ORCA-Hand-v2-Project.git
+cd ORCA-Hand-v2-Project\software\orca_core
 conda env create -f environment.yml
 conda activate robot_project
 python scripts/configure_environment.py
@@ -71,6 +73,9 @@ start_orca.bat
 ```
 
 Run these commands from this directory (the one containing `environment.yml`).
+The current development version is on `test`; a plain clone selects the repository's
+default branch, which may contain an older version. Download ZIP users should also
+select `test` before downloading, then enter `software/orca_core`.
 The registration step records this computer's Python path, allowing subsequent
 double-click launches without activating Conda. It preserves the separate vision
 environment setting. For an existing environment, use
@@ -79,12 +84,27 @@ The help command does not connect hardware; launching the desktop automatically
 attempts a serial connection. Install the USB serial adapter's driver if Windows
 does not show its COM port.
 
-This installs manual control, calibration and saved poses. For camera tracking,
-also follow [the vision setup commands](docs/vision.md#installation-and-diagnostics).
+This installs the desktop, manual control, calibration and saved poses. Before
+using either hand tracking or Rock paper scissors, install the separate vision
+runtime and its models once, from the same directory:
+
+```bat
+conda activate robot_project
+python scripts/setup_upstream_teleop.py --prefix .conda-teleop
+conda run -p .conda-teleop python -I -X utf8 scripts/upstream_teleop_worker.py --settings upstream_teleop.json --check
+```
+
+These commands need network access to download the pinned sources, packages and
+gesture model; they do not open the camera or connect motors. Subsequent launches
+reuse the installed environment and models. A clone or ZIP alone is not an offline
+ready-to-run installation. See [the vision guide](docs/vision.md#installation-and-diagnostics)
+for additional diagnostics and optional collision geometry installation.
 The shipped calibration and saved poses describe this particular assembled hand;
 another hand needs its own endpoint and direction calibration before movement.
-Camera preview can run without hardware; automatic visual following additionally
-requires the collision model and measured angle mapping described in that guide.
+Camera preview can run without hardware. This checkout uses saved per-hand angle
+mappings for legacy visual following; `vision_collision.json` currently has
+`enabled: false`. Enabling the optional collision gate additionally requires the
+geometry and physical measurements described in that guide.
 
 ### 实物 3D
 在控制台的 Python 环境中安装显示依赖并下载官方右手模型：
@@ -178,7 +198,7 @@ Pose files are saved as `motor_poses.json` beside the selected hand's
 controller. Without a startup selection, connecting sends no pose movement.
 
 ## 动作速度
-在控制台左下角填写「动作速度（计数／秒）」，点「应用」保存到本机。默认值是 180。长按、姿态回放、猜拳和实时跟随在每次启动时读取同一个值，包含手势跟随中的拇指。旧版保存的倍率按 180 的基准换算。短按点动、限位标定和接近行程边界时的减速照常执行。较高速度接近姿态或跟随目标时会更早减速。
+在控制台左下角填写「动作速度（计数／秒）」，点「应用」保存到本机。共享默认值由 `motion_speed.json` 提供，当前为 350；本机修改写入不上传的 `motion_speed.local.json`。长按、姿态回放、猜拳和实时跟随在每次启动时读取同一个值，包含手势跟随中的拇指。旧版保存的倍率按 180 的基准换算。短按点动、限位标定和接近行程边界时的减速照常执行。较高速度接近姿态或跟随目标时会更早减速。
 实时跟随按标定后的电机计数平滑目标，替代固定的 45°/秒目标限速。目标距离足够时，平滑后的目标推进速度为设置值的 70%～100%（350 对应 245～350 计数/秒）；剩余距离不足时直接到达目标，不越过目标。拇指联动路径按行程最长的轴计算整体推进速度。此规则约束目标推进，实际电机仍遵循停止死区、目标附近减速、行程限位和防碰撞保护。修改速度后需要停止并重新开启跟随。
 默认跟随目标更新上限为 50 Hz，平滑时间为 40 ms。摄像头后台持续取图，推理只消费最新画面；跟随页显示画面处理、画面年龄和控制循环耗时。目标拉远后会恢复动作速度，限位和防碰撞减速仍优先执行。实际响应速度取决于摄像头、模型和串口通信耗时。
 拇指末端使用已标定的伸直位置：当前 `thumb_tip_open_deg` 为 10°，骨架弯曲角不超过 10° 时目标回到该伸直位置；更大角度连续映射到原内弯端。末端视觉死区为 1°，进入伸直区时立即更新目标，避免残余识别角度使末端一直微弯。骨架丢失时仍暂停该轴。
@@ -229,7 +249,13 @@ and [hand tracking](docs/vision.md).
 
 Keep these configuration files in Git, including newly created files under
 `configs/sts3215-right/`. A file showing `??` in `git status` is not ignored, but
-must still be added and committed before others can obtain it. Local environment
+must still be added and committed before others can obtain it. Before publishing,
+run `python scripts/check_checkout.py --git`: it validates all 16 visual mappings,
+the three game poses and the shared speed, then rejects missing, untracked/ignored
+runtime files and uncommitted changes. Without `--git`, the same configuration
+check also works in a downloaded ZIP. It does not verify remote upload, installed
+Python dependencies, downloaded model readiness or physical motion.
+Local environment
 paths, downloaded models, logs and generated observation history are ignored.
 Do not delete `.cache/upstream` or `.cache/collision_reference` as routine cleanup:
 they supply the installed vision runtime and geometry; rebuild them with the vision

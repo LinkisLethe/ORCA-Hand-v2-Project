@@ -131,27 +131,31 @@ def _build_unconstrained_mappings(hand, settings, settings_path):
         limits = LegacyLimits(hand, settings_path)
         mappings, skipped = build_demo_mappings(hand, settings, settings_path, limits, demonstration)
         direct_flexion = ['thumb_dip']
+        # Mid flexion must not bend when only the other fingers change pose.
+        # Its own paired samples preserve the operator's straight position.
+        independent = ['thumb_mcp']
         if settings.get('thumb_root_hold') is None:
             # The full-hand learned model can move an axis from other fingers'
             # angles. Root axes in independent mode use single-axis mappings.
-            for joint in ROOT_JOINTS:
-                mappings.pop(joint, None)
-                motor = hand.config.joint_to_motor_map.get(joint)
-                if joint not in settings['joint_mapping'] or not limits.ready(motor):
-                    continue
-                current = signature(limits, motor)
-                pairs = []
-                for pose in demonstration['poses']:
-                    row = pose['joints'].get(joint)
-                    angles = pose['visual']['angles']
-                    if row and row.get('signature') == current and joint in angles:
-                        pairs.append((angles[joint], row.get('position')))
-                try:
-                    mappings[joint] = DemonstrationMapping(current, pairs)
-                    skipped.pop(joint, None)
-                except ValueError as exc:
-                    skipped[joint] = f'拇指单轴映射待确认 · {exc}'
+            independent.extend(ROOT_JOINTS)
             direct_flexion.append('thumb_cmc')
+        for joint in independent:
+            mappings.pop(joint, None)
+            motor = hand.config.joint_to_motor_map.get(joint)
+            if joint not in settings['joint_mapping'] or not limits.ready(motor):
+                continue
+            current = signature(limits, motor)
+            pairs = []
+            for pose in demonstration['poses']:
+                row = pose['joints'].get(joint)
+                angles = pose['visual']['angles']
+                if row and row.get('signature') == current and joint in angles:
+                    pairs.append((angles[joint], row.get('position')))
+            try:
+                mappings[joint] = DemonstrationMapping(current, pairs)
+                skipped.pop(joint, None)
+            except ValueError as exc:
+                skipped[joint] = f'拇指单轴映射待确认 · {exc}'
         for joint in direct_flexion:
             motor = hand.config.joint_to_motor_map.get(joint)
             if (joint in settings['joint_mapping'] and limits.ready(motor)
@@ -225,6 +229,39 @@ class VisualCommandBus:
         return self.bus.sync_speed(ids, speed)
 
 
+class FollowPositionLimits:
+    """Additional encoder boundaries for this visual controller only."""
+    def __init__(self, limits, settings, mappings):
+        self.base = limits
+        self.bounds, self.arcs = {}, {}
+        configured = settings.get('visual_position_limits_counts', {})
+        if not isinstance(configured, dict) or set(configured) - set(settings['joint_mapping']):
+            raise ValueError('Invalid visual position limit joints')
+        for joint, pair in configured.items():
+            if (not isinstance(pair, (list, tuple)) or len(pair) != 2 or
+                    any(type(value) is not int for value in pair) or not 0 <= pair[0] < pair[1] < 4096):
+                raise ValueError(f'{joint}: visual position limits must be ordered counts in 0..4095')
+            if joint not in mappings:
+                continue
+            mapping = mappings[joint]
+            arc = mapping.start, mapping.span
+            low = limits.position_offset(pair[0], arc)
+            high = low + pair[1] - pair[0]
+            low, high = max(limits.MARGIN, low), min(mapping.span - limits.MARGIN, high)
+            if low >= high:
+                raise ValueError(f'{joint}: visual position limits do not overlap calibrated travel')
+            self.bounds[joint] = low, high
+            # StepController applies MARGIN itself, so pad its private arc.
+            self.arcs[mapping.motor] = ((mapping.start + low - limits.MARGIN) % 4096,
+                                       high - low + 2 * limits.MARGIN)
+
+    def __getattr__(self, name):
+        return getattr(self.base, name)
+
+    def arc_for(self, motor, directions):
+        return self.arcs.get(motor) or self.base.arc_for(motor, directions)
+
+
 def accept_visual_angles(samples, accepted, threshold):
     """Hold each visual angle until it moves far enough from its accepted value."""
     for joint, value in samples.items():
@@ -245,6 +282,7 @@ class LegacyFollowBridge(FollowBridge):
         self.settings_path = Path(settings_path)
         self.controllers = {}
         self.mappings = {}
+        self.position_bounds = {}
         self.skipped = {}
         self.feedback = {}
         self.collision_guard = None
@@ -395,6 +433,19 @@ class LegacyFollowBridge(FollowBridge):
                                 raise ValueError('target would be clipped')
                         except ValueError as exc:
                             raise ValueError(f'{joint}: 拇指根部路径超出防碰撞实测角度覆盖范围') from exc
+        motion_limits = FollowPositionLimits(limits, self.settings, mappings)
+        self.position_bounds = motion_limits.bounds
+        if self.root_path is not None:
+            for joint, (low, high) in self.position_bounds.items():
+                if joint in ROOT_JOINTS and any(not low <= endpoint[joint] <= high
+                                              for endpoint in (self.root_path.open, self.root_path.closed)):
+                    raise ValueError(f'{joint}: 拇指联动姿态超出视觉跟随限位，请调整联动姿态')
+        if self.collision_guard is not None:
+            for joint, bounds in self.position_bounds.items():
+                mapping = mappings[joint]
+                for offset in bounds:
+                    if abs(mapping.offset(mapping.angle((mapping.start + offset) % 4096)) - offset) > 1e-6:
+                        raise ValueError(f'{joint}: 视觉跟随限位超出防碰撞实测角度范围')
         bus = bus_for(hand, 'vision_follow')
         timeouts = (bus.serial.timeout, getattr(bus.serial, 'write_timeout', None))
         self.hand, self.mappings, self.skipped = hand, mappings, skipped
@@ -406,7 +457,7 @@ class LegacyFollowBridge(FollowBridge):
         check_direction = self.settings.get('check_motion_direction', True)
         if type(check_direction) is not bool:
             raise ValueError('check_motion_direction must be boolean')
-        self.controllers = {joint: StepController(command_bus, limits, check_direction=check_direction)
+        self.controllers = {joint: StepController(command_bus, motion_limits, check_direction=check_direction)
                             for joint in mappings}
         self.reversal_gate = ReversalGate()
         for controller in self.controllers.values():
@@ -492,6 +543,13 @@ class LegacyFollowBridge(FollowBridge):
                 count_budget = dt * self.motor_speed
                 model = next((m.model for m in self.mappings.values() if getattr(m, 'model', None) is not None), None)
                 angles = accept_visual_angles(frame.targets, self._accepted_angles, self.visual_deadband_deg)
+                middle = self.mappings.get('thumb_mcp')
+                if isinstance(middle, DemonstrationMapping):
+                    value = frame.targets['thumb_mcp']
+                    if value <= middle.low_deg or value >= middle.high_deg:
+                        # Reaching either taught endpoint must clear a small
+                        # residual bend held by the normal visual deadband.
+                        angles['thumb_mcp'] = value
                 self._visual = {joint: (value, angles[joint]) for joint, value in frame.targets.items()}
                 desired = dict(angles)
                 if model is not None:
@@ -530,7 +588,8 @@ class LegacyFollowBridge(FollowBridge):
                         # Work in calibrated encoder counts: degrees/count differ
                         # by joint and even by segment in measured mappings.
                         offset = mapping.offset(previous)
-                        change = smooth_speed_step(mapping.offset(angle) - offset, alpha, count_budget)
+                        wanted = self.bounded_offset(joint, mapping.offset(angle))
+                        change = smooth_speed_step(wanted - offset, alpha, count_budget)
                         self.targets[joint] = angle_at_offset(mapping, offset + change)
                 self.last_time, self.last_sequence = now, frame.sequence
         with self.hand.motor_client._bus_lock:
@@ -540,6 +599,10 @@ class LegacyFollowBridge(FollowBridge):
             collision_positions = None
             collision_speed = None
             if self.collision_guard is not None:
+                for joint in self.position_bounds:
+                    mapping = self.mappings[joint]
+                    target = self.bounded_offset(joint, mapping.offset(self.targets[joint]))
+                    self.targets[joint] = angle_at_offset(mapping, target)
                 # No motor keeps driving during the full pose read/check batch.
                 for controller in self.controllers.values():
                     controller.halt()
@@ -575,11 +638,17 @@ class LegacyFollowBridge(FollowBridge):
                 if paused:
                     self.targets[joint] = mapping.angle(position)
                 target = offset if missing_tip else mapping.offset(self.targets[joint])
+                target = self.bounded_offset(joint, target)
                 error = target - offset
+                # A joint starting outside this narrower visual range must
+                # enter it, rather than stop just outside on the usual deadband.
+                outside_visual_range = offset != self.bounded_offset(joint, offset)
+                tolerance = 0 if outside_visual_range else self.deadband_counts
                 sign = 1 if error > 0 or (error == 0 and target >= mapping.span - mapping.margin) else -1
-                blocked = controller.limits.distance_to_limit(position, sign, (mapping.start, mapping.span)) <= controller.limits.MARGIN
+                motion_arc = controller.limits.arc_for(mapping.motor, controller.directions)
+                blocked = controller.limits.distance_to_limit(position, sign, motion_arc) <= controller.limits.MARGIN
                 reversal_wait = False
-                if paused or abs(error) <= self.deadband_counts or blocked:
+                if paused or abs(error) <= tolerance or blocked:
                     controller.halt()
                     self.reversal_gate.reset(joint)
                 else:
@@ -606,7 +675,7 @@ class LegacyFollowBridge(FollowBridge):
                         # A moving target can pull away again after braking.
                         if speed > 300 and abs(error) <= brake + (self.deadband_counts if controller.speed == 60 else 0):
                             speed = 60
-                        distance = controller.limits.distance_to_limit(position, sign, (mapping.start, mapping.span))
+                        distance = controller.limits.distance_to_limit(position, sign, motion_arc)
                         if distance < controller.limits.MARGIN + speed * .5 + 5:
                             controller.slowed.add(mapping.motor)
                             speed = min(30, speed)
@@ -615,7 +684,7 @@ class LegacyFollowBridge(FollowBridge):
                             controller.bus.sync_speed([mapping.motor], speed * sign)
                 target_counts = round(mapping.start + target) % 4096
                 sampled = monotonic()
-                reached = abs(error) <= self.deadband_counts
+                reached = abs(error) <= tolerance
                 timing = self._target_timing.get(joint)
                 if paused or blocked or reversal_wait:
                     self._target_timing.pop(joint, None)
@@ -654,6 +723,10 @@ class LegacyFollowBridge(FollowBridge):
                     fixed_root=joint in self.fixed_roots,
                     moving=bool(controller.active))
 
+    def bounded_offset(self, joint, offset):
+        bounds = self.position_bounds.get(joint)
+        return offset if bounds is None else max(bounds[0], min(bounds[1], offset))
+
     @property
     def status(self):
         motors = ', '.join(str(mid) for mid in self.motor_ids)
@@ -670,6 +743,19 @@ class LegacyFollowBridge(FollowBridge):
                 + (' / 等待换向停稳：' + ', '.join(reversing) if reversing else '')
                 + (' / ' + self.collision_guard.message if self.collision_guard is not None else '')
                 + (' / Limit reached: ' + ', '.join(limited) if limited else ''))
+
+    def pause_tracking(self):
+        """Stop every velocity now, retaining setup only for the visual lease."""
+        if not self.hand.is_connected() or self._cancelled():
+            raise ValueError('Following stopped or disconnected')
+        with self.hand.motor_client._bus_lock:
+            self.bus.sync_speed(self.motor_ids, 0)
+            for controller in self.controllers.values():
+                controller.active.clear()
+                controller.continuous = False
+        # The first recovered frame must replace the old target before motion.
+        self.last_sequence = None
+        self.last_time = monotonic() - 1 / self.settings['command_hz']
 
     def stop(self):
         self.active = False
@@ -714,10 +800,13 @@ class LegacyFollowWorker(FollowWorker):
         motor_faults = {joint: dict(controller.last_fault)
                         for joint, controller in self.bridge.controllers.items()
                         if controller.last_fault is not None}
-        frame, _ = self.tracker.snapshot()
+        frame, tracking_message = self.tracker.snapshot()
         record = dict(monotonic_s=now, phase=phase, message=message,
                           feedback=feedback, motor_faults=motor_faults, loop_ms=self.loop_ms,
                           start_count=self.start_count, last_tracking_pause=self.last_tracking_pause,
+                          resume_count=self.resume_count, tracking_message=tracking_message,
+                          target_available=frame is not None and frame.targets is not None,
+                          confidence=None if frame is None else frame.confidence,
                           frame_sequence=None if frame is None else frame.sequence,
                           frame_age_ms=None if frame is None else (now - frame.timestamp) * 1000,
                           processing_ms=None if frame is None else frame.processing_ms,

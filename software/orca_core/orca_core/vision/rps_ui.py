@@ -8,21 +8,31 @@ from ..utils.timing import monotonic
 from ..utils.tk_display import focus_in_window
 from .gesture_ui import draw_gesture
 from .gestures import GestureMatch, GestureStabilizer, classify, load_samples
-from .pretrained_gestures import validated_gesture
+from .pretrained_gestures import LABELS, validated_gesture
 from .rps_game import CHOICES, RPSGame
 
 
 _CAMERA_CHOICES = {'Closed_Fist': 'Rock', 'Open_Palm': 'Paper', 'Victory': 'Scissors'}
 _ROUND_ACTIVE = ('countdown', 'waiting', 'moving')
 _RESULT_PAUSE_S = .6
+_CHOICE_LABELS = {'Rock': '石头', 'Paper': '布', 'Scissors': '剪刀'}
 
 
 def classify_game_gesture(frame, samples):
     label, score = validated_gesture(frame.gesture, frame.gesture_score)
     if label in _CAMERA_CHOICES:
         return GestureMatch(_CAMERA_CHOICES[label], score, 'mediapipe')
+    if label is not None:
+        return None
     raw = classify(frame.world_landmarks, frame.image_landmarks, samples, paper_thumb_optional=True)
     return raw if raw and raw.label in CHOICES else None
+
+
+def preview_gesture(frame, game_match):
+    if game_match is not None:
+        return GestureMatch(_CHOICE_LABELS[game_match.label], game_match.similarity, game_match.source)
+    label, score = validated_gesture(frame.gesture, frame.gesture_score)
+    return GestureMatch(LABELS[label], score, 'mediapipe') if label else None
 
 
 class RPSPage(ttk.Frame):
@@ -36,6 +46,7 @@ class RPSPage(ttk.Frame):
         self.samples = []
         self.stabilizer = GestureStabilizer()
         self.match = None
+        self.preview_match = None
         self._sequence = None
         self._image = self._image_size = self._image_sequence = None
         self._preview_size = None
@@ -49,6 +60,7 @@ class RPSPage(ttk.Frame):
         self._next_ready = 0
         self._capture_started = False
         self.camera_status = tk.StringVar(self, '相机未开启')
+        self.live_gesture = tk.StringVar(self, '当前识别：等待手部入镜')
         self.readiness = tk.StringVar(self, '请先连上机械手，并保存三个姿态：rock（石头）、paper（布）、scissors（剪刀）。')
         self.status = tk.StringVar(self, '点击“开始一局”，倒计时结束后保持手势。')
         self.choices = tk.StringVar(self, '你：—     灵巧手：—')
@@ -63,6 +75,7 @@ class RPSPage(ttk.Frame):
         ttk.Label(self, textvariable=self.status, font=('Segoe UI', 17, 'bold'),
                   wraplength=p(760)).pack(anchor='w', pady=p(6))
         ttk.Label(self, textvariable=self.choices, font=('Segoe UI', 12)).pack(anchor='w', pady=(0, p(6)))
+        ttk.Label(self, textvariable=self.live_gesture, font=('Segoe UI', 13, 'bold')).pack(anchor='w', pady=(0, p(6)))
         ttk.Label(self, textvariable=self.readiness, wraplength=p(680)).pack(anchor='w', pady=(0, p(4)))
         dock = ttk.Frame(self)
         dock.pack(side='bottom', fill='x')
@@ -85,6 +98,11 @@ class RPSPage(ttk.Frame):
     def on_show(self):
         self.tracker = self.tracker_provider()
         self._next_ready = 0
+        try:
+            self.samples = [sample for sample in load_samples(self.settings_path)
+                            if sample['name'] in CHOICES and sample['side'] == 'Right']
+        except (ValueError, OSError):
+            self.samples = []
         self.start_camera()
 
     def start_camera(self):
@@ -102,6 +120,8 @@ class RPSPage(ttk.Frame):
     def _reset_recognition(self):
         self.stabilizer.reset()
         self.match, self._sequence = None, None
+        self.preview_match = None
+        self.live_gesture.set('当前识别：等待手部入镜')
         self.canvas.delete('gesture')
 
     def _fresh(self, frame, now):
@@ -159,7 +179,7 @@ class RPSPage(ttk.Frame):
             self._reset_recognition()
             self._capture_started = False
             self.game.start(now)
-            self.choices.set('你：—     灵巧手：已选招，等待揭晓')
+            self.choices.set('你（本局）：—     灵巧手：已随机选招，等待揭晓')
             self.status.set('准备出拳：3')
         except Exception as exc:
             self.status.set(str(exc))
@@ -236,6 +256,22 @@ class RPSPage(ttk.Frame):
     def tick(self, frame, now):
         """Advance one UI observation; motion requests happen only once per round."""
         self._try_restart()
+        # Preview is independent of round eligibility, including restart waits.
+        fresh = self._fresh(frame, now)
+        raw = None
+        if fresh:
+            try:
+                raw = classify_game_gesture(frame, self.samples)
+                self.preview_match = preview_gesture(frame, raw)
+            except (ValueError, TypeError):
+                self.preview_match = None
+            if self.preview_match is not None:
+                self.live_gesture.set(f'当前识别：{self.preview_match.label}（{self.preview_match.similarity:.0%}）')
+            else:
+                self.live_gesture.set('当前识别：未识别的手势')
+        else:
+            self.preview_match = None
+            self.live_gesture.set('当前识别：等待清晰的单手画面')
         if self._restart_requested:
             return
         # Keep the worker's concrete fault before checking generic connection state.
@@ -251,9 +287,8 @@ class RPSPage(ttk.Frame):
                     return
                 else:
                     self.game.complete(True)
-                    self.status.set(self.game.message)
-                    self._render_scores()
-                    self._return_at = now + _RESULT_PAUSE_S
+                    if self.game.phase == 'result':
+                        self._show_result(now)
         if self._return_at is not None and now >= self._return_at:
             self._return_at = None
             try:
@@ -264,7 +299,6 @@ class RPSPage(ttk.Frame):
                 self.status.set(f'{self.game.message} 正在返回默认姿态…')
             except Exception as exc:
                 self.status.set(f'{self.game.message} 返回默认姿态失败：{exc}')
-        fresh = self._fresh(frame, now)
         if self.game.phase in _ROUND_ACTIVE:
             state, _, hand = self.controller.snapshot()
             own_motion = state == 'recovering' and self._motion_token is not None
@@ -277,14 +311,15 @@ class RPSPage(ttk.Frame):
                 return
             # Require stability entirely after the countdown, not an old held label.
             if now >= self.game.reveal_at and not self._capture_started:
-                self._reset_recognition()
+                self.stabilizer.reset()
+                self.match, self._sequence = None, None
                 self._capture_started = True
         if not fresh:
-            self._reset_recognition()
+            self.stabilizer.reset()
+            self.match, self._sequence = None, None
         elif frame.sequence != self._sequence:
             self._sequence = frame.sequence
             try:
-                raw = classify_game_gesture(frame, self.samples)
                 if (self.game.phase in ('countdown', 'waiting')
                         and frame.timestamp < self.game.reveal_at):
                     raw = None
@@ -292,8 +327,7 @@ class RPSPage(ttk.Frame):
             except (ValueError, TypeError):
                 self._reset_recognition()
         if self.game.phase in ('countdown', 'waiting'):
-            robot = self.game.update(now, self.match.label if fresh and self.match else None,
-                                     frame.timestamp if fresh else None)
+            robot = self.game.take_robot_move(now)
             if robot is not None:
                 try:
                     current = load_game_poses(self._round_hand, self.settings_path)
@@ -303,14 +337,27 @@ class RPSPage(ttk.Frame):
                 except Exception as exc:
                     self.stop(f'出招失败，不计分：{exc}')
                     return
-                self.choices.set(f'你：{self.game.human}     灵巧手：{robot}')
-                self.status.set(f'已识别 {self.game.human}，灵巧手正在出 {robot}…')
+                self.choices.set(f'你（本局）：等待锁定     灵巧手（随机）：{_CHOICE_LABELS[robot]}')
+            self.game.update(now, self.match.label if fresh and self.match else None,
+                             frame.timestamp if fresh else None)
+            if self.game.human is not None:
+                self.choices.set(f'你（本局）：{_CHOICE_LABELS[self.game.human]}     '
+                                 f'灵巧手（随机）：{_CHOICE_LABELS[self.game.robot]}')
+            if self.game.phase == 'result':
+                self._show_result(now)
+            elif self.game.phase == 'moving':
+                self.status.set(f'已锁定你出{_CHOICE_LABELS[self.game.human]}，等待灵巧手完成动作…')
             elif self.game.phase == 'countdown':
                 self.status.set(f'准备出拳：{max(1, math.ceil(self.game.reveal_at - now))}')
             elif self.game.phase == 'waiting':
                 self.status.set(f"""出拳！保持石头/剪刀/布别动（还有 {max(0, math.ceil(self.game.deadline - now))} 秒）""")
             elif self.game.phase == 'cancelled':
                 self.stop('没看清你出的是石头、剪刀还是布，本局作废，不计分。')
+
+    def _show_result(self, now):
+        self.status.set(self.game.message)
+        self._render_scores()
+        self._return_at = now + _RESULT_PAUSE_S
 
     def _preview(self, frame, now):
         size = (max(1, self.canvas.winfo_width()), max(1, self.canvas.winfo_height()))
@@ -331,7 +378,7 @@ class RPSPage(ttk.Frame):
             except Exception as exc:
                 self.camera_status.set(f'画面显示失败：{exc}')
         if self._fresh(frame, now) and frame.sequence == self._image_sequence:
-            draw_gesture(self.canvas, frame, self.match, self._image_size)
+            draw_gesture(self.canvas, frame, self.preview_match, self._image_size)
         else:
             self.canvas.delete('gesture')
 

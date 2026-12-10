@@ -101,8 +101,8 @@ def test_follow_consumes_learned_targets_with_slew_limit_and_stops_on_edit(hand,
         bridge.step(frame(settings, {'index_pip': 70}, stamp=now), now)
         after = bridge.targets['index_pip']
         assert wanted <= after < before
-        assert before - after <= settings['max_joint_speed_deg_s'] / settings['command_hz'] + 1e-8
-        data['poses'][0]['name'] = 'edited'
+        assert mapping.offset(before) - mapping.offset(after) <= bridge.motor_speed * .06 + 1e-8
+        data['poses'][0]['joints']['index_pip']['position'] += 20
         save_store(recorded_settings, data)
         now = monotonic()
         bridge.last_time = now - .06
