@@ -37,12 +37,12 @@ def test_sampler_uses_unique_frames_median_and_stability():
 
 def test_sampler_rejects_stale_duplicate_input_but_accepts_noisy_angles():
     sampler = PoseSampler(sampler_settings(), 10)
-    with pytest.raises(ValueError, match='过期'):
+    with pytest.raises(ValueError, match='stale'):
         sampler.add(visual(20, 0, 9), 10)
     sampler = PoseSampler(sampler_settings(), 10)
     for i in range(30):
         sampler.add(visual(20, 0, 10+i*.1), 10+i*.1)
-    with pytest.raises(ValueError, match='有效画面不够'):
+    with pytest.raises(ValueError, match='Not enough valid frames'):
         sampler.add(visual(20, 0, 13), 13)
     sampler = PoseSampler(sampler_settings(), 10)
     for i in range(30):
@@ -110,10 +110,10 @@ def test_interpolation_wraps_and_clamps_to_demonstration_range(reverse):
 
 
 @pytest.mark.parametrize('pairs, message', [
-    ([(10, 1100)], '两个'),
-    ([(10, 1100), (11, 1400)], '位置却差很大'),
-    ([(10, 1100), (40, 1400), (70, 1300)], '方向'),
-    ([(10, 1100), (40, 1100)], '变化不足'),
+    ([(10, 1100)], 'two'),
+    ([(10, 1100), (11, 1400)], 'conflicting motor positions'),
+    ([(10, 1100), (40, 1400), (70, 1300)], 'directions conflict'),
+    ([(10, 1100), (40, 1100)], 'travel is insufficient'),
 ])
 def test_invalid_mapping_is_not_extrapolated(pairs, message):
     with pytest.raises(ValueError, match=message):
@@ -192,10 +192,10 @@ def test_changed_endpoint_or_source_rejects_demo(hand, recorded_settings):
     save_store(recorded_settings, data)
     _, maps, skipped = build_mappings(hand, settings, recorded_settings)
     assert maps == {}
-    assert '重新标定' in skipped['index_pip']
+    assert 'Calibrate again' in skipped['index_pip']
     data['poses'][0]['context']['source'] = 'different'
     save_store(recorded_settings, data)
-    with pytest.raises(ValueError, match='视觉后端'):
+    with pytest.raises(ValueError, match='vision backend'):
         build_mappings(hand, settings, recorded_settings)
     assert serial.writes == []
 
@@ -214,7 +214,7 @@ def test_read_pose_rejects_moving_motor_without_any_write(hand, recorded_setting
     def drift(_):
         hand.motor_client._pos[2] = 2250 * RAD_PER_COUNT
     monkeypatch.setattr('orca_core.vision.demonstration.time.sleep', drift)
-    with pytest.raises(ValueError, match='还在移动'):
+    with pytest.raises(ValueError, match='still moving'):
         read_pose(hand, settings, recorded_settings, sigs)
     assert serial.writes == []
 
@@ -263,7 +263,7 @@ def test_demo_and_collision_modes_never_silently_replace_each_other(hand, record
     bridge, settings, serial = make_bridge(hand, recorded_settings)
     install_demo(hand, settings, recorded_settings)
     monkeypatch.setattr('orca_core.vision.collision.readiness', lambda _: {'enabled': True})
-    with pytest.raises(ValueError, match='不能同时'):
+    with pytest.raises(ValueError, match='cannot be enabled together'):
         bridge.arm(hand, frame(settings))
     assert serial.writes == []
 
@@ -326,7 +326,7 @@ def test_demonstration_ui_capture_manual_return_read_save_enable(hand, recorded_
             demo.tick(frame(settings, {'index_pip': float(i)}, sequence=i, stamp=now[0]))
         assert demo.sample is not None and demo.positions is None and demo.sampler is None
         assert demo.sample['spreads']['index_pip'] == 27
-        assert '可以继续配对保存' in demo.status.get()
+        assert 'You can save the pairing' in demo.status.get()
         assert demo.preview.get_children()
         assert str(demo.read_button['state']) == 'normal'
         hand.motor_client._pos[2] = 1560 * RAD_PER_COUNT
@@ -379,7 +379,7 @@ def test_visual_capture_does_not_cross_reconnect(hand, recorded_settings):
         connection[2] = Mock()
         demo.read()
         assert not demo.reading
-        assert '重新连接' in demo.status.get()
+        assert 'reconnecting' in demo.status.get()
         assert serial.writes == []
     finally:
         page.close()

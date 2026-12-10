@@ -58,7 +58,7 @@ def check_motor_faults(client, motor_id):
         details = '; '.join(f'Motor {mid}: {fault.reason} / torque '
                             + ('released' if fault.torque_off_acknowledged else 'release unconfirmed')
                             for mid, fault in sorted(blocked.items()))
-        raise ValueError(f"""安全保护已锁定（{details}）。请检查相关电机，排查后重新连接。""")
+        raise ValueError(f"""Safety protection is latched ({details}). Inspect the affected motor and reconnect after resolving the fault.""")
 
 
 def record_failure(session, error):
@@ -142,7 +142,7 @@ def calibration_trial_bounds(hand, joint, settings_path, position):
         bounds = [pending.get('lower', {}).get('position_counts', 0),
                   pending.get('upper', {}).get('position_counts', 4095)]
     if not bounds[0] <= position <= bounds[1]:
-        raise ValueError(f"""当前位置（{position:.0f}）和已保存的端点对不上，操作前请先核对该电机的读数和限位记录。""")
+        raise ValueError(f"""The current position ({position:.0f}) conflicts with a saved endpoint. Check the motor reading and limit records before moving.""")
     return bounds
 
 
@@ -266,7 +266,7 @@ class CommissioningSession:
                 raise RuntimeError('Cannot release all motors before commissioning')
             before = self.read()
             if not self.position_allowed(before):
-                raise ValueError(f"""电机 {self.mid} 的当前位置（{before:.0f}）超出已记录的限位 {self.low}～{self.high}，操作已拦截。请核对编码器读数和限位记录。""")
+                raise ValueError(f'Motor {self.mid}: current position {before:.0f} is outside recorded limits {self.low}..{self.high}. Motion was blocked. Check the encoder reading and limit records.')
             self.client.prepare_manual_velocity(self.mid, self.allow_mode_change)
             after = self.read()
             if abs(after - before) > 4:

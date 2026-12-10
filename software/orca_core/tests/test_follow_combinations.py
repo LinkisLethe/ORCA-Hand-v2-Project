@@ -142,7 +142,7 @@ def test_direction_check_can_be_disabled_without_disabling_limit_or_camera_stop(
         hand.motor_client._pos[2] = ((mapping.start + mapping.margin) % 4096) * RAD_PER_COUNT
         bridge.step(frame(settings))
         assert serial.registers[2][46] == 0
-        with pytest.raises(ValueError, match='过期'):
+        with pytest.raises(ValueError, match='stale'):
             bridge.step(frame(settings, stamp=monotonic() - 1))
     finally:
         bridge.stop()

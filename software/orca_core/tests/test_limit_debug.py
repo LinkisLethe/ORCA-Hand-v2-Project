@@ -29,16 +29,16 @@ def test_text_endpoints_are_default_references(settings_path):
     assert session.enabled
     assert session.endpoints[2]['endpoints'][1]['single_turn_angle_deg'] == 272.109
     sample(session)
-    assert session.pop_event()['reasons'] == ('\u5411\u5916',)
+    assert session.pop_event()['reasons'] == ('Outward',)
 
 
-def test_english_mark_preserves_legacy_direction_and_reloads(settings_path):
+def test_english_mark_saves_english_direction_and_reloads(settings_path):
     from orca_core.utils.record_labels import direction_label, joint_label
     session = LimitDebugSession(settings_path, [2])
     sample(session, counts=3050)
     result = session.mark_limit(2, 'Outward', 'Measured limit', now=10.1)
     assert result['reference_updated']
-    assert result['direction'] == '\u5411\u5916'
+    assert result['direction'] == 'Outward'
     restored = LimitDebugSession(settings_path, [2])
     endpoint = restored.endpoints[2]['endpoints'][1]
     assert endpoint['position_counts'] == 3050
@@ -54,7 +54,7 @@ def test_off_disables_events_records_and_persists_after_restart(settings_path):
     sample(session, stamp=11)
     assert session.latest() == {}
     with pytest.raises(ValueError, match='Debug is off'):
-        session.mark_limit(2, '\u5411\u5916', now=11)
+        session.mark_limit(2, 'Outward', now=11)
     assert not session.records_path.exists()
     assert not LimitDebugSession(settings_path, [2]).enabled
     session.set_enabled(True)
@@ -82,7 +82,7 @@ def test_mark_captures_click_time_current_history_and_overrides_only_matching_di
     sample(session, current=100)
     event = session.pop_event()
     sample(session, counts=3050, current=200, stamp=10.2)
-    record = session.mark_limit(2, '\u5411\u5916', 'Measured limit confirmed', now=10.3)
+    record = session.mark_limit(2, 'Outward', 'Measured limit confirmed', now=10.3)
     assert event['sample']['current_ma'] == 100
     assert record['sample']['current_ma'] == 200
     assert record['statistics']['peak_abs_current_ma'] == 200
@@ -92,10 +92,10 @@ def test_mark_captures_click_time_current_history_and_overrides_only_matching_di
     assert stored['note'] == 'Measured limit confirmed'
     restored = LimitDebugSession(settings_path, [2])
     points = {p['direction']: p for p in restored.endpoints[2]['endpoints']}
-    assert points['\u5411\u5185']['position_counts'] == 1559
-    assert points['\u5411\u5916']['position_counts'] == 3050
-    assert points['\u5411\u5916']['current_at_mark_ma'] == 200
-    assert points['\u5411\u5916']['source'] == 'operator_mark'
+    assert points['Inward']['position_counts'] == 1559
+    assert points['Outward']['position_counts'] == 3050
+    assert points['Outward']['current_at_mark_ma'] == 200
+    assert points['Outward']['source'] == 'operator_mark'
     assert (settings_path.parent / 'servo_limits.json').read_bytes() == baseline
 
 
@@ -103,27 +103,48 @@ def test_repeated_marks_append_history_but_latest_reference_wins(settings_path):
     session = LimitDebugSession(settings_path, [2])
     for stamp, counts in [(10, 3050), (11, 3040)]:
         sample(session, counts=counts, stamp=stamp)
-        session.mark_limit(2, '\u5411\u5916', now=stamp)
+        session.mark_limit(2, 'Outward', now=stamp)
     assert len(session.records_path.read_text(encoding='utf-8').splitlines()) == 2
     restored = LimitDebugSession(settings_path, [2])
     assert restored.endpoints[2]['observed_max_counts'] == 3040
+
+
+def test_legacy_references_are_loaded_and_new_marks_use_english(settings_path):
+    from orca_core.utils.record_labels import _LEGACY_DIRECTIONS
+
+    path = settings_path.parent / 'servo_limits.json'
+    data = json.loads(path.read_text(encoding='utf-8'))
+    for motor in data['motors']:
+        for endpoint in motor['endpoints']:
+            endpoint['direction'] = _LEGACY_DIRECTIONS.get(endpoint['direction'], endpoint['direction'])
+    path.write_text(json.dumps(data), encoding='utf-8')
+    session = LimitDebugSession(settings_path, [2])
+    session.overrides_path.write_text(json.dumps({'2': {
+        _LEGACY_DIRECTIONS['Outward']: {'position_counts': 3060, 'single_turn_angle_deg': 268.945}}}),
+        encoding='utf-8')
+    session = LimitDebugSession(settings_path, [2])
+    assert session.endpoints[2]['observed_max_counts'] == 3060
+    sample(session, counts=3050)
+    assert session.mark_limit(2, 'Outward', now=10)['reference_updated']
+    assert set(json.loads(session.overrides_path.read_text())['2']) == {'Outward'}
+    assert LimitDebugSession(settings_path, [2]).endpoints[2]['observed_max_counts'] == 3050
 
 
 def test_stale_or_invalid_feedback_cannot_be_marked(settings_path):
     session = LimitDebugSession(settings_path, [2])
     sample(session)
     with pytest.raises(ValueError, match='fresh feedback'):
-        session.mark_limit(2, '\u5411\u5916', now=11)
+        session.mark_limit(2, 'Outward', now=11)
     session.invalidate('serial timeout')
     with pytest.raises(ValueError, match='fresh feedback'):
-        session.mark_limit(2, '\u5411\u5916', now=10.1)
+        session.mark_limit(2, 'Outward', now=10.1)
     assert not session.records_path.exists()
 
 
 def test_demo_is_separate_from_real_records_and_overrides(settings_path):
     demo = LimitDebugSession(settings_path, [2], demo=True)
     sample(demo, counts=3000)
-    demo.mark_limit(2, '\u5411\u5916', now=10)
+    demo.mark_limit(2, 'Outward', now=10)
     real = LimitDebugSession(settings_path, [2])
     assert not real.records_path.exists()
     assert not real.overrides_path.exists()
@@ -143,7 +164,7 @@ def test_failed_override_write_does_not_hide_successful_log(settings_path, monke
     session = LimitDebugSession(settings_path, [2])
     sample(session)
     monkeypatch.setattr(session, '_write_json_atomic', Mock(side_effect=OSError('disk error')))
-    record = session.mark_limit(2, '\u5411\u5916', now=10)
+    record = session.mark_limit(2, 'Outward', now=10)
     assert 'disk error' in record['reference_update_error']
     assert session.records_path.exists()
     assert session.endpoints[2]['observed_max_counts'] == 3096
@@ -159,7 +180,7 @@ def test_sampler_uses_feedback_time_and_never_sends_commands(settings_path):
         sampler.sample_once()
         assert session.latest()[2]['monotonic_s'] == client.feedback_timestamps[2]
         assert not client._torque_enabled[2]
-        record = session.mark_limit(2, '\u5411\u5916')
+        record = session.mark_limit(2, 'Outward')
         assert record['sample']['current_ma'] == 123
         assert not client._load_detectors  # no guessed protection thresholds
         session.set_enabled(False)
@@ -183,7 +204,7 @@ def test_tk_window_popup_toggle_and_mark(settings_path):
         window.refresh()
         assert window.popup is not None
         assert root.grab_current() is None
-        window._mark(2, '\u5411\u5916', 'GUI test')
+        window._mark(2, 'Outward', 'GUI test')
         assert session.records_path.exists()
         assert window.popup is None
         window.enabled.set(False)

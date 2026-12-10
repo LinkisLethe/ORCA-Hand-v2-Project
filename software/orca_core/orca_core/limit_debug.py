@@ -43,11 +43,16 @@ class LimitDebugSession:
         source = self.settings_path.parent / self.settings['limits_file']
         raw = json.loads(source.read_text(encoding='utf-8'))
         self.endpoints = {int(m['id']): m for m in raw['motors'] if int(m['id']) in self.motor_ids}
+        for motor in self.endpoints.values():
+            for endpoint in motor['endpoints']:
+                endpoint['direction'] = direction_key(endpoint['direction'])
         name = 'demo_records_file' if demo else 'records_file'
         self.records_path = (self.settings_path.parent / self.settings[name]).resolve()
         override_key = 'demo_overrides_file' if demo else 'overrides_file'
         self.overrides_path = (self.settings_path.parent / self.settings[override_key]).resolve()
         self.overrides = json.loads(self.overrides_path.read_text(encoding='utf-8')) if self.overrides_path.exists() else {}
+        self.overrides = {mid: {direction_key(direction): reference for direction, reference in directions.items()}
+                          for mid, directions in self.overrides.items()}
         for mid, directions in self.overrides.items():
             for direction, reference in directions.items():
                 self._apply_reference(int(mid), direction, reference)

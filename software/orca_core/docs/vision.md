@@ -13,7 +13,7 @@ The tracking preview now uses Google's pretrained MediaPipe Gesture Recognizer
 bundle for both landmarks and gesture classes. No user training samples are
 required. Labels include Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up,
 Victory and ILoveYou. The UI shows Chinese labels and model confidence at 0.6 or
-higher; unsupported poses (including OK in this stock model) show 未识别. Hand
+higher; unsupported poses (including OK in this stock model) show Unknown. Hand
 loss and stale frames clear labels. These labels are display-only; continuous
 motor following still uses the 16 retargeted angles and existing motor limits.
 
@@ -295,7 +295,7 @@ direction; the adapter never substitutes the shortest encoder path.
 Before reversing a previously driven joint, the adapter holds zero speed until
 fresh encoder feedback stays within a 3-count range for at least 100 ms. This
 also applies after a target-deadband stop. The nonblocking wait affects only that
-joint, appears as “等待换向停稳”, and retains the original unexpected-direction
+joint, appears as "Waiting for reversal to settle", and retains the original unexpected-direction
 fault threshold, frame lease and limit checks. First motion and same-direction
 motion have no extra settling delay.
 The workstation now sets `check_motion_direction: false` for camera following,
@@ -437,8 +437,8 @@ These readings can help distinguish startup from reversal; a small reverse
 reading alone does not establish whether the cause is inertia, tendon coupling
 or a hardware fault.
 
-To calibrate spread directions, save two paired demonstrations named `手指并拢`
-and `手指张开`. For each, capture the human right hand, manually match the robot
+To calibrate spread directions, save two paired demonstrations named `Fingers together`
+and `Fingers spread`. For each, capture the human right hand, manually match the robot
 pose, then read and save its encoders. Include the thumb's inward/outward spread.
 Run `python scripts/calibrate_visual_spread.py` to preview all five mappings, then
 add `--apply` to save them to `vision_legacy_mapping.json`. Only those two named

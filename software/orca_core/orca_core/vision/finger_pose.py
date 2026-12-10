@@ -14,11 +14,11 @@ def finger_angles(world):
     """Estimate each joint independently; remove lateral spread from MCP flexion."""
     points = np.asarray(world, dtype=float)
     if points.shape != (21, 3) or not np.isfinite(points).all():
-        raise ValueError('没看全你的手，需要完整的 21 个三维手部关键点。')
+        raise ValueError('The full hand is not visible. All 21 three-dimensional hand landmarks are required.')
     lateral = points[17] - points[5]
     width = np.linalg.norm(lateral)
     if width < 1e-8:
-        raise ValueError('手掌骨架点重叠了，请调整手的位置后再试。')
+        raise ValueError('Palm landmarks overlap. Reposition your hand and try again.')
     lateral /= width
     result = {}
     for finger, base in FINGER_BASES.items():
@@ -53,7 +53,7 @@ def load_finger_path(hand, settings, limits, settings_path=None):
     if choice is None:
         return None
     if not set(JOINTS) <= set(settings['joint_mapping']):
-        raise ValueError('逐指跟随需要四指的8个屈伸关节')
+        raise ValueError('Per-finger following requires all eight flexion joints of the four fingers')
     poses = reference_pair(hand, choice)
     paired, arcs, skipped = [{}, {}], {}, {}
     for joint in JOINTS:
@@ -61,7 +61,7 @@ def load_finger_path(hand, settings, limits, settings_path=None):
         key = str(motor)
         rows = [pose['motors'].get(key) for pose in poses]
         if any(row is None for row in rows):
-            raise ValueError(f'四指参考姿态缺少 {joint} 的电机位置')
+            raise ValueError(f'The four-finger reference pose is missing motor positions for {joint} ')
         if not all(isinstance(row, dict) for row in rows):
             raise ValueError(f'Motor {motor}: invalid parameters')
         reason = next((issue for row in rows
@@ -74,7 +74,7 @@ def load_finger_path(hand, settings, limits, settings_path=None):
             target = validate_motors(hand, limits, {key: row}, check_signature=True)[key]
             pair[joint] = LegacyLimits.position_offset(target['position_counts'], arcs[joint])
     if any(abs(paired[1][j] - paired[0][j]) < 20 for j in arcs):
-        raise ValueError('四指参考姿态的张开/握拳位置过于接近')
+        raise ValueError('Open and closed positions in the four-finger reference poses are too close')
     calibrated = {}
     if settings_path is not None:
         axis_maps, _ = build_axis_mappings(hand, settings, settings_path, limits)
@@ -87,7 +87,7 @@ def load_finger_path(hand, settings, limits, settings_path=None):
             joint not in JOINTS or not joint.endswith('_pip')
             or type(angle) not in (int, float) or not 0 <= angle < 90
             for joint, angle in tip_open_deg.items()):
-        raise ValueError('指尖伸直角度需要填写四指末端关节及 0 到 90 度之间的数值。')
+        raise ValueError('Straight fingertip angles require four-finger tip joint names and values from 0 to 90 degrees.')
     path = FingerPosePath(paired, arcs, skipped, tip_open_deg)
     path.calibrated = calibrated
     return path

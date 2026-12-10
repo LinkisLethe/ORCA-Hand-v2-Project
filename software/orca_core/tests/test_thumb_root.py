@@ -85,9 +85,9 @@ def test_resolves_saved_pair_rejects_changed_calibration_without_writes(hand, re
 def test_root_path_missing_visual_reference_fails_before_arming(hand, recorded_settings):
     bridge, settings, serial, _ = install_path(hand, recorded_settings)
     settings['joint_mapping'] = {j: settings['joint_mapping'][j] for j in ('thumb_cmc', 'thumb_abd')}
-    with pytest.raises(ValueError, match='没有四指屈伸目标'):
+    with pytest.raises(ValueError, match='no four-finger flexion targets'):
         build_mappings(hand, settings, recorded_settings)
-    with pytest.raises(ValueError, match='没有四指屈伸目标'):
+    with pytest.raises(ValueError, match='no four-finger flexion targets'):
         bridge.arm(hand, frame(settings))
     assert bridge.hand is None
     assert not serial.writes
@@ -104,7 +104,7 @@ def test_root_path_outside_measured_coverage_rejected_before_bus_setup(hand, rec
         [dict(position_counts=round(start + span * f) % 4096, angle_deg=angle)
          for f, angle in ((.45, 0), (.55, 45))])
     monkeypatch.setattr(CollisionGuard, 'create', lambda *a: SimpleNamespace(maps=mappings))
-    with pytest.raises(ValueError, match='实测角度覆盖范围'):
+    with pytest.raises(ValueError, match='measured collision-angle coverage'):
         bridge.arm(hand, frame(settings))
     assert bridge.hand is None
     assert not serial.writes

@@ -95,14 +95,14 @@ def test_fault_button_does_not_claim_waiting_for_hand(tmp_path, gui_root):
             stop=Mock(), close=Mock())
         view.after_cancel(view._after)
         view.refresh()
-        assert '故障暂停' in view.arm_button.cget('text')
-        assert '等待手部' not in view.arm_button.cget('text')
+        assert 'Fault paused' in view.arm_button.cget('text')
+        assert 'Waiting for a hand' not in view.arm_button.cget('text')
         assert 'mapping failed' in view.arming_status.get()
         assert view._auto_requested
         view.stop_follow()
         view.after_cancel(view._after)
         view.refresh()
-        assert view.arm_button.cget('text') == '开启实时跟随'
+        assert view.arm_button.cget('text') == 'Enable live following'
         assert str(view.arm_button.cget('state')) == 'normal'
         assert not view._auto_requested
     finally:

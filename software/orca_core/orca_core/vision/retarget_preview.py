@@ -110,9 +110,9 @@ class RetargetPreview:
                 self.canvas.delete('preview')
                 self.canvas.create_image(width / 2, height / 2, image=self.image, tags='preview')
             except (ImportError, FileNotFoundError):
-                self.error = 'ORCA 模型资源未就绪'
+                self.error = 'ORCA model assets are not ready'
             except Exception as exc:
-                self.error = f'ORCA 模型预览失败：{exc}'
+                self.error = f'ORCA model preview failed: {exc}'
             self.pending = None
             self.next_render = max(self.next_render, monotonic() + .05)
         now = monotonic()
@@ -125,7 +125,7 @@ class RetargetPreview:
                 self.pending = self.executor.submit(self._render, dict(pose), (width, height))
         self.canvas.delete('preview_status')
         if self.error or angles is None or self.image is None:
-            message = self.error or ('等待有效骨架' if angles is None else '正在载入 ORCA 模型…')
+            message = self.error or ('Waiting for a valid skeleton' if angles is None else 'Loading ORCA model...')
             y = 24 if self.image is not None else height / 2
             self.canvas.create_text(width / 2, y, text=message, fill='#dce8f2',
                                     width=max(1, width - 24), tags='preview_status')

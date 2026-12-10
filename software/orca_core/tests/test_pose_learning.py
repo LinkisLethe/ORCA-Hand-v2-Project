@@ -60,7 +60,7 @@ def test_wrapped_feedback_and_unseen_pose_remain_bounded():
     assert mapping.offset(mapping.angle(3800)) == 20
     assert mapping.offset(mapping.angle(400)) == 480
     assert 20 <= model.predict(dict(index_mcp=-1000, middle_mcp=1000))['index_mcp'] <= 480
-    with pytest.raises(ValueError, match='无效'):
+    with pytest.raises(ValueError, match='(?i)invalid'):
         model.predict(dict(index_mcp=float('nan'), middle_mcp=0))
 
 
@@ -84,7 +84,7 @@ def test_learned_builder_recovers_recorded_targets_without_motor_writes(hand, re
     data['poses'][0]['joints']['index_pip']['signature']['span'] += 1
     save_store(recorded_settings, data)
     _, maps, skipped = build_mappings(hand, settings, recorded_settings)
-    assert not maps and '重新标定' in skipped['index_pip']
+    assert not maps and 'Calibrate again' in skipped['index_pip']
 
 
 def test_follow_consumes_learned_targets_with_slew_limit_and_stops_on_edit(hand, recorded_settings):
@@ -124,7 +124,7 @@ def test_new_demonstration_is_used_on_next_build_and_invalid_data_rejected(hand,
     assert (mapping.start + mapping.model.predict({'index_pip': 40})['index_pip']) % 4096 == pytest.approx(2300)
     extra['visual']['angles']['index_pip'] = True
     save_store(recorded_settings, data)
-    with pytest.raises(ValueError, match='无效'):
+    with pytest.raises(ValueError, match='(?i)invalid'):
         build_mappings(hand, settings, recorded_settings)
 
 

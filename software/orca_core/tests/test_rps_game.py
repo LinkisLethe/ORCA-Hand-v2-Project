@@ -83,8 +83,8 @@ def test_cancellation_and_restart_have_no_late_scoring(phase):
         game.update(3)
     if phase == 'moving':
         game.update(3.1, 'Paper', 3.1)
-    game.cancel('用户停止')
-    assert game.phase == 'cancelled' and game.message == '用户停止'
+    game.cancel('User stopped')
+    assert game.phase == 'cancelled' and game.message == 'User stopped'
     assert game.complete(True) is None
     assert not any(game.scores.values())
     game.start(10)
@@ -102,7 +102,7 @@ def test_restart_active_round_rejected_before_new_random_choice(phase):
         game.update(3)
     if phase == 'moving':
         game.update(3.1, 'Paper', 3.1)
-    with pytest.raises(ValueError, match='当前对局'):
+    with pytest.raises(ValueError, match='current round'):
         game.start(4)
     assert game.phase == phase
     choose.assert_called_once()
@@ -112,8 +112,8 @@ def test_failed_motion_and_late_success_never_count():
     game = RPSGame(lambda _: 'Scissors')
     game.start(0)
     game.update(3.2, 'Rock', 3.2)
-    assert game.complete(False, '电机未到达目标') is None
-    assert game.phase == 'cancelled' and game.message == '电机未到达目标'
+    assert game.complete(False, 'Motor did not reach target') is None
+    assert game.phase == 'cancelled' and game.message == 'Motor did not reach target'
     assert game.complete(True) is None
     assert not any(game.scores.values())
 
@@ -134,12 +134,12 @@ def test_scores_accumulate_across_rounds_and_reset_independently():
 
 def test_invalid_clock_or_choice_cannot_start_or_complete_round():
     game = RPSGame(lambda _: 'Unknown')
-    with pytest.raises(ValueError, match='出招无效'):
+    with pytest.raises(ValueError, match='Invalid robot move'):
         game.start(0)
     assert game.phase == 'idle'
     game = RPSGame(lambda _: 'Rock')
     for bad in (float('nan'), float('inf'), None, True):
-        with pytest.raises(ValueError, match='时间无效'):
+        with pytest.raises(ValueError, match='Invalid round start time'):
             game.start(bad)
     game.start(0)
     assert game.update(float('nan')) is None

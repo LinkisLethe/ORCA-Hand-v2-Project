@@ -17,7 +17,7 @@ from orca_core.vision.upstream import create_tracker
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--poses', nargs=2, default=['手指并拢', '手指张开'])
+    parser.add_argument('--poses', nargs=2, default=['Fingers together', 'Fingers spread'])
     parser.add_argument('--settings', type=Path, default=ROOT / 'vision_teleop.json')
     parser.add_argument('--config', default=str(ROOT / 'configs/sts3215-right/config.yaml'))
     parser.add_argument('--apply', action='store_true')

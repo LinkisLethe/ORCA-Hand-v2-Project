@@ -78,7 +78,7 @@ def test_no_hand_and_interrupted_stream_reject_capture():
     with pytest.raises(ValueError):
         sampler.add(None, 0)
     sampler.add(frame(0, 0), 0)
-    with pytest.raises(ValueError, match='画面中断'):
+    with pytest.raises(ValueError, match='frame stream interrupted'):
         sampler.add(frame(1, 1), 1)
 
 
@@ -89,7 +89,7 @@ def test_many_polls_of_one_frame_do_not_supply_training_observations():
         one = frame(index, stamp)
         for _ in range(20):
             assert sampler.add(one, stamp) is None
-    with pytest.raises(ValueError, match='有效帧不足'):
+    with pytest.raises(ValueError, match='Not enough valid frames'):
         sampler.add(frame(8, 3.0), 3.0)
 
 
@@ -98,14 +98,14 @@ def test_fast_burst_at_end_does_not_cover_enough_capture_time():
     for index in range(20):
         stamp = 2.5 + index * 0.02
         sampler.add(frame(index, stamp), stamp)
-    with pytest.raises(ValueError, match='有效帧不足'):
+    with pytest.raises(ValueError, match='Not enough valid frames'):
         sampler.add(frame(20, 3.0), 3.0)
 
 
 def test_changing_between_gestures_cannot_train_a_blended_template():
     sampler = GestureSampler(SETTINGS, 0, 'Three')
     shapes = [hand((0, 1, 2)) if index < 16 else hand() for index in range(31)]
-    with pytest.raises(ValueError, match='手势变化过大'):
+    with pytest.raises(ValueError, match='Gesture changed too much'):
         capture(sampler, shapes)
 
 

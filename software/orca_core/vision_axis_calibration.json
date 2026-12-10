@@ -3,7 +3,7 @@
   "poses": {
     "flex_open": {
       "id": "cf419950c00b4c92b53befaab5f68a29",
-      "name": "\u624b\u6307\u5b8c\u5168\u4f38\u5c55",
+      "name": "Fully extend fingers",
       "created_at": "2026-12-09T19:17:20.543648+00:00",
       "context": {
         "side": "right",
@@ -413,7 +413,7 @@
     },
     "flex_closed": {
       "id": "ea6b871dd43245e3b7295306f0819775",
-      "name": "\u624b\u6307\u7528\u529b\u63e1\u7d27",
+      "name": "Close fingers firmly",
       "created_at": "2026-12-09T19:18:16.504217+00:00",
       "context": {
         "side": "right",
@@ -823,7 +823,7 @@
     },
     "spread_open": {
       "id": "8620be4f25ac4f1f86da27c6c979a448",
-      "name": "\u624b\u6307\u5de6\u53f3\u53c9\u5f00",
+      "name": "Spread fingers sideways",
       "created_at": "2026-12-09T19:51:23.890464+00:00",
       "context": {
         "side": "right",
@@ -1107,7 +1107,7 @@
     },
     "spread_closed": {
       "id": "1f5eedbc26444385ada5070fdd1e18cd",
-      "name": "\u624b\u6307\u7d27\u5bc6\u8d34\u5408",
+      "name": "Fingers together",
       "created_at": "2026-12-09T19:48:02.815471+00:00",
       "context": {
         "side": "right",
@@ -1391,7 +1391,7 @@
     },
     "thumb_spread_near": {
       "id": "c0a95220972240cab41c0f65dce4b9a9",
-      "name": "\u62c7\u6307\u4fa7\u6446 \u00b7 \u9760\u62e2",
+      "name": "Thumb spread / Inward",
       "created_at": "2026-12-09T19:16:27.538039+00:00",
       "context": {
         "side": "right",
@@ -1566,7 +1566,7 @@
     },
     "thumb_spread_far": {
       "id": "d673c2896a9743138a455d45bea436c7",
-      "name": "\u62c7\u6307\u4fa7\u6446 \u00b7 \u5916\u5c55",
+      "name": "Thumb spread / Outward",
       "created_at": "2026-12-09T19:44:37.079001+00:00",
       "context": {
         "side": "right",

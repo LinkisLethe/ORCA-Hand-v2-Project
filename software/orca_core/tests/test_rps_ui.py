@@ -94,7 +94,7 @@ def test_one_throw_one_score_and_one_return_to_default_per_round(page):
     view.tick(None, now[0])
     view.tick(None, now[0])
     assert view.game.scores == dict(player=1, robot=0, draw=0)
-    assert '你赢了' in view.status.get()
+    assert 'You win' in view.status.get()
     assert controller.calls == ['s']
     now[0] += 1
     view.tick(None, now[0])
@@ -105,7 +105,7 @@ def test_one_throw_one_score_and_one_return_to_default_per_round(page):
     view.tick(None, now[0])
     assert controller.calls == ['s', None]
     assert view.game.scores == dict(player=1, robot=0, draw=0)
-    assert '已返回默认姿态' in view.status.get()
+    assert 'Returned to default pose' in view.status.get()
 
 
 def test_old_countdown_label_cannot_lock_human_choice(page):
@@ -165,7 +165,7 @@ def test_motion_failure_and_connection_change_do_not_score(page):
     controller.state = 'error'
     view.tick(None, now[0])
     assert sum(view.game.scores.values()) == 0
-    assert '不计分' in view.status.get()
+    assert 'not scored' in view.status.get()
 
 
 def test_missing_pose_or_corrupt_visual_samples_block_round(page, monkeypatch):
@@ -185,7 +185,7 @@ def test_changed_pose_mapping_before_dispatch_never_moves(page, monkeypatch):
     lock_player(view, now)
     assert controller.calls == []
     assert sum(view.game.scores.values()) == 0
-    assert '不计分' in view.status.get()
+    assert 'not scored' in view.status.get()
 
 
 def test_unrelated_controller_motion_is_not_stopped_by_idle_game_page(page):
@@ -285,23 +285,23 @@ def test_preview_labels_show_immediately_before_and_during_countdown(page):
     view, controller, _, now = page
     observation = replace(frame(1, 100), image_landmarks=tuple((.5, .5) for _ in range(21)))
     view.tick(observation, 100)
-    assert '石头' in view.live_gesture.get()
-    assert view.preview_match.label == '石头'
+    assert 'Rock' in view.live_gesture.get()
+    assert view.preview_match.label == 'Rock'
     view._image_sequence, view._image_size = 1, (640, 480)
     view._preview(observation, 100)
-    assert any(view.canvas.itemcget(item, 'text') == '石头' for item in view.canvas.find_withtag('gesture')
+    assert any(view.canvas.itemcget(item, 'text') == 'Rock' for item in view.canvas.find_withtag('gesture')
                if view.canvas.type(item) == 'text')
     assert controller.calls == []
     view.start_round()
     view.tick(replace(frame(2, 101), gesture='Victory', gesture_score=.95), 101)
-    assert '剪刀' in view.live_gesture.get()
+    assert 'Scissors' in view.live_gesture.get()
     assert view.game.human is None and view.match is None
     assert controller.calls == []
     view.tick(replace(frame(3, 101.1), gesture='Open_Palm', gesture_score=.95), 101.1)
-    assert view.preview_match.label == '布'
+    assert view.preview_match.label == 'Paper'
     assert view.game.human is None and sum(view.game.scores.values()) == 0
     view.tick(frame(3, 101.1), 101.9)
-    assert view.preview_match is None and '等待' in view.live_gesture.get()
+    assert view.preview_match is None and 'Waiting' in view.live_gesture.get()
 
 
 def test_non_game_pretrained_gesture_is_displayed_but_not_reclassified_as_rock(page):
@@ -309,7 +309,7 @@ def test_non_game_pretrained_gesture_is_displayed_but_not_reclassified_as_rock(p
     view.start_round()
     for i, stamp in enumerate((103., 103.15, 103.3)):
         view.tick(replace(frame(i, stamp), gesture='Thumb_Up', gesture_score=.95), stamp)
-    assert '点赞' in view.live_gesture.get()
+    assert 'Thumb Up' in view.live_gesture.get()
     assert controller.calls == ['s']  # Its own committed random move.
     assert view.game.human is None and sum(view.game.scores.values()) == 0
 

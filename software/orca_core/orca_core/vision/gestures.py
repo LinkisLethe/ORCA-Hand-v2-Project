@@ -30,27 +30,27 @@ class GestureMatch:
 
 def canonical_name(name):
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 60:
-        raise ValueError('手势名称需要 1–60 个字符')
+        raise ValueError('Gesture names must contain 1 to 60 characters')
     name = name.strip()
     if any(ord(char) < 32 for char in name):
-        raise ValueError('手势名称不能含控制字符')
+        raise ValueError('Gesture names cannot contain control characters')
     return next((item for item in BUILTIN_NAMES if item.casefold() == name.casefold()), name)
 
 
 def _geometry(world):
     p = np.asarray(world, dtype=float)
     if p.shape != (21, 3) or not np.isfinite(p).all():
-        raise ValueError('需要 21 个有效的手部三维关键点')
+        raise ValueError('21 valid three-dimensional hand landmarks are required')
     scale = (np.linalg.norm(p[9] - p[0]) + np.linalg.norm(p[5] - p[17])) / 2
     if scale < 1e-8:
-        raise ValueError('手掌关键点重合，无法识别')
+        raise ValueError('Palm landmarks overlap; recognition unavailable')
     p = (p - p[0]) / scale
     bends, reaches = [], []
     for base in _BASES:
         bones = np.diff(p[base:base + 4], axis=0)
         lengths = np.linalg.norm(bones, axis=1)
         if np.any(lengths < 1e-5):
-            raise ValueError('手指关键点重合，无法识别')
+            raise ValueError('Finger landmarks overlap; recognition unavailable')
         directions = bones / lengths[:, None]
         bends.append(np.degrees(np.arccos(np.clip(np.sum(directions[:-1] * directions[1:], axis=1), -1, 1))))
         reaches.append(np.linalg.norm(p[base + 3] - p[base]) / sum(lengths))
@@ -154,23 +154,23 @@ def store_path(settings_path):
 
 def _validated_samples(samples):
     if not isinstance(samples, list) or len(samples) > 500:
-        raise ValueError('手势样本格式无效（最多 500 个样本）')
+        raise ValueError('Invalid gesture sample format (maximum 500 samples)')
     validated = []
     for sample in samples:
         if not isinstance(sample, dict):
-            raise ValueError('手势样本格式无效')
+            raise ValueError('Invalid gesture sample format')
         name = canonical_name(sample.get('name'))
         features = sample.get('features')
         if (not isinstance(features, (list, tuple)) or len(features) != FEATURE_COUNT
                 or any(isinstance(v, bool) or not isinstance(v, (int, float))
                        or not math.isfinite(v) or not 0 <= v <= 20 for v in features)):
-            raise ValueError('手势样本特征无效，请重新采集')
+            raise ValueError('Invalid gesture sample features. Capture again')
         if sample.get('side') not in ('Right', 'Left'):
-            raise ValueError('手势样本必须记录左右手')
+            raise ValueError('Gesture samples must record Left or Right hand')
         row = dict(name=name, features=[float(v) for v in features], side=sample['side'])
         if 'pose_id' in sample:
             if not isinstance(sample['pose_id'], str) or len(sample['pose_id']) > 128:
-                raise ValueError('关联姿态标识无效')
+                raise ValueError('Invalid linked pose identifier')
             row['pose_id'] = sample['pose_id']
         validated.append(row)
     return validated
@@ -181,10 +181,10 @@ def load_samples(settings_path):
     if not path.exists():
         return []
     if path.stat().st_size > 2_000_000:
-        raise ValueError('手势样本文件过大')
+        raise ValueError('Gesture sample file is too large')
     data = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] != 1:
-        raise ValueError('手势样本版本无效')
+        raise ValueError('Invalid gesture sample version')
     return _validated_samples(data.get('samples'))
 
 

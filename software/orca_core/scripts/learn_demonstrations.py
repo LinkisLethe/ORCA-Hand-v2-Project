@@ -30,13 +30,13 @@ def main():
     maps, skipped = build_demo_mappings(hand, tracker.settings, args.settings,
                                        LegacyLimits(hand, args.settings), data)
     if not maps:
-        raise ValueError(f'没有可学习的关节：{skipped}')
+        raise ValueError(f'No joints available for learning: {skipped}')
     report = next(iter(maps.values())).model.report(data['poses'])
     report['skipped'] = skipped
     if args.apply:
         from orca_core.vision.collision import readiness
         if readiness(args.settings) is not None:
-            raise ValueError('示范学习与防碰撞实测角度映射不能同时启用')
+            raise ValueError('Demonstration learning and measured collision-angle mapping cannot be enabled together')
         data['enabled'] = True
         # Keep the original store intact as a one-time backup; no serial access.
         backup = store_path(args.settings).with_suffix('.before_learning.json')

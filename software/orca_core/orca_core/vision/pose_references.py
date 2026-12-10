@@ -16,11 +16,11 @@ def reference_path(hand, choice):
 def _load_references(hand):
     path = reference_path(hand, FOLLOW_REFERENCE)
     if not path.is_file():
-        raise ValueError('缺少实时跟随专用的张开和闭合参考')
+        raise ValueError('Dedicated open and closed references for live following are missing')
     data = json.loads(path.read_text(encoding='utf-8'))
     if any(not isinstance(data.get(key), dict) or not isinstance(data[key].get('motors'), dict)
            for key in ('open', 'closed')):
-        raise ValueError('实时跟随参考必须包含张开和闭合的舵机位置')
+        raise ValueError('Live following references must contain open and closed motor positions')
     return data
 
 
@@ -32,11 +32,11 @@ def reference_pair(hand, choice):
             or not isinstance(choice['pose_ids'], list) or len(choice['pose_ids']) != 2
             or any(not isinstance(key, str) for key in choice['pose_ids'])
             or len(set(choice['pose_ids'])) != 2):
-        raise ValueError('跟随参考必须指定张开和闭合两个不同的姿态')
+        raise ValueError('Following references must specify two different open and closed poses')
     saved = read_poses(hand)['poses']
     poses = [saved.get(key) for key in choice['pose_ids']]
     if any(pose is None for pose in poses):
-        raise ValueError('张开或闭合参考已删除，请重新选择')
+        raise ValueError('An open or closed reference was deleted. Select it again')
     return poses
 
 
@@ -48,11 +48,11 @@ def read_review_position(hand, settings_path, motor):
     limits = LegacyLimits(hand, settings_path)
     limits.require_ready([motor])
     if signature != calibration_signature(hand, limits, motor):
-        raise ValueError('读取期间舵机限位变化，请重新读取。')
+        raise ValueError('Motor limits changed while reading. Read again.')
     key = str(motor)
     result = validate_motors(hand, limits, read)[key]
     if result['position_counts'] != read[key]['position_counts']:
-        raise ValueError('当前位置超出可用行程，请把关节移回范围内再读取。')
+        raise ValueError('Current position is outside usable travel. Move the joint back within range and read again.')
     return result
 
 
@@ -68,10 +68,10 @@ def save_reviewed_target(hand, motor, destination, measured):
         data = read_poses(hand)
         pose = data['poses'].get(name)
         if pose is None or key not in pose['motors']:
-            raise ValueError('这个动作里没有所选舵机。')
+            raise ValueError('This pose does not contain the selected motor.')
         rows = pose['motors']
     else:
-        raise ValueError('请选择要更新的跟随参考或动作。')
+        raise ValueError('Select the following reference or pose to update.')
     speed = rows.get(key, {}).get('speed_counts_s', measured['speed_counts_s'])
     rows[key] = dict(measured, speed_counts_s=speed)
     write_json_atomic(path, data)

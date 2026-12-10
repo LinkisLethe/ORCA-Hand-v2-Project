@@ -18,9 +18,9 @@ from orca_core.hardware.sts3215_client import RAD_PER_COUNT
 
 def test_fault_explains_motor_direction_and_actual_counts():
     message = explain_fault('ID 15: Unexpected movement direction (command +1, encoder 3286 -> 3281, delta -5 counts); stopped', {'thumb_mcp': 15})
-    assert '15 号' in message and '3286 → 3281' in message
-    assert '增加' in message and '-5' in message
-    assert explain_fault('Serial timeout', {}) == '故障原因：Serial timeout'
+    assert '15 motor' in message and '3286 -> 3281' in message
+    assert 'increase' in message and '-5' in message
+    assert explain_fault('Serial timeout', {}) == 'Fault: Serial timeout'
 
 
 def test_return_uses_current_startup_pose_without_vision_samples(hand, recorded_settings, monkeypatch):
@@ -29,7 +29,7 @@ def test_return_uses_current_startup_pose_without_vision_samples(hand, recorded_
     execute = Mock(return_value=PoseMotionResult(True, 'done'))
     monkeypatch.setattr('orca_core.connect_recovery.recover_on_connect', execute)
 
-    with pytest.raises(PoseValidationError, match='连接时使用'):
+    with pytest.raises(PoseValidationError, match='Use on connection'):
         controller.return_default_pose()
     execute.assert_not_called()
 
@@ -70,7 +70,7 @@ def test_return_waits_for_follow_stop_and_can_be_cancelled(tmp_path, gui_root):
         assert not view._auto_requested
         view.stop_follow()
         stop.assert_called_once()
-        state[:] = ['connected', '已停止', object()]
+        state[:] = ['connected', 'Stopped', object()]
         view._return_tick()
         assert not view._return_active and not view._auto_requested
         view.return_default_pose()

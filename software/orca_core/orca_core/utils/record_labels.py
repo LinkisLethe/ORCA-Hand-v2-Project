@@ -1,7 +1,7 @@
 """English display names for the unchanged, original measurement records."""
 
-# Legacy identifiers are retained on disk so existing directional overrides match.
-DIRECTIONS = {
+# Recognize legacy record identifiers while saving new records in English.
+_LEGACY_DIRECTIONS = {
     'Inward': '\u5411\u5185',
     'Outward': '\u5411\u5916',
     'Left': '\u5411\u5de6',
@@ -10,12 +10,14 @@ DIRECTIONS = {
 }
 
 
+DIRECTIONS = {label: label for label in _LEGACY_DIRECTIONS}
+
 def direction_key(value):
-    return DIRECTIONS.get(value, value)
+    return direction_label(value)
 
 
 def direction_label(value):
-    return next((label for label, key in DIRECTIONS.items() if key == value), value)
+    return next((label for label, key in _LEGACY_DIRECTIONS.items() if key == value), value)
 
 
 def joint_label(value):

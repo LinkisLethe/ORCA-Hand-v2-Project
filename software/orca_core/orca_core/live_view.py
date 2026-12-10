@@ -1,4 +1,4 @@
-"""Display encoder feedback, camera targets or slider input on the right-hand model."""
+"""Display encoder feedback or slider input on the right-hand model."""
 import json
 import logging
 import math
@@ -91,7 +91,7 @@ def load_right_urdf(settings_path):
     missing = [mesh_file(mesh.attrib['filename']) for mesh in xml.findall('.//visual/geometry/mesh')
                if not Path(mesh_file(mesh.attrib['filename'])).is_file()]
     if missing:
-        raise FileNotFoundError(f'3D 网格文件缺失：{missing[0]}；请运行 scripts/setup_live_view.py')
+        raise FileNotFoundError(f'Missing 3D mesh file: {missing[0]}; run scripts/setup_live_view.py')
     return URDF.load(str(model_path), filename_handler=mesh_file, load_collision_meshes=False)
 
 
@@ -136,10 +136,10 @@ class HandModelView:
             self.url = f'http://127.0.0.1:{server.get_port()}'
             self._follow(server, view, status, ranges)
         except ImportError as exc:
-            self.error = f'3D 显示依赖缺失或加载失败：{exc}。请在控制台环境安装 live-view 依赖。'
+            self.error = f'3D display dependencies are missing or failed to load: {exc}. Install the live-view dependencies in the control desk environment.'
             logging.getLogger(__name__).exception('3D dependencies failed to load')
         except FileNotFoundError as exc:
-            self.error = f'3D 模型文件缺失：{exc}'
+            self.error = f'Missing 3D model file: {exc}'
             logging.getLogger(__name__).exception('3D model files missing')
         except Exception as exc:
             self.error = str(exc)
@@ -154,7 +154,7 @@ class LiveHandView(HandModelView):
 
     def __init__(self, hand, settings_path):
         self.hand = hand
-        super().__init__(settings_path, 'ORCA 实物 3D', '等待读取舵机反馈。')
+        super().__init__(settings_path, 'ORCA Live 3D', 'Waiting for motor feedback.')
 
     def _follow(self, server, view, status, ranges):
         joints = tuple(ranges)
@@ -177,37 +177,11 @@ class LiveHandView(HandModelView):
             pending = [joint_label(joint) for joint in joints if joint not in measured and joint not in estimated]
             missing = len(measured.keys() | estimated.keys()) - len(fresh)
             status.content = (
-                f'**舵机反馈估算姿态** · 本轮更新 {len(fresh)} / {len(joints)} 个关节\n\n'
-                f'其中 {len(using_endpoints)} 个按行程端点估算。'
-                + (f' {missing} 个有映射的关节暂无新角度。' if missing else '')
-                + ('\n\n待确认角度映射，模型暂留零位：' + '、'.join(pending) if pending else '')
+                f'**Pose estimated from motor feedback** / Updated {len(fresh)} / {len(joints)} joints\n\n'
+                f'Of these, {len(using_endpoints)} are estimated from travel endpoints.'
+                + (f' {missing} mapped joints have no new angle readings.' if missing else '')
+                + ('\n\nAngle mappings need confirmation; joints remain at model zero: ' + ', '.join(pending) if pending else '')
             )
-
-
-class CameraHandView(HandModelView):
-    """Preview the existing tracker's joint targets without a motor connection."""
-
-    def __init__(self, settings_path):
-        self.targets = None
-        super().__init__(settings_path, 'ORCA 摄像头 3D 预览', '请将右手放入摄像头画面。')
-
-    def _follow(self, server, view, status, ranges):
-        previous = None
-        tracked = False
-        while not self._stop.wait(0.05):
-            targets = self.targets
-            if targets == previous or not server.get_clients():
-                continue
-            previous = targets
-            if not targets:
-                if tracked:
-                    status.content = '等待右手。画面保留上一次识别的姿态。'
-                continue
-            angles = camera_model_angles(targets, ranges)
-            view.update_cfg(np.radians(angles))
-            count = len(ranges.keys() & targets.keys())
-            status.content = f'右手已识别 · 预览 {count} 个关节。'
-            tracked = True
 
 
 class JointSliderView(HandModelView):
@@ -215,13 +189,13 @@ class JointSliderView(HandModelView):
 
     def __init__(self, config_path, settings_path):
         self.config_path = config_path
-        super().__init__(settings_path, 'ORCA 虚拟关节调试', '拖动滑块控制模型。')
+        super().__init__(settings_path, 'ORCA Joint Sliders', 'Drag the sliders to control the model.')
 
     def _follow(self, server, view, status, ranges):
         config = OrcaHandConfig.from_config_path(str(self.config_path))
         measured, estimated = read_joint_maps(SimpleNamespace(config=config), self.settings_path, ranges)
-        status.content = (f'**{len(measured.keys() | estimated.keys())} 个关节按本机标定预览。** '
-                          '其余关节使用官方角度范围。')
+        status.content = (f'**{len(measured.keys() | estimated.keys())} joints previewed with local calibration.** '
+                          'Other joints use the official angle ranges.')
         pose = dict.fromkeys(ranges, 0.0)
         lock = threading.Lock()
 
@@ -231,7 +205,7 @@ class JointSliderView(HandModelView):
             if mapping is None:
                 low, high, step = round(model_low, 3), round(model_high, 3), 0.1
                 initial = min(high, max(low, 0.0))
-                source = '官方范围'
+                source = 'Official range'
             else:
                 if joint in estimated:
                     low, high = 0, mapping.span
@@ -239,21 +213,21 @@ class JointSliderView(HandModelView):
                     low, high = map(int, (mapping.counts[0], mapping.counts[-1]))
                 step = 1
                 initial = min(high, max(low, round(mapping.offset(0.0))))
-                source = '本机标定'
+                source = 'Local calibration'
 
             def apply(value):
                 value = min(high, max(low, value))
                 if mapping is None:
                     pose[joint] = value
-                    return f'**{tr(JOINT_LABELS[joint])}** · {value:.1f}°（官方范围）'
+                    return f'**{tr(JOINT_LABELS[joint])}** · {value:.1f} degrees (official range)'
                 counts = (mapping.start + int(value)) % 4096
                 angle, used_endpoints = preview_angle(counts, measured.get(joint), estimated.get(joint))
                 pose[joint] = angle
-                method = '端点估算' if used_endpoints else '样本插值'
-                return (f'**{tr(JOINT_LABELS[joint])}** · 舵机 {mapping.motor} · 编码器 {counts} · '
-                        f'{angle:.1f}°（{method}）')
+                method = 'Endpoint estimate' if used_endpoints else 'Sample interpolation'
+                return (f'**{tr(JOINT_LABELS[joint])}** / Motor {mapping.motor} / Encoder {counts} · '
+                        f'{angle:.1f}°({method})')
 
-            slider = server.gui.add_slider(f'{tr(name)}（{source}）', low, high, step, initial)
+            slider = server.gui.add_slider(f'{tr(name)}({source})', low, high, step, initial)
             apply(initial)
 
             @slider.on_update

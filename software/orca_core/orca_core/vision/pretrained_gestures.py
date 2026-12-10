@@ -2,10 +2,10 @@
 import math
 
 LABELS = {
-    'Closed_Fist': '握拳 / 石头', 'Open_Palm': '张掌 / 布',
-    'Pointing_Up': '食指朝上', 'Thumb_Down': '拇指朝下',
-    'Thumb_Up': '拇指朝上 / 点赞', 'Victory': '剪刀手 / V',
-    'ILoveYou': '我爱你手势',
+    'Closed_Fist': 'Closed fist / Rock', 'Open_Palm': 'Open palm / Paper',
+    'Pointing_Up': 'Index finger up', 'Thumb_Down': 'Thumb down',
+    'Thumb_Up': 'Thumb Up', 'Victory': 'Victory / V',
+    'ILoveYou': 'I love you',
 }
 
 

@@ -5,29 +5,29 @@
     "position_unit":  "counts",
     "angle_unit":  "deg",
     "counts_per_revolution":  4096,
-    "coordinate_note":  "原记录单圈坐标；有效行程是否跨零尚未确认。observed_min/max 仅按端点数值排序。",
+    "coordinate_note":  "Original single-turn coordinates; whether usable travel crosses zero is unconfirmed. observed_min/max only sort the endpoint values.",
     "soft_limit_margins_counts":  null,
     "motors":  [
                    {
                        "id":  2,
-                       "joint_description":  "食指指尖",
+                       "joint_description":  "Index tip",
                        "observed_min_counts":  1559,
                        "observed_max_counts":  3096,
                        "endpoint_difference_counts":  1537,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  1559,
                                              "single_turn_angle_deg":  137.021,
-                                             "original_note":  "食指指尖向内",
+                                             "original_note":  "Index tip inward",
                                              "timestamp":  "2026-12-06T22:51:37.160+08:00",
                                              "record_id":  "bd939db0f833470db6656e8f6e2d96c9"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  3096,
                                              "single_turn_angle_deg":  272.109,
-                                             "original_note":  "食指指尖向外",
+                                             "original_note":  "Index tip outward",
                                              "timestamp":  "2026-12-06T23:52:11.145+08:00",
                                              "record_id":  "d6f2e8c11149440eb2ffeb918bc74b84"
                                          }
@@ -35,24 +35,24 @@
                    },
                    {
                        "id":  3,
-                       "joint_description":  "食指",
+                       "joint_description":  "Index",
                        "observed_min_counts":  615,
                        "observed_max_counts":  3066,
                        "endpoint_difference_counts":  2451,
                        "endpoints":  [
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  615,
                                              "single_turn_angle_deg":  54.053,
-                                             "original_note":  "食指向外",
+                                             "original_note":  "Index outward",
                                              "timestamp":  "2026-12-07T00:05:30.175+08:00",
                                              "record_id":  "9898d95953ce4a4f930091de6441c718"
                                          },
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  3066,
                                              "single_turn_angle_deg":  269.473,
-                                             "original_note":  "食指向内",
+                                             "original_note":  "Index inward",
                                              "timestamp":  "2026-12-06T22:56:16.434+08:00",
                                              "record_id":  "1bf3ce47bd7943fa9c08ba305e0cc419"
                                          }
@@ -60,24 +60,24 @@
                    },
                    {
                        "id":  4,
-                       "joint_description":  "食指",
+                       "joint_description":  "Index",
                        "observed_min_counts":  1278,
                        "observed_max_counts":  1632,
                        "endpoint_difference_counts":  354,
                        "endpoints":  [
                                          {
-                                             "direction":  "向左",
+                                             "direction":  "Left",
                                              "position_counts":  1278,
                                              "single_turn_angle_deg":  112.324,
-                                             "original_note":  "食指往左",
+                                             "original_note":  "Index left",
                                              "timestamp":  "2026-12-07T00:08:38.340+08:00",
                                              "record_id":  "3338b1b61f904b958ae7e37313adea56"
                                          },
                                          {
-                                             "direction":  "向右",
+                                             "direction":  "Right",
                                              "position_counts":  1632,
                                              "single_turn_angle_deg":  143.438,
-                                             "original_note":  "食指往右",
+                                             "original_note":  "Index right",
                                              "timestamp":  "2026-12-06T23:03:59.149+08:00",
                                              "record_id":  "b5caa7850f7648f6a7922ea18b29b009"
                                          }
@@ -85,24 +85,24 @@
                    },
                    {
                        "id":  5,
-                       "joint_description":  "中指",
+                       "joint_description":  "Middle",
                        "observed_min_counts":  3252,
                        "observed_max_counts":  3729,
                        "endpoint_difference_counts":  477,
                        "endpoints":  [
                                          {
-                                             "direction":  "向右",
+                                             "direction":  "Right",
                                              "position_counts":  3252,
                                              "single_turn_angle_deg":  285.82,
-                                             "original_note":  "中指往右",
+                                             "original_note":  "Middle right",
                                              "timestamp":  "2026-12-06T23:07:31.885+08:00",
                                              "record_id":  "6be732f0a1094d90b2f44f9d58e48c6f"
                                          },
                                          {
-                                             "direction":  "向左",
+                                             "direction":  "Left",
                                              "position_counts":  3729,
                                              "single_turn_angle_deg":  327.744,
-                                             "original_note":  "中指往左",
+                                             "original_note":  "Middle left",
                                              "timestamp":  "2026-12-07T00:28:11.179+08:00",
                                              "record_id":  "9837e16395eb4f1d9c7f97b4b56d32f9"
                                          }
@@ -110,24 +110,24 @@
                    },
                    {
                        "id":  6,
-                       "joint_description":  "无名指",
+                       "joint_description":  "Ring",
                        "observed_min_counts":  633,
                        "observed_max_counts":  1507,
                        "endpoint_difference_counts":  874,
                        "endpoints":  [
                                          {
-                                             "direction":  "向右",
+                                             "direction":  "Right",
                                              "position_counts":  633,
                                              "single_turn_angle_deg":  55.635,
-                                             "original_note":  "无名指向右",
+                                             "original_note":  "Ring right",
                                              "timestamp":  "2026-12-06T23:29:43.184+08:00",
                                              "record_id":  "8804342bc045437bae626a9ae548a3ec"
                                          },
                                          {
-                                             "direction":  "向左",
+                                             "direction":  "Left",
                                              "position_counts":  1507,
                                              "single_turn_angle_deg":  132.451,
-                                             "original_note":  "无名指向左",
+                                             "original_note":  "Ring left",
                                              "timestamp":  "2026-12-07T00:33:28.249+08:00",
                                              "record_id":  "3b5ba6c2de5342849b7668f352ff970e"
                                          }
@@ -135,24 +135,24 @@
                    },
                    {
                        "id":  7,
-                       "joint_description":  "无名指",
+                       "joint_description":  "Ring",
                        "observed_min_counts":  817,
                        "observed_max_counts":  3293,
                        "endpoint_difference_counts":  2476,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  817,
                                              "single_turn_angle_deg":  71.807,
-                                             "original_note":  "无名指向内",
+                                             "original_note":  "Ring inward",
                                              "timestamp":  "2026-12-07T00:32:39.671+08:00",
                                              "record_id":  "19564c0d448a4fecaeee2806d6b2e93b"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  3293,
                                              "single_turn_angle_deg":  289.424,
-                                             "original_note":  "无名指向外",
+                                             "original_note":  "Ring outward",
                                              "timestamp":  "2026-12-06T23:27:57.772+08:00",
                                              "record_id":  "d15409ec8b19491f80668319963eac63"
                                          }
@@ -160,24 +160,24 @@
                    },
                    {
                        "id":  8,
-                       "joint_description":  "无名指指尖",
+                       "joint_description":  "Ring tip",
                        "observed_min_counts":  1147,
                        "observed_max_counts":  3283,
                        "endpoint_difference_counts":  2136,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  1147,
                                              "single_turn_angle_deg":  100.811,
-                                             "original_note":  "无名指指尖向内",
+                                             "original_note":  "Ring tip inward",
                                              "timestamp":  "2026-12-06T23:22:29.827+08:00",
                                              "record_id":  "765b51446aee4f209bfc3ed5c25c92b6"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  3283,
                                              "single_turn_angle_deg":  288.545,
-                                             "original_note":  "无名指指尖向外",
+                                             "original_note":  "Ring tip outward",
                                              "timestamp":  "2026-12-07T00:31:04.187+08:00",
                                              "record_id":  "d7c6f32c04db463690568ae26f87881d"
                                          }
@@ -185,24 +185,24 @@
                    },
                    {
                        "id":  9,
-                       "joint_description":  "中指指尖",
+                       "joint_description":  "Middle tip",
                        "observed_min_counts":  51,
                        "observed_max_counts":  2358,
                        "endpoint_difference_counts":  2307,
                        "endpoints":  [
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  51,
                                              "single_turn_angle_deg":  4.482,
-                                             "original_note":  "中指指尖向外",
+                                             "original_note":  "Middle tip outward",
                                              "timestamp":  "2026-12-07T00:29:36.749+08:00",
                                              "record_id":  "f5c46fe19ffa4e68b177dc99fd4c590e"
                                          },
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  2358,
                                              "single_turn_angle_deg":  207.246,
-                                             "original_note":  "中指指尖向内",
+                                             "original_note":  "Middle tip inward",
                                              "timestamp":  "2026-12-06T23:17:58.749+08:00",
                                              "record_id":  "3d5d03b096e3452c8b050d372b03de46"
                                          }
@@ -210,24 +210,24 @@
                    },
                    {
                        "id":  10,
-                       "joint_description":  "中指",
+                       "joint_description":  "Middle",
                        "observed_min_counts":  658,
                        "observed_max_counts":  2276,
                        "endpoint_difference_counts":  1618,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  658,
                                              "single_turn_angle_deg":  57.832,
-                                             "original_note":  "中指向内",
+                                             "original_note":  "Middle inward",
                                              "timestamp":  "2026-12-06T21:16:49.031+08:00",
                                              "record_id":  "c3abeb34d5894ad9b66fbdcae1183a01"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  2276,
                                              "single_turn_angle_deg":  200.039,
-                                             "original_note":  "中指向外",
+                                             "original_note":  "Middle outward",
                                              "timestamp":  "2026-12-06T21:44:42.272+08:00",
                                              "record_id":  "8c68193b9d114734b1708734b2d78acf"
                                          }
@@ -235,24 +235,24 @@
                    },
                    {
                        "id":  11,
-                       "joint_description":  "小拇指指尖",
+                       "joint_description":  "Little tip",
                        "observed_min_counts":  1394,
                        "observed_max_counts":  3070,
                        "endpoint_difference_counts":  1676,
                        "endpoints":  [
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  1394,
                                              "single_turn_angle_deg":  122.52,
-                                             "original_note":  "小拇指指尖向外",
+                                             "original_note":  "Little tip outward",
                                              "timestamp":  "2026-12-06T21:19:45.397+08:00",
                                              "record_id":  "812b1431763f4f2e853961b777e1acd2"
                                          },
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  3070,
                                              "single_turn_angle_deg":  269.824,
-                                             "original_note":  "小拇指指尖向内",
+                                             "original_note":  "Little tip inward",
                                              "timestamp":  "2026-12-06T22:12:34.236+08:00",
                                              "record_id":  "76b3d96e5c7b42679f9100b1f15f1652"
                                          }
@@ -260,24 +260,24 @@
                    },
                    {
                        "id":  12,
-                       "joint_description":  "小拇指",
+                       "joint_description":  "Little",
                        "observed_min_counts":  156,
                        "observed_max_counts":  1533,
                        "endpoint_difference_counts":  1377,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  156,
                                              "single_turn_angle_deg":  13.711,
-                                             "original_note":  "小拇指向内",
+                                             "original_note":  "Little inward",
                                              "timestamp":  "2026-12-06T21:21:34.173+08:00",
                                              "record_id":  "28141af7da564f5bbbef2066dcda31df"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  1533,
                                              "single_turn_angle_deg":  134.736,
-                                             "original_note":  "小拇指向外",
+                                             "original_note":  "Little outward",
                                              "timestamp":  "2026-12-06T22:29:33.271+08:00",
                                              "record_id":  "ceb245bcf2564b0ca5a66a5535855730"
                                          }
@@ -285,24 +285,24 @@
                    },
                    {
                        "id":  13,
-                       "joint_description":  "小拇指",
+                       "joint_description":  "Little",
                        "observed_min_counts":  1247,
                        "observed_max_counts":  1893,
                        "endpoint_difference_counts":  646,
                        "endpoints":  [
                                          {
-                                             "direction":  "向左",
+                                             "direction":  "Left",
                                              "position_counts":  1247,
                                              "single_turn_angle_deg":  109.6,
-                                             "original_note":  "小拇指向左",
+                                             "original_note":  "Little left",
                                              "timestamp":  "2026-12-06T21:22:34.384+08:00",
                                              "record_id":  "6426d03bd156489aa85fd3bb38ab8702"
                                          },
                                          {
-                                             "direction":  "向右",
+                                             "direction":  "Right",
                                              "position_counts":  1893,
                                              "single_turn_angle_deg":  166.377,
-                                             "original_note":  "小拇指向右",
+                                             "original_note":  "Little right",
                                              "timestamp":  "2026-12-06T22:31:08.519+08:00",
                                              "record_id":  "fb83ac11f61b469db5079e6438e0e96f"
                                          }
@@ -310,24 +310,24 @@
                    },
                    {
                        "id":  14,
-                       "joint_description":  "大拇指内节",
+                       "joint_description":  "Thumb inner joint",
                        "observed_min_counts":  2897,
                        "observed_max_counts":  3485,
                        "endpoint_difference_counts":  588,
                        "endpoints":  [
                                          {
-                                             "direction":  "向右",
+                                             "direction":  "Right",
                                              "position_counts":  2897,
                                              "single_turn_angle_deg":  254.619,
-                                             "original_note":  "大拇指内节向右",
+                                             "original_note":  "Thumb inner joint right",
                                              "timestamp":  "2026-12-06T22:27:03.135+08:00",
                                              "record_id":  "07a80fe5936a4b978a7659320931f657"
                                          },
                                          {
-                                             "direction":  "向左",
+                                             "direction":  "Left",
                                              "position_counts":  3485,
                                              "single_turn_angle_deg":  306.299,
-                                             "original_note":  "大拇指内节向左",
+                                             "original_note":  "Thumb inner joint left",
                                              "timestamp":  "2026-12-06T22:26:29.961+08:00",
                                              "record_id":  "e1dd2534e49e43aca42ed1936c521b66"
                                          }
@@ -335,24 +335,24 @@
                    },
                    {
                        "id":  15,
-                       "joint_description":  "大拇指中节",
+                       "joint_description":  "Thumb middle joint",
                        "observed_min_counts":  2784,
                        "observed_max_counts":  3618,
                        "endpoint_difference_counts":  834,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  2784,
                                              "single_turn_angle_deg":  244.688,
-                                             "original_note":  "大拇指中节向内",
+                                             "original_note":  "Thumb middle joint inward",
                                              "timestamp":  "2026-12-06T21:29:38.755+08:00",
                                              "record_id":  "e55589985fb24320b38b577372b0e52c"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  3618,
                                              "single_turn_angle_deg":  317.988,
-                                             "original_note":  "大拇指中节向外",
+                                             "original_note":  "Thumb middle joint outward",
                                              "timestamp":  "2026-12-06T22:44:06.964+08:00",
                                              "record_id":  "3f667ec354024e4aa521d8a919eeaff2"
                                          }
@@ -360,24 +360,24 @@
                    },
                    {
                        "id":  16,
-                       "joint_description":  "大拇指指尖",
+                       "joint_description":  "Thumb tip",
                        "observed_min_counts":  878,
                        "observed_max_counts":  2560,
                        "endpoint_difference_counts":  1682,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  878,
                                              "single_turn_angle_deg":  77.168,
-                                             "original_note":  "大拇指指尖向内",
+                                             "original_note":  "Thumb tip inward",
                                              "timestamp":  "2026-12-06T21:28:38.686+08:00",
                                              "record_id":  "42544a10e70b4bbb8b2119d51267c0a8"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  2560,
                                              "single_turn_angle_deg":  225,
-                                             "original_note":  "大拇指指尖向外",
+                                             "original_note":  "Thumb tip outward",
                                              "timestamp":  "2026-12-06T22:34:24.609+08:00",
                                              "record_id":  "c6103158e3e84b409238f2e80ce8138c"
                                          }
@@ -385,24 +385,24 @@
                    },
                    {
                        "id":  17,
-                       "joint_description":  "大拇指",
+                       "joint_description":  "Thumb",
                        "observed_min_counts":  384,
                        "observed_max_counts":  844,
                        "endpoint_difference_counts":  460,
                        "endpoints":  [
                                          {
-                                             "direction":  "向内",
+                                             "direction":  "Inward",
                                              "position_counts":  384,
                                              "single_turn_angle_deg":  33.75,
-                                             "original_note":  "大拇指往内",
+                                             "original_note":  "Thumb inward",
                                              "timestamp":  "2026-12-06T21:27:12.204+08:00",
                                              "record_id":  "a07127aa806641a5a8a0036ffa09140a"
                                          },
                                          {
-                                             "direction":  "向外",
+                                             "direction":  "Outward",
                                              "position_counts":  844,
                                              "single_turn_angle_deg":  74.18,
-                                             "original_note":  "大拇指往外",
+                                             "original_note":  "Thumb outward",
                                              "timestamp":  "2026-12-06T22:35:18.521+08:00",
                                              "record_id":  "187bac878d754f6287d3b024ca1530da"
                                          }

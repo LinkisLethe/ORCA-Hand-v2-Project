@@ -47,14 +47,14 @@ def test_fist_aliases_use_one_saved_pose_for_sequences_and_game(hand, recorded_s
     keys = save_game(hand, recorded_settings)
     path = pose_path(hand)
     data = read_poses(hand)
-    data['poses'][keys['Rock']]['name'] = '握拳'
+    data['poses'][keys['Rock']]['name'] = 'Closed fist'
     path.write_text(json.dumps(data), encoding='utf-8')
     poses = tuple(read_poses(hand)['poses'].values())
-    for name in ('rock', '石头', '握拳'):
-        assert [row['name'] for row in sequence_pose_matches(poses, name)] == ['握拳']
+    for name in ('rock', 'Rock', 'Closed fist'):
+        assert [row['name'] for row in sequence_pose_matches(poses, name)] == ['Closed fist']
     assert load_game_poses(SimpleNamespace(config=hand.config), recorded_settings) == keys
-    with pytest.raises(ValueError, match='已存在'):
-        save_pose(hand, recorded_settings, None, '石头', poses[0]['motors'])
+    with pytest.raises(ValueError, match='already exists'):
+        save_pose(hand, recorded_settings, None, 'Rock', poses[0]['motors'])
 
 
 @pytest.mark.parametrize('problem', ['missing', 'duplicate', 'incomplete', 'calibration'])
@@ -131,7 +131,7 @@ def test_strict_pose_holds_torque_and_corrects_drift_before_completion(hand, rec
     serial, key, cancel = prepare_movement(hand, recorded_settings)
     corrected = []
     def report(message):
-        if '稳定' in message:
+        if 'stable' in message:
             # The first arrival must retain torque until all fingers settle.
             assert all(serial.registers[mid][TORQUE] == 1 for mid in (2, 3))
             hand.motor_client._pos[2] += 20 * RAD_PER_COUNT
@@ -146,7 +146,7 @@ def test_strict_pose_holds_torque_and_corrects_drift_before_completion(hand, rec
 def test_stop_during_settling_releases_torque_and_does_not_score(hand, recorded_settings):
     serial, key, cancel = prepare_movement(hand, recorded_settings)
     def report(message):
-        if '稳定' in message:
+        if 'stable' in message:
             cancel.set()
     result = recover_on_connect(hand, recorded_settings, cancel, report, pose_id=key, require_all=True)
     assert not result.success

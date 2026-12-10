@@ -118,7 +118,7 @@ def test_tracking_page_shows_camera_without_gesture_labels(tmp_path, gui_root):
     try:
         assert view.follower is None
         assert len(view.notebook.tabs()) == 3
-        assert view.notebook.tab(view.calibration_check, 'text') == '标定检查'
+        assert view.notebook.tab(view.calibration_check, 'text') == 'Calibration check'
         assert not view.joint_diagnostics.winfo_manager()
         view.diagnostic_button.invoke()
         assert view.joint_diagnostics.winfo_manager() == 'pack'
@@ -165,8 +165,8 @@ def test_follow_arm_clears_old_error_and_waits_for_a_valid_frame(tmp_path, gui_r
         refresh()
         assert view._auto_requested
         assert view._action_error is None
-        assert '等待' in view.arming_status.get()
-        assert view.arm_button.cget('text') == '停止跟随'
+        assert 'Waiting' in view.arming_status.get()
+        assert view.arm_button.cget('text') == 'Stop following'
         assert not view.arm_button.instate(['disabled'])
         assert view.follower is None
         view.arm_button.invoke()

@@ -65,7 +65,7 @@ def desk(gui_root, monkeypatch):
 
 def test_game_navigation_opens_camera_without_motion_and_late_preload_reuses_it(desk):
     window, tracker, factory = desk
-    assert window.nav_buttons['game']['text'] == '04   石头剪刀布'
+    assert window.nav_buttons['game']['text'] == '03   Rock Paper Scissors'
     window.nav_buttons['game'].invoke()
     assert window.active_page == 'game'
     assert window.game_page.tracker is tracker

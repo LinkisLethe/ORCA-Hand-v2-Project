@@ -99,7 +99,7 @@ def test_unverified_model_and_missing_angles_are_explicit(tmp_path):
     with pytest.raises(ValueError, match='V1000'):
         readiness(tmp_path / 'vision_teleop.json')
     path.write_text(json.dumps(dict(enabled=True, hardware_match_verified=True)))
-    with pytest.raises(ValueError, match='实测角度'):
+    with pytest.raises(ValueError, match='measured angles'):
         readiness(tmp_path / 'vision_teleop.json')
 
 

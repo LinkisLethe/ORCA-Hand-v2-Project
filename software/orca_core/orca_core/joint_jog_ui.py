@@ -50,7 +50,7 @@ class JointJogPage(ttk.Frame):
 
         dock = ttk.Frame(self)
         dock.pack(side='bottom', fill='x', pady=(px(5), 0))
-        self.cancel_target_button = ttk.Button(dock, text='停止定位', style='Danger.TButton', command=self.stop)
+        self.cancel_target_button = ttk.Button(dock, text='Stop positioning', style='Danger.TButton', command=self.stop)
         self.status_label = ttk.Label(dock, textvariable=display_var(self.status), wraplength=px(300))
         self.status_label.pack(side='left', fill='x', expand=True)
         dock.bind('<Configure>', lambda event: self.status_label.configure(wraplength=max(px(100), event.width - px(112))))
@@ -70,7 +70,7 @@ class JointJogPage(ttk.Frame):
                                       height=max(event.height, panel.winfo_reqheight()))
         self.canvas.bind('<Configure>', fit_panel)
         panel.columnconfigure(1, weight=1)
-        for column, title in enumerate(('关节', '行程', '目标', '实测')):
+        for column, title in enumerate(('Joint', 'Travel', 'Target', 'Measured')):
             tk.Label(panel, text=title, bg=SURFACE, fg=MUTED, font=(FONT, 10, 'bold')).grid(
                 row=0, column=column, sticky='w', padx=px(3), pady=(0, px(4)))
         row = 1
@@ -79,7 +79,7 @@ class JointJogPage(ttk.Frame):
                 padding = (px(6) if index == 0 else px(2), px(2))
                 panel.rowconfigure(row, weight=1)
                 label = tk.Label(panel, text=tr(JOINT_LABELS[joint]), bg=SURFACE, fg=INK,
-                                 font=(FONT, 10), anchor='w', cursor='hand2', takefocus=True)
+                                 font=(FONT, 10), wraplength=px(120), justify='left', anchor='w', cursor='hand2', takefocus=True)
                 label.grid(row=row, column=0, sticky='w', padx=(px(2), px(4)), pady=padding)
                 for event in ('<Button-1>', '<space>', '<Return>'):
                     label.bind(event, lambda event, j=joint: self.toggle_joint(j))
@@ -135,7 +135,7 @@ class JointJogPage(ttk.Frame):
             self.selected.add(joint)
         self.focus_set()
         if self.selected:
-            self.selection_hint.configure(text=f'已选 {len(self.selected)} 轴 · ←/→ 微调')
+            self.selection_hint.configure(text=f'Selected {len(self.selected)} axes / Left/Right to adjust')
             if not self.selection_hint.winfo_manager():
                 self.selection_hint.pack(anchor='w', before=self.canvas.master)
         else:
@@ -178,7 +178,7 @@ class JointJogPage(ttk.Frame):
         self._target_edit = joint
         self.entries[joint].focus_set()
         self.entries[joint].selection_range(0, 'end')
-        self.status.set('Enter 提交目标')
+        self.status.set('Enter to apply target')
         self.paint_highlights()
         return 'break'
 
@@ -188,7 +188,7 @@ class JointJogPage(ttk.Frame):
             if joint in self._arcs:
                 _, offset, target, _ = self.sliders[joint]
                 target.set(str((self._arcs[joint][0] + offset.get()) % 4096))
-            if self.status.get() == 'Enter 提交目标':
+            if self.status.get() == 'Enter to apply target':
                 self.status.set('')
             self.paint_highlights()
             return 'break'
@@ -202,11 +202,11 @@ class JointJogPage(ttk.Frame):
             position = int(target.get())
             requested = LegacyLimits.position_offset(position, self._arcs[joint])
         except ValueError:
-            self.status.set('请输入 0–4095 内的整数计数。')
+            self.status.set('Enter an integer encoder count from 0 to 4095.')
             return 'break'
         low, high = sorted((float(scale.cget('from')), float(scale.cget('to'))))
         if not low <= requested <= high:
-            self.status.set('目标超出这一轴的标定行程。')
+            self.status.set('Target is outside the calibrated travel for this axis.')
             return 'break'
         self._target_edit = None
         self.focus_set()
@@ -351,7 +351,7 @@ class JointJogPage(ttk.Frame):
             if feedback.get() != reading:
                 feedback.set(reading)
             if arc is None or position is None:
-                requested = '待标定' if state == 'connected' and arc is None else '—'
+                requested = 'Calibration pending' if state == 'connected' and arc is None else '—'
             else:
                 start, _ = arc
                 editing = self._slider_draft is not None and self._slider_draft[0] == joint

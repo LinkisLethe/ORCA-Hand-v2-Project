@@ -37,12 +37,12 @@ class PoseMotionResult:
 def open_thumb_targets(hand, limits, thumb_ids):
     matches = sequence_pose_matches(read_poses(hand)['poses'].values(), 'paper')
     if len(matches) != 1 or any(str(mid) not in matches[0]['motors'] for mid in thumb_ids):
-        raise PoseValidationError('请先保存张手姿态中拇指的位置，才能执行拇指避让。')
+        raise PoseValidationError('Save the thumb positions in the open-hand pose before using thumb clearance.')
     try:
         return validate_motors(hand, limits, {str(mid): matches[0]['motors'][str(mid)] for mid in thumb_ids},
                                check_signature=True)
     except ValueError as exc:
-        raise PoseValidationError(f'张手姿态的拇指位置待确认：{exc}') from exc
+        raise PoseValidationError(f'Confirm the thumb positions in the open-hand pose: {exc}') from exc
 
 
 def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: True, pose_id=None,
@@ -102,7 +102,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
     display_name = pose_display_name(pose_name) if name == 'rock' else pose_name
     closing_label = pose_display_name(pose_name)
     named_grasp = stage_fist or name in ('rock', 'power_grasp', 'pinch', 'spread_grasp')
-    named_open = stage_open or name in ('paper', 'naturally open', '自然张开')
+    named_open = stage_open or name in ('paper', 'naturally open')
     flexion_motors = {mid for joint, mid in joint_to_motor.items()
                       if joint.startswith(('index_', 'middle_', 'ring_', 'pinky_'))
                       and joint.endswith(('_mcp', '_pip'))}
@@ -110,7 +110,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                      if joint.endswith('_abd') and mid not in thumb_motors}
     if ((stage_fist or name in ('rock', 'power_grasp')) and chosen & thumb_motors
             and (len(flexion_motors) != 8 or not flexion_motors <= chosen)):
-        raise PoseValidationError(f'{closing_label}需要四指的全部屈伸目标，才能在四指过半后收拇指。')
+        raise PoseValidationError(f'{closing_label}All four-finger flexion targets are required to close the thumb after the fingers pass halfway.')
     staged = False
 
     def check():
@@ -254,8 +254,8 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
             overlap_motors = flexion_motors
         early_thumb_return = (thumb_present and overlap_motors <= travel.keys()
                               and any(abs(travel[mid]) > arrival_tolerance for mid in overlap_motors))
-        mixed_pose = name in ('pinch', 'scissors', '初始状态', '左手单指', 'spread_grasp', 'fan_in',
-                              '手指紧密贴合', '侧摆 · 并指')
+        mixed_pose = name in ('pinch', 'scissors', 'initial state', 'left-hand single finger', 'spread_grasp', 'fan_in',
+                              'fingers together', 'side spread / fingers together')
         thumb_clearance = early_thumb_return or (thumb_present and (spread_first or (mixed_pose and fingers_open)))
         opening = bool(thumb_clearance or (named_open and thumb_present and travel.keys() - thumb_motors))
         closing = not opening and thumb_present and flexion_present and (named_grasp or (thumb_moves and fingers_close))
@@ -290,10 +290,10 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     position = bus.read_position(mid)
                     if abs(target - LegacyLimits.position_offset(position, (start, span))) > arrival_tolerance:
                         controller_for(mid).prepare([mid])
-        message = ('张手 1/2 · 打开拇指' if opening else f'{closing_label} 1/2 · 收四指') if staged else (
+        message = ('Open 1/2 / Open thumb' if opening else f'{closing_label} 1/2 / Close four fingers') if staged else (
             f'Moving to {display_name} / Motors move together / Esc to stop')
         if thumb_clearance:
-            message = f'{display_name} · 拇指先让开'
+            message = f'{display_name} / Clear the thumb first'
         if blocked:
             message += ' / Skipped motors: ' + '; '.join(blocked)
         if first:
@@ -330,34 +330,34 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                     raise RuntimeError(f'Motor {mid}: pose movement stalled or timed out')
             if deferred and halfway_reached(gates, first):
                 if thumb_clearance:
-                    report(f'{display_name} · 调整四指侧摆' if after_spread else f'{display_name} · 四指开始移动')
+                    report(f'{display_name} / Adjust finger spread' if after_spread else f'{display_name} / Start moving four fingers')
                 else:
-                    report('张手 2/2 · 打开四指' if opening else f'{closing_label} 2/2 · 收拇指')
+                    report('Open 2/2 / Open four fingers' if opening else f'{closing_label} 2/2 / Close thumb')
                 start_batch(deferred, checkpoints=return_gates if early_thumb_return else None,
                             checkpoint_motors=overlap_motors)
                 deferred = []
             if deferred and not active:
-                raise PoseTargetNotReached('第一阶段未达到一半，第二阶段未启动。')
+                raise PoseTargetNotReached('Stage one did not reach halfway; stage two was not started.')
             if not active and after_spread:
                 with hand.motor_client._bus_lock:
                     for mid, (start, span, target), _ in spread_stage:
                         check()
                         offset = LegacyLimits.position_offset(bus.read_position(mid), (start, span))
                         if abs(target - offset) > 8:
-                            raise PoseTargetNotReached(f'{mid} 号侧摆未到位，四指屈伸未启动。')
-                report(f'{display_name} · 侧摆完成，调整四指屈伸')
+                            raise PoseTargetNotReached(f'{mid} spread motor has not reached its target; finger flexion was not started.')
+                report(f'{display_name} / Spread complete; adjust finger flexion')
                 start_batch(after_spread)
                 after_spread = []
             if final_thumb and (not active or (
                 return_gates and not thumb_motors & active.keys() and halfway_reached(return_gates, finger_batch)
             )):
-                report(f'{display_name} · 拇指到最终位置')
+                report(f'{display_name} / Move thumb to final position')
                 start_batch(final_thumb)
                 final_thumb = []
             if active:
                 cancelled.wait(.005)
         if strict:
-            report(f'{display_name}：等待整手稳定，必要时低速修正…')
+            report(f'{display_name}: Waiting for the hand to become stable; correcting at low speed if needed...')
             settle_deadline = time.monotonic() + 5 + hold_s
             stable_since = None
             while True:
@@ -376,7 +376,7 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                             if controller is not None:
                                 controller.halt()
                             continue
-                        errors.append(f'{mid}号：当前{position}，目标{round(start + target) % 4096}，差{abs(error):.0f}计数')
+                        errors.append(f'{mid}: current {position}, target {round(start + target) % 4096}, error {abs(error):.0f} counts')
                         controller = controller_for(mid)
                         sign = 1 if error > 0 else -1
                         if controller.active and controller.direction != sign:
@@ -391,8 +391,8 @@ def recover_on_connect(hand, settings_path, cancelled, report, ui_alive=lambda: 
                 elif now - stable_since >= .2 + hold_s:
                     break
                 if now >= settle_deadline:
-                    detail = '；'.join(errors) or '位置已到达，但尚未连续稳定0.2秒'
-                    raise PoseTargetNotReached('姿态稳定修正超过5秒，未完成：' + detail)
+                    detail = '; '.join(errors) or 'Position reached, but not yet stable for 0.2 seconds'
+                    raise PoseTargetNotReached('Pose stabilization exceeded 5 seconds; incomplete: ' + detail)
                 cancelled.wait(.02)
     except RecoveryCancelled:
         message = 'Recovery cancelled / Motion stopped'

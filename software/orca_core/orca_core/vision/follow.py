@@ -43,9 +43,9 @@ class FollowBridge:
 
     def validate_frame(self, frame, now):
         if frame is None or frame.targets is None or not 0 <= now - frame.timestamp <= self.settings['frame_timeout_s']:
-            raise TrackingUnavailable('手部丢失或画面过期，跟随已暂停，等待新的画面。')
+            raise TrackingUnavailable('Hand lost or frame stale. Following paused; waiting for a new frame.')
         if not math.isfinite(frame.confidence) or frame.confidence < self.settings['min_confidence'] or frame.side not in ('Left', 'Right') or (self.side is not None and frame.side != self.side):
-            raise TrackingUnavailable('手部识别置信度不足或身份变化；已停止，等待新画面')
+            raise TrackingUnavailable('Low hand confidence or hand identity changed. Stopped; waiting for a new frame')
         if set(frame.targets) != set(self.settings['joint_mapping']) or not all(math.isfinite(v) for v in frame.targets.values()):
             raise ValueError('Invalid visual target angles')
 
@@ -277,7 +277,7 @@ class FollowWorker:
         if not self._tracking_paused:
             self.bridge.pause_tracking()
             self._tracking_paused = True
-        self._set_status('视觉短暂中断，已停止运动；等待新目标直接恢复。')
+        self._set_status('Vision briefly interrupted; motion stopped. New targets will resume motion automatically.')
         return True
 
     def _run(self):

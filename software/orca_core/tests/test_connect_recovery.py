@@ -107,7 +107,7 @@ def test_repeated_limits_keep_the_same_calibration_revision(hand, recorded_setti
     assert json.loads(recorded_settings.read_text(encoding='utf-8'))['hardware']['confirmed']
 
 
-@pytest.mark.parametrize('name', ['rock', 'paper', '全手抓握', 'power_grasp', '自定义动作', '展指后抓握'])
+@pytest.mark.parametrize('name', ['rock', 'paper', 'Full-hand grasp', 'power_grasp', 'Custom action', 'Spread then grasp'])
 def test_finger_and_thumb_overlap_uses_measured_halfway_across_encoder_zero(hand, recorded_settings, name):
     serial = attach_serial(hand)
     ids = hand.config.joint_to_motor_map
@@ -118,14 +118,14 @@ def test_finger_and_thumb_overlap_uses_measured_halfway_across_encoder_zero(hand
     rows, targets, origins, goals = {}, {}, {}, {}
     for mid in sorted(finger_ids | thumb_ids):
         # An unnamed grasp is inferred from measured travel on both encoder directions.
-        upward_is_flexion = name != '自定义动作' or mid % 2 == 0
+        upward_is_flexion = name != 'Custom action' or mid % 2 == 0
         lower, upper = ('Outward', 'Inward') if upward_is_flexion else ('Inward', 'Outward')
         points = {'lower': {'direction': lower, 'position_counts': arc[0]},
                   'upper': {'direction': upper, 'position_counts': (arc[0] + arc[1]) % 4096}}
         rows[str(mid)] = {'endpoints': points}
         confirm_direction(hand, mid, points, upper)
         low, high = 350, 750 + 10 * mid
-        reverse = opening or (name == '自定义动作' and not upward_is_flexion and mid in finger_ids)
+        reverse = opening or (name == 'Custom action' and not upward_is_flexion and mid in finger_ids)
         origins[mid], goals[mid] = (high, low) if reverse else (low, high)
         hand.motor_client._pos[mid] = ((arc[0] + origins[mid]) % 4096) * RAD_PER_COUNT
         targets[str(mid)] = dict(position_counts=(arc[0] + goals[mid]) % 4096, speed_counts_s=180)
@@ -177,12 +177,12 @@ def test_opening_continues_when_thumb_reaches_tolerance_before_halfway(hand, rec
     assert writes.index(16) < writes.index(2)
 
 
-@pytest.mark.parametrize('name', ['捏合', '剪刀', '初始状态', '左手单指', '手指紧密贴合', '展指后抓握'])
+@pytest.mark.parametrize('name', ['Pinch', 'Scissors', 'Initial state', 'Left-hand single finger', 'Fingers together', 'Spread then grasp'])
 def test_mixed_pose_first_moves_thumb_toward_paper_then_to_final_target(hand, recorded_settings, name):
     serial = attach_serial(hand)
     limits = LegacyLimits(hand, recorded_settings)
     thumb, finger, side = 16, 2, 4
-    spread_first = name == '展指后抓握'
+    spread_first = name == 'Spread then grasp'
     arcs = {mid: limits.arc_for(mid, limits.directions) for mid in (thumb, finger, side)}
     sign = 1 if limits.directions[finger] == 'Inward' else -1
     origins = {thumb: 440, finger: 440, side: 140}
@@ -223,7 +223,7 @@ def test_mixed_pose_first_moves_thumb_toward_paper_then_to_final_target(hand, re
         assert abs(events[first_flex][2][side] - goals[side]) <= 8
 
 
-@pytest.mark.parametrize('name', ['捏合', '剪刀'])
+@pytest.mark.parametrize('name', ['Pinch', 'Scissors'])
 def test_thumb_returns_halfway_through_relevant_finger_motion(hand, recorded_settings, name):
     serial = attach_serial(hand)
     limits = LegacyLimits(hand, recorded_settings)
@@ -234,7 +234,7 @@ def test_thumb_returns_halfway_through_relevant_finger_motion(hand, recorded_set
     arcs = {mid: limits.arc_for(mid, limits.directions) for mid in flexion | {thumb}}
     starts = {mid: span // 3 for mid, (_, span) in arcs.items()}
     movement = {mid: 5 if mid == axes['middle_pip'] else 220 if mid in index else 90 for mid in flexion}
-    if name == '剪刀':
+    if name == 'Scissors':
         movement[axes['ring_mcp']] = 310
     open_thumb = starts[thumb] - 90
 
@@ -268,7 +268,7 @@ def test_thumb_returns_halfway_through_relevant_finger_motion(hand, recorded_set
     assert result.success
     assert first_finger[0] <= (starts[thumb] + open_thumb) / 2
     assert abs(retract[0][thumb] - open_thumb) <= 3
-    selected = index if name == '捏合' else flexion
+    selected = index if name == 'Pinch' else flexion
     actual = {mid: retract[0][mid] - starts[mid] for mid in selected}
     assert all(distance >= movement[mid] / 2 or movement[mid] - distance <= 3 for mid, distance in actual.items())
     assert any(distance < .9 * movement[mid] for mid, distance in actual.items())

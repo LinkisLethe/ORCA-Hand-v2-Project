@@ -15,8 +15,8 @@ from orca_core.vision.upstream import create_tracker
 def main():
     tracker = create_tracker(load_settings(ROOT / 'vision_teleop.json'), ROOT / 'vision_teleop.json')
     root = tk.Tk()
-    root.title('ORCA 摄像头测试（不驱动舵机）')
-    heading = tk.Label(root, text='加载模型…', font=('Microsoft YaHei', 18))
+    root.title('ORCA camera test (no motor commands)')
+    heading = tk.Label(root, text='Loading model...', font=('Microsoft YaHei', 18))
     heading.pack()
     preview = tk.Label(root)
     preview.pack()
@@ -24,8 +24,8 @@ def main():
     status.pack()
     rows, saved = [], set()
     started, last = None, None
-    phases = ['掌心朝向相机，右手完整入镜', '手背朝向相机，右手完整入镜',
-              '手背朝相机，缓慢张开、握拳', '手移出 5 秒，再放回画面']
+    phases = ['Palm toward the camera; show your entire right hand', 'Back of hand toward the camera; show your entire right hand',
+              'Back of hand toward camera; slowly open and close your hand', 'Remove your hand for 5 seconds, then return it to the frame']
     def tick():
         nonlocal started, last
         frame, message = tracker.snapshot()
@@ -37,7 +37,7 @@ def main():
                 started = now
             elapsed = now - started
             phase = min(3, int(elapsed / 15))
-            heading.config(text=f'{phases[phase]}（{max(0, 15 - elapsed % 15):.0f} 秒）')
+            heading.config(text=f'{phases[phase]}({max(0, 15 - elapsed % 15):.0f} seconds left)')
             age = now - frame.timestamp
             rows.append(dict(elapsed=elapsed, phase=phase, valid=frame.targets is not None,
                              age_ms=age * 1000, message=message, targets=frame.targets))

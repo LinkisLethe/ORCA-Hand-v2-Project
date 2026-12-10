@@ -226,7 +226,7 @@ def run(args, emit):
             world_landmarks, image_landmarks = None, None
             gesture, gesture_score = None, 0.0
             detected = ', '.join(f'{c[0].category_name} {c[0].score:.0%}'
-                                 for c in result.handedness if c) or '无手部骨架'
+                                 for c in result.handedness if c) or 'No hand skeleton'
             result = select_result(result, self._handedness, self._confidence, single_hand=True)
             if result is not None:
                 category = result.handedness[0][0]
@@ -254,7 +254,7 @@ def run(args, emit):
     inference = None
     stop = threading.Event()
     try:
-        emit(kind='status', message='正在预热手势识别模型，首次加载可能需要数秒…')
+        emit(kind='status', message='Warming up the gesture model; initial loading may take several seconds...')
         warm_started = time.perf_counter()
         warm_ms = int(warm_started * 1000)
         warm_image = np.zeros((480, 640, 3), dtype=np.uint8)
@@ -354,7 +354,7 @@ def run(args, emit):
                 camera_index, camera_session = request
                 camera_has_frame = False
                 emit(kind='status', camera_session=camera_session,
-                     message='正在打开摄像头，首次画面允许最多 5 秒准备时间…')
+                     message='Opening camera; allowing up to 5 seconds for the first frame...')
                 if fixed_image is None:
                     cap = open_camera(cv2, camera_index, stop, lambda: not camera_commands.empty())
                     if cap is None:
@@ -373,7 +373,7 @@ def run(args, emit):
                  world_landmarks, image_landmarks, gesture, gesture_score, detected) = result
             except queue.Empty:
                 emit(kind='status', camera_session=camera_session,
-                     message=('摄像头正在准备首帧，请稍候…' if not camera_has_frame else
+                     message=('Camera is preparing its first frame. Please wait...' if not camera_has_frame else
                               'Upstream tracking timeout; target output paused'))
                 continue
             except CameraUnavailable as exc:
@@ -388,14 +388,14 @@ def run(args, emit):
                     cap = None
                 publisher.submission = None
                 emit(kind='status', camera_session=camera_session, camera_closed=True,
-                     message=f'摄像头暂不可用，模型已保留，可重试相机：{exc}')
+                     message=f'Camera temporarily unavailable; model retained. Retry the camera: {exc}')
                 camera_session = None
                 continue
             if result_session != camera_session:
                 continue
             camera_has_frame = True
             targets = None
-            message = '等待单手骨架（画面只放一只手）：' + detected
+            message = 'Waiting for a single-hand skeleton (show only one hand): ' + detected
             retarget_started = time.perf_counter()
             if points is not None:
                 result = retargeter.retarget(TargetPose(points, source='mediapipe'))
@@ -406,7 +406,7 @@ def run(args, emit):
                     targets = {joint: float(values[joint]) for joint in joints}
                     if not all(np.isfinite(value) for value in targets.values()):
                         raise ValueError('Upstream retargeter produced non-finite angles')
-                    message = '实时单手跟随 / 16 关节 / 检测：' + detected
+                    message = 'Live single-hand following / 16 joints / Detected: ' + detected
             retarget_ms = (time.perf_counter() - retarget_started) * 1000
             preview_started = time.perf_counter()
             if points is not None:
@@ -415,7 +415,7 @@ def run(args, emit):
             if not ok:
                 raise RuntimeError('Camera image encoding failed')
             latency_ms = (time.perf_counter() - captured) * 1000
-            message += f' / 处理耗时 {latency_ms:.0f} ms'
+            message += f' / Processing time {latency_ms:.0f} ms'
             emit(kind='frame', sequence=sequence, captured_s=captured, camera_session=camera_session, side=args.side, unit='deg',
                  confidence=confidence, targets=targets, jpeg=base64.b64encode(jpeg).decode('ascii'), message=message,
                  processing_ms=latency_ms,

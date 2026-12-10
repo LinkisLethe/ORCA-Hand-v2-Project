@@ -16,14 +16,14 @@ from .motor_poses import (canonical_pose_name, delete_pose, midpoint_motors, pos
 SEQUENCES = {
     'open_close': ('paper', 'rock', 'paper'),
     'pinch_cycle': ('paper', 'pinch', 'paper'),
-    'main': ('paper', '全手抓握', 'pinch'),
-    'abduction': ('fan_out', 'fan_in', '展指后抓握'),
+    'main': ('paper', 'Full-hand grasp', 'pinch'),
+    'abduction': ('fan_out', 'fan_in', 'Spread then grasp'),
 }
 SEQUENCE_LABELS = {
-    'open_close': '张合循环',
-    'pinch_cycle': '捏合循环',
-    'main': '抓握与捏合',
-    'abduction': '展指与抓握',
+    'open_close': 'Open/close cycle',
+    'pinch_cycle': 'Pinch cycle',
+    'main': 'Grasp and pinch',
+    'abduction': 'Spread and grasp',
 }
 
 
@@ -42,22 +42,22 @@ class MotorPosesPage(ttk.Frame):
         self.include = tk.BooleanVar(self, True)
         self.status, self.startup = tk.StringVar(self), tk.StringVar(self)
 
-        ttk.Label(self, text='姿态设置', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(0, px(6)))
+        ttk.Label(self, text='Pose settings', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(0, px(6)))
         status_row = ttk.Frame(self)
         status_row.pack(side='bottom', fill='x', pady=(px(5), 0))
         status_label = ttk.Label(status_row, textvariable=display_var(self.status), wraplength=px(255))
         status_label.pack(side='left', fill='x', expand=True)
         status_row.bind('<Configure>',
                         lambda event: status_label.configure(wraplength=max(px(92), event.width - px(120))))
-        self.stop_action = ttk.Button(status_row, text='停止动作', command=self.stop, style='Danger.TButton')
+        self.stop_action = ttk.Button(status_row, text='Stop motion', command=self.stop, style='Danger.TButton')
         self.views = ttk.Notebook(self)
         self.views.pack(fill='both', expand=True)
         self.quick_view = ttk.Frame(self.views, padding=px(6))
         self.edit_view = ttk.Frame(self.views, padding=px(6))
         sequence = ttk.Frame(self.views, padding=px(6))
-        self.views.add(self.quick_view, text='快速执行')
-        self.views.add(self.edit_view, text='姿态编辑')
-        self.views.add(sequence, text='序列')
+        self.views.add(self.quick_view, text='Quick actions')
+        self.views.add(self.edit_view, text='Pose editor')
+        self.views.add(sequence, text='Sequence')
         self._build_quick_view(px)
 
         row = ttk.Frame(self.edit_view)
@@ -77,19 +77,19 @@ class MotorPosesPage(ttk.Frame):
         actions.pack(fill='x', pady=(0, px(6)))
         actions.columnconfigure(0, weight=1)
         actions.columnconfigure(1, weight=1)
-        self.save_button = ttk.Button(actions, text='保存当前姿态', command=self.capture, style='Primary.TButton')
+        self.save_button = ttk.Button(actions, text='Save current pose', command=self.capture, style='Primary.TButton')
         self.save_button.grid(row=0, column=0, sticky='ew', padx=(0, px(4)), pady=(0, px(4)))
-        self.manage_button = ttk.Menubutton(actions, text='管理姿态')
+        self.manage_button = ttk.Menubutton(actions, text='Manage poses')
         self.manage_menu = tk.Menu(self.manage_button, tearoff=False)
         self.manage_menu.add_command(label=tr('Use on connection'), command=self.make_default)
         self.manage_menu.add_command(label=tr('Delete pose'), command=self.delete)
         self.manage_button.configure(menu=self.manage_menu)
         self.manage_button.grid(row=0, column=1, sticky='ew', pady=(0, px(4)))
-        self.partial_move_button = ttk.Button(actions, text='仅已标定舵机',
+        self.partial_move_button = ttk.Button(actions, text='Calibrated motors only',
                                               command=lambda: self.move(skip_unready=True))
         self.partial_move_button.grid(row=1, column=0, columnspan=2, sticky='w')
         self.startup_label = ttk.Label(self.edit_view, textvariable=display_var(self.startup), style='Muted.TLabel')
-        self.axes_button = ttk.Button(self.edit_view, text='包含的舵机', command=self.toggle_axes)
+        self.axes_button = ttk.Button(self.edit_view, text='Included motors', command=self.toggle_axes)
         self.axes_button.pack(anchor='w')
 
         self.axes = ttk.Frame(self.edit_view)
@@ -100,8 +100,8 @@ class MotorPosesPage(ttk.Frame):
         table_frame.pack(fill='both', expand=True)
         self.table = ttk.Treeview(table_frame, columns=('use', 'motor', 'joint', 'target'),
                                   show='headings', selectmode='browse', height=5)
-        for key, title, width in (('use', '已含', 33), ('motor', '编号', 39), ('joint', 'Joint', 103),
-                                  ('target', '目标', 52)):
+        for key, title, width in (('use', 'Included', 33), ('motor', 'ID', 39), ('joint', 'Joint', 103),
+                                  ('target', 'Target', 52)):
             self.table.heading(key, text=tr(title))
             self.table.column(key, width=px(width), minwidth=px(26), anchor='center', stretch=key == 'joint')
         self.table.pack(side='left', fill='both', expand=True)
@@ -138,10 +138,10 @@ class MotorPosesPage(ttk.Frame):
     def toggle_axes(self):
         if self.axes.winfo_manager():
             self.axes.pack_forget()
-            self.axes_button.configure(text='包含的舵机')
+            self.axes_button.configure(text='Included motors')
         else:
             self.axes.pack(fill='both', expand=True)
-            self.axes_button.configure(text='收起舵机列表')
+            self.axes_button.configure(text='Hide motor list')
 
     def update_inclusion(self):
         self._apply_editor()
@@ -161,9 +161,9 @@ class MotorPosesPage(ttk.Frame):
         self.axis_sample = ttk.Combobox(playback, values=tuple(CAPTURE_LABELS.values()), state='readonly', width=12)
         self.axis_sample.current(0)
         self.axis_sample.pack(side='left', fill='x', expand=True, padx=(0, p(6)))
-        self.axis_play = ttk.Button(playback, text='回放采集', command=self.replay_axis_sample, style='Launch.TButton')
+        self.axis_play = ttk.Button(playback, text='Replay capture', command=self.replay_axis_sample, style='Launch.TButton')
         self.axis_play.pack(side='right')
-        self.thumb_record = ttk.Button(self.quick_view, text='补录拇指', command=self.record_axis_thumb)
+        self.thumb_record = ttk.Button(self.quick_view, text='Record thumb', command=self.record_axis_thumb)
         self.thumb_record.pack(anchor='e', pady=(0, p(6)))
         self.quick_canvas = tk.Canvas(self.quick_view, background=BG,
                                       relief='flat', highlightthickness=0)
@@ -176,11 +176,11 @@ class MotorPosesPage(ttk.Frame):
         content.bind('<Configure>', lambda event: self.quick_canvas.configure(scrollregion=self.quick_canvas.bbox('all')))
         self.quick_canvas.bind('<Configure>', lambda event: self.quick_canvas.itemconfigure(item, width=event.width))
 
-        ttk.Label(content, text='已保存姿态', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(p(2), p(8)))
+        ttk.Label(content, text='Saved poses', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(p(2), p(8)))
         self.quick_poses = ttk.Frame(content)
         self.quick_poses.pack(fill='x')
         self.quick_pose_buttons = []
-        ttk.Label(content, text='动作序列', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(p(18), p(4)))
+        ttk.Label(content, text='Motion sequences', font=(FONT, 11, 'bold')).pack(anchor='w', pady=(p(18), p(4)))
         sequences = ttk.Frame(content)
         sequences.pack(fill='x')
         for panel in (self.quick_poses, sequences):
@@ -202,7 +202,7 @@ class MotorPosesPage(ttk.Frame):
             child.destroy()
         self.quick_pose_buttons.clear()
         if not self._choices:
-            ttk.Label(self.quick_poses, text='在「姿态编辑」保存姿态后，即可在这里执行。',
+            ttk.Label(self.quick_poses, text='Save poses in the Pose editor to run them here.',
                       style='Muted.TLabel').grid(sticky='w')
         for index, (pose_id, name) in enumerate(self._choices.items()):
             button = ttk.Button(self.quick_poses, text=pose_display_name(name),
@@ -233,7 +233,7 @@ class MotorPosesPage(ttk.Frame):
         for preset, (_, note) in self.quick_sequences.items():
             missing = [name for name in dict.fromkeys(SEQUENCES[preset]) if not ready(name)]
             if missing:
-                note.configure(text='待确认 ' + '、'.join(pose_display_name(name) for name in missing))
+                note.configure(text='Confirmation needed: ' + ', '.join(pose_display_name(name) for name in missing))
             else:
                 note.configure(text=' → '.join(pose_display_name(name) for name in SEQUENCES[preset]))
                 self._ready_presets.add(preset)
@@ -451,14 +451,14 @@ class MotorPosesPage(ttk.Frame):
 
         index = self.axis_sample.current()
         if index < 0:
-            raise ValueError('请选择一组分轴采集。')
+            raise ValueError('Select an axis capture.')
         return tuple(CAPTURE_LABELS)[index]
 
     def replay_axis_sample(self):
         try:
             self.controller.replay_axis_sample(self.selected_axis_slot())
             self._moving = True
-            self.status.set('正在检查分轴采集…')
+            self.status.set('Checking axis captures...')
         except ValueError as exc:
             self.status.set(str(exc))
 
@@ -466,20 +466,20 @@ class MotorPosesPage(ttk.Frame):
         try:
             self.controller.record_axis_thumb(self.selected_axis_slot())
             self._moving = True
-            self.status.set('正在读取拇指位置…')
+            self.status.set('Reading thumb positions...')
         except ValueError as exc:
             self.status.set(str(exc))
 
     def play_sequence(self, *, preset=None):
         try:
             if preset is None:
-                names = [name.strip() for name in self.sequence_order.get().replace('，', ',').split(',') if name.strip()]
+                names = [name.strip() for name in self.sequence_order.get().replace(',', ',').split(',') if name.strip()]
                 cycles, hold = int(self.sequence_cycles.get()), float(self.sequence_hold.get())
             else:
                 names, cycles, hold = SEQUENCES[preset], 1, .5
             self.controller.move_pose_sequence(names, cycles, hold)
             self._moving = True
-            self.status.set('正在检查动作序列…')
+            self.status.set('Checking sequence...')
         except Exception as exc:
             self.status.set(str(exc))
 

@@ -4,7 +4,7 @@
   "poses": [
     {
       "id": "0b3d8b5a403d48308ae75de9943df580",
-      "name": "\u62c7\u6307\u4e2d\u6bb5\u4f38\u76f4",
+      "name": "Thumb middle straight",
       "created_at": "2026-12-09T19:52:30.353209+00:00",
       "context": {
         "side": "right",
@@ -437,7 +437,7 @@
     },
     {
       "id": "97579d5474274b35948fef571a4d56be",
-      "name": "\u62c7\u6307\u4e2d\u6bb5\u5185\u5f2f",
+      "name": "Thumb middle flexed",
       "created_at": "2026-12-09T19:54:01.209849+00:00",
       "context": {
         "side": "right",

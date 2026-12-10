@@ -267,7 +267,7 @@ def test_slow_encoder_startup_uses_fresh_frame_after_preparation(hand, recorded_
             bridge.prepare_tracking(snapshot, lambda: False)
             assert bridge._frame.timestamp == clock[0]
         else:
-            with pytest.raises(ValueError, match='过期'):
+            with pytest.raises(ValueError, match='stale'):
                 bridge.prepare_tracking(snapshot, lambda: False)
         assert not any(address == 46 and value for _, address, value in serial.writes)
     finally:

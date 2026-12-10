@@ -196,17 +196,17 @@ class ConnectionController(GamePoseTasks):
                              for joint, position in positions.items()}
                 target = validate_motors(hand, limits, requested)
                 if any(row['position_counts'] != target[motor]['position_counts'] for motor, row in requested.items()):
-                    raise ValueError('目标超出了软件记录的可用行程，请重新设置。')
+                    raise ValueError('Target is outside the recorded usable travel. Choose another target.')
             except (KeyError, ValueError) as exc:
                 raise PoseValidationError(str(exc)) from exc
-            title = tr(JOINT_LABELS[next(iter(positions))]) if len(positions) == 1 else f'{len(positions)} 个关节'
+            title = tr(JOINT_LABELS[next(iter(positions))]) if len(positions) == 1 else f'{len(positions)} joints'
             return recover_on_connect(
                 hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
                 ui_alive=lambda: self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout,
                 target_pose=(title, target), speed_cap=60 if fine else None,
             )
 
-        self._begin_pose_task(move, '正在检查关节目标…')
+        self._begin_pose_task(move, 'Checking joint targets...')
 
     def replay_axis_sample(self, slot):
         from .connect_recovery import PoseTargetNotReached, recover_on_connect
@@ -231,9 +231,9 @@ class ConnectionController(GamePoseTasks):
                 return result.message
             motors = hand.config.joint_to_motor_map
             complete = all(str(motors.get(joint)) in target[1] for joint in THUMB_JOINTS)
-            return f'已回放「{target[0]}」' + ('' if complete else ' · 拇指待补录')
+            return f'Replayed pose: {target[0]}' + ('' if complete else ' / Thumb recording needed')
 
-        self._begin_pose_task(move, '正在检查分轴采集…')
+        self._begin_pose_task(move, 'Checking axis captures...')
 
     def record_axis_thumb(self, slot):
         from .vision.axis_calibration import record_replay_thumb
@@ -243,9 +243,9 @@ class ConnectionController(GamePoseTasks):
                 saved = record_replay_thumb(hand, self.recovery_settings, slot, self._recovery_cancel.is_set)
             except (OSError, KeyError, TypeError, ValueError) as exc:
                 raise PoseValidationError(str(exc)) from exc
-            return '拇指位置已保存' if saved else '已取消补录'
+            return 'Thumb positions saved' if saved else 'Additional recording cancelled'
 
-        self._begin_pose_task(read, '正在读取拇指位置…')
+        self._begin_pose_task(read, 'Reading thumb positions...')
 
     def record_review_target(self, motor, destination):
         from .vision.pose_references import read_review_position, save_reviewed_target
@@ -254,13 +254,13 @@ class ConnectionController(GamePoseTasks):
             try:
                 result = read_review_position(hand, self.recovery_settings, motor)
                 if self._recovery_cancel.is_set():
-                    return '已取消读取'
+                    return 'Reading cancelled'
                 save_reviewed_target(hand, motor, destination, result)
             except (OSError, KeyError, ValueError) as exc:
                 raise PoseValidationError(str(exc)) from exc
-            return f'{motor} 号位置 {result["position_counts"]} 已保存'
+            return f'{motor} position {result["position_counts"]} saved'
 
-        self._begin_pose_task(read, '正在读取舵机位置…')
+        self._begin_pose_task(read, 'Reading motor positions...')
 
     def move_pose_sequence(self, names, cycles, hold_s):
         from .connect_recovery import PoseTargetNotReached, recover_on_connect
@@ -270,7 +270,7 @@ class ConnectionController(GamePoseTasks):
 
         names = tuple(names)
         if not names or type(cycles) is not int or cycles < 1 or not math.isfinite(hold_s) or hold_s < 0:
-            raise ValueError('请填好你想执行的姿态顺序、循环多少次，以及每次停多久。')
+            raise ValueError('Enter the pose order, number of cycles, and hold duration for each step.')
 
         def ui_alive():
             return self._ui_timeout is None or time.monotonic() - self._heartbeat <= self._ui_timeout
@@ -287,9 +287,9 @@ class ConnectionController(GamePoseTasks):
                         plan.append((replay_target(hand, limits, self.recovery_settings, slot), True))
                         continue
                     if not matches:
-                        raise ValueError(f"""操作前，请先保存「{name}」这个姿态。""")
+                        raise ValueError(f"""Before continuing, save the pose: {name}.""")
                     if len(matches) != 1:
-                        raise ValueError(f"""「{name}」这个名字已经存在了，换个新名字吧。""")
+                        raise ValueError(f"""{name} already exists. Choose another name.""")
                     pose = matches[0]
                     targets = validate_motors(hand, limits, pose['motors'], check_signature=True)
                     plan.append(((pose['name'], targets), False))
@@ -299,8 +299,8 @@ class ConnectionController(GamePoseTasks):
             for cycle in range(1, cycles + 1):
                 for index, (pose, from_capture) in enumerate(plan, 1):
                     if self._recovery_cancel.is_set() or not ui_alive():
-                        return '动作序列已停止，扭矩已释放'
-                    progress = f'第 {cycle}/{cycles} 轮 · 第 {index}/{len(plan)} 步 · {pose[0]}'
+                        return 'Sequence stopped; torque released'
+                    progress = f'Cycle {cycle}/{cycles} / Step {index}/{len(plan)} / {pose[0]}'
                     self._report_recovery(progress)
                     try:
                         result = recover_on_connect(
@@ -310,12 +310,12 @@ class ConnectionController(GamePoseTasks):
                             stage_open=from_capture,
                             source_paths=(sample_path(self.recovery_settings),) if from_capture else ())
                     except PoseTargetNotReached as exc:
-                        return f"""{progress} 没能顺利完成（{exc}）。"""
+                        return f"""{progress} did not complete ({exc})."""
                     if not result.success:
-                        return '动作序列已停止，扭矩已释放'
-            return f'动作序列已完成，共 {cycles} 轮，扭矩已释放'
+                        return 'Sequence stopped; torque released'
+            return f'Sequence complete: {cycles} cycles; torque released'
 
-        self._begin_pose_task(run, '正在检查动作序列…')
+        self._begin_pose_task(run, 'Checking sequence...')
 
     def return_default_pose(self):
         from .connect_recovery import recover_on_connect
@@ -324,13 +324,13 @@ class ConnectionController(GamePoseTasks):
         def move(hand):
             pose_id = read_poses(hand)['startup']
             if pose_id is None:
-                raise PoseValidationError('请在「关节与姿态」里为默认姿态选择「连接时使用」。')
+                raise PoseValidationError('Select Use on connection for the default pose in Joints and poses.')
             result = recover_on_connect(hand, self.recovery_settings, self._recovery_cancel,
                 self._report_recovery, ui_alive=lambda: self._ui_timeout is None or
                 time.monotonic() - self._heartbeat <= self._ui_timeout,
                 require_all=True, pose_id=pose_id)
-            return '已返回默认姿态' if result.success else result.message
-        self._begin_pose_task(move, '正在返回默认姿态…')
+            return 'Returned to default pose' if result.success else result.message
+        self._begin_pose_task(move, 'Returning to default pose...')
 
     def _begin_pose_task(self, task, message):
         with self._lock:
@@ -476,7 +476,7 @@ class LauncherWindow:
         width = min(p(1180), round(root.winfo_screenwidth() * 0.95))
         height = min(p(800), round(root.winfo_screenheight() * 0.9))
         root.geometry(f'{width}x{height}')
-        root.minsize(min(p(940), width), min(p(700), height))
+        root.minsize(min(p(1060), width), min(p(700), height))
         root.configure(bg=self.BG)
         apply_theme(root, p)
         sidebar = tk.Frame(root, bg=NAV, width=p(196))
@@ -487,9 +487,9 @@ class LauncherWindow:
         tk.Label(sidebar, text=tr('CORE  /  RIGHT HAND'), fg=NAV_MUTED, bg=NAV,
                  font=(FONT, 9)).pack(anchor='w', padx=p(24), pady=(p(3), p(26)))
         self._nav(sidebar, 'home', '01   Connection', self.show_home)
-        self._nav(sidebar, 'joints', '02   关节与姿态', self.show_joints)
-        self._nav(sidebar, 'vision', '03   Hand tracking', self.show_vision)
-        self._nav(sidebar, 'game', '04   Rock Paper Scissors', self.show_game)
+        self._nav(sidebar, 'joints', '02   Joints and poses', self.show_joints)
+        self._nav(sidebar, 'game', '03   Rock Paper Scissors', self.show_game)
+        self._nav(sidebar, 'vision', '04   Hand tracking', self.show_vision)
         sidebar_footer = tk.Frame(sidebar, bg=NAV)
         sidebar_footer.pack(side='bottom', fill='x', padx=p(16), pady=p(20))
         tk.Frame(sidebar_footer, bg=NAV_LINE, height=1).pack(fill='x', pady=(0, p(12)))
@@ -771,7 +771,7 @@ class LauncherWindow:
             if self.joint_page is None:
                 from .joint_jog_ui import JointJogPage
                 from .motor_poses_ui import MotorPosesPage
-                page = self._new_page('joints', '关节与姿态', '')
+                page = self._new_page('joints', 'Joints and poses', '')
                 panels = ttk.Frame(page)
                 panels.pack(fill='both', expand=True)
                 panels.columnconfigure(0, weight=6, uniform='panel')
@@ -951,7 +951,7 @@ class LauncherWindow:
                     return
             except OSError:
                 pass
-            self.preview_status.set('浏览器未能自动打开，请复制地址访问：' + self.live_view.url)
+            self.preview_status.set('Browser did not open automatically. Copy this address: ' + self.live_view.url)
 
     def _close_live_view(self):
         if self.live_view is not None:
@@ -969,7 +969,7 @@ class LauncherWindow:
             self.status.set(view.error)
             self.preview_status.set(view.error)
         elif view is not None and view.url and not self._live_browser_opened:
-            self.preview_status.set('实物 3D 已就绪，可点击下方地址重新打开。')
+            self.preview_status.set('Live 3D is ready. Click the address below to reopen it.')
             self.live_view_link.configure(text=tr('Open in browser') + '  ' + view.url)
             self.live_view_link.pack(anchor='w')
             self._open_live_browser()
@@ -996,7 +996,7 @@ class LauncherWindow:
                     return
             except OSError:
                 pass
-            self.preview_status.set('浏览器未能自动打开，请复制地址访问：' + self.joint_slider_view.url)
+            self.preview_status.set('Browser did not open automatically. Copy this address: ' + self.joint_slider_view.url)
 
     def _close_joint_sliders(self):
         if self.joint_slider_view is not None:
@@ -1018,7 +1018,7 @@ class LauncherWindow:
             self._joint_slider_opened = True
             self.joint_slider_link.configure(text=tr('Open in browser') + '  ' + view.url)
             self.joint_slider_link.pack(side='left', padx=self.px(8))
-            self.preview_status.set('虚拟关节调试已就绪，可点击地址重新打开。')
+            self.preview_status.set('Joint sliders are ready. Click the address to reopen them.')
             self._open_joint_slider_browser()
             self.status.set(tr('Joint sliders open in browser') + '  ' + view.url)
 
@@ -1209,7 +1209,6 @@ def main():
     handler.setLevel(logging.WARNING)
     handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s'))
     logging.getLogger('orca_core').addHandler(handler)
-    os.environ.setdefault('ORCA_LANGUAGE', 'zh_CN')
     enable_high_dpi()
     root = tk.Tk()
     window = LauncherWindow(root, args.debug_settings)

@@ -74,7 +74,7 @@ def test_invalid_visual_limits_fail_before_motor_writes(hand, recorded_settings,
 def test_visual_limits_restrict_more_tightly_than_a_saved_coupled_path(hand, recorded_settings):
     bridge, settings, serial, _ = install_path(hand, recorded_settings)
     settings['visual_position_limits_counts'] = {'thumb_abd': [3000, 3200]}
-    with pytest.raises(ValueError, match='联动姿态超出视觉跟随限位'):
+    with pytest.raises(ValueError, match='Linked thumb pose exceeds visual following limits'):
         bridge.arm(hand, frame(settings))
     assert not serial.writes
 

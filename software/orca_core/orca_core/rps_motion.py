@@ -13,7 +13,7 @@ def load_game_poses(hand, settings_path):
     """Resolve all three complete poses without touching the motor bus."""
     required = {str(mid) for joint, mid in hand.config.joint_to_motor_map.items() if joint != 'wrist'}
     if not required:
-        raise ValueError('当前配置没有可用于游戏的手指电机')
+        raise ValueError('The current configuration has no finger motors available for the game')
     matches = {}
     for pose_id, pose in read_poses(hand)['poses'].items():
         name = pose.get('name', '') if isinstance(pose, dict) else ''
@@ -21,18 +21,18 @@ def load_game_poses(hand, settings_path):
         if label is None:
             continue
         if label in matches:
-            raise ValueError(f"""叫 {label} 的姿态重复了，请去设置里删掉多余的，保持名字唯一。""")
+            raise ValueError(f"""The pose name {label} is duplicated. Remove duplicate poses in settings so names are unique.""")
         matches[label] = (pose_id, pose)
     missing = [label for label in ('Rock', 'Paper', 'Scissors') if label not in matches]
     if missing:
-        raise ValueError('请先把机械手调到对应的样子并保存这些姿态：' + '、'.join(missing))
+        raise ValueError('Position the hand and save these poses first: ' + ', '.join(missing))
     limits = LegacyLimits(hand, settings_path)
     result = {}
     for label, (pose_id, pose) in matches.items():
         motors = validate_motors(hand, limits, pose.get('motors'), check_signature=True)
         missing_motors = required - motors.keys()
         if missing_motors:
-            raise ValueError(f"""{label} 这个姿态里漏掉了这几个手指电机：""" + ', '.join(sorted(missing_motors, key=int)))
+            raise ValueError(f"""{label} is missing these finger motors: """ + ', '.join(sorted(missing_motors, key=int)))
         result[label] = pose_id
     return result
 
@@ -50,7 +50,7 @@ class GamePoseTasks:
         returning = pose_id is None
         with self._lock:
             if self.state != 'connected' or self.hand is None or self.recovery_settings is None:
-                raise ValueError('请先连接机械手，等它停稳了再说。')
+                raise ValueError('Connect the hand and wait for it to stop first.')
             token = uuid.uuid4().hex
             self._game_task_token, self._game_task_result = token, None
 
@@ -66,14 +66,14 @@ class GamePoseTasks:
                 if returning:
                     selected = read_poses(hand)['startup']
                     if selected is None:
-                        raise PoseValidationError('请在「关节与姿态」中设置「连接时使用」的默认姿态')
+                        raise PoseValidationError('Set the default pose with Use on connection in Joints and poses')
                 else:
                     try:
                         poses = load_game_poses(hand, self.recovery_settings)
                     except ValueError as exc:
                         raise PoseValidationError(str(exc)) from exc
                     if pose_id not in poses.values():
-                        raise PoseValidationError('所选游戏姿态已更改，请重新开始本局')
+                        raise PoseValidationError('The selected game pose changed. Restart the round')
                     selected = pose_id
                 result = recover_on_connect(
                     hand, self.recovery_settings, self._recovery_cancel, self._report_recovery,
@@ -85,13 +85,13 @@ class GamePoseTasks:
                 # recover_on_connect verified torque release in its finally.
                 # This unsuccessful throw need not destroy the connection.
                 publish(False, str(exc))
-                return str(exc) if returning else str(exc) + '；本局不计分，可以重新开局'
+                return str(exc) if returning else str(exc) + '; this round is not scored. You can start another round'
             except Exception as exc:
                 publish(False, str(exc))
                 raise
 
         try:
-            self._begin_pose_task(move, '正在返回默认姿态…' if returning else '正在执行游戏出拳姿态…')
+            self._begin_pose_task(move, 'Returning to default pose...' if returning else 'Executing the game pose...')
         except Exception:
             with self._lock:
                 if self._game_task_token == token:

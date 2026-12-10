@@ -326,7 +326,7 @@ def test_quick_view_runs_saved_pose_or_complete_sequence(pose_editor, hand, reco
     page.reload(paper)
     page.refresh()
     assert page.views.select() == str(page.quick_view)
-    assert [button.cget('text') for button in page.quick_pose_buttons] == ['张手', '握拳']
+    assert [button.cget('text') for button in page.quick_pose_buttons] == ['Open hand', 'Closed fist']
     page.controller.move_pose.assert_not_called()
     page.quick_pose_buttons[1].invoke()
     page.controller.move_pose.assert_called_once_with(rock)
@@ -346,16 +346,16 @@ def test_quick_view_runs_saved_pose_or_complete_sequence(pose_editor, hand, reco
 def test_chinese_grasp_names_resolve_with_exact_name_preference(pose_editor, hand, recorded_settings):
     page, _ = pose_editor
     row = {'2': midpoint_motors(hand, recorded_settings)['2']}
-    for label in ('paper', 'power_grasp', '全手抓握', '捏合', '展指', '并指', '展指后抓握'):
+    for label in ('paper', 'power_grasp', 'Full-hand grasp', 'Pinch', 'Spread fingers', 'Close spread', 'Spread then grasp'):
         save_pose(hand, recorded_settings, None, label, row)
     page.reload()
     page.refresh()
     assert {'main', 'abduction'} <= page._ready_presets
     page.quick_sequences['main'][0].invoke()
-    page.controller.move_pose_sequence.assert_called_once_with(('paper', '全手抓握', 'pinch'), 1, .5)
+    page.controller.move_pose_sequence.assert_called_once_with(('paper', 'Full-hand grasp', 'pinch'), 1, .5)
     records = tuple(read_poses(hand)['poses'].values())
-    assert [p['name'] for p in sequence_pose_matches(records, '全手抓握')] == ['全手抓握']
-    assert [p['name'] for p in sequence_pose_matches(records, 'spread_grasp')] == ['展指后抓握']
+    assert [p['name'] for p in sequence_pose_matches(records, 'Full-hand grasp')] == ['Full-hand grasp']
+    assert [p['name'] for p in sequence_pose_matches(records, 'spread_grasp')] == ['Spread then grasp']
 
 
 def test_manage_menu_is_only_updated_when_its_state_changes(pose_editor, hand, recorded_settings, monkeypatch):
@@ -450,7 +450,7 @@ def test_sequence_attains_saved_positions_and_releases_torque(hand, recorded_set
     controller._connect_thread.join(4)
     assert not controller._connect_thread.is_alive()
     state, message, _ = controller.snapshot()
-    assert state == 'connected' and message.startswith('动作序列已完成')
+    assert state == 'connected' and message.startswith('Sequence complete')
     assert abs(hand.motor_client._pos[2] / RAD_PER_COUNT - (center + 24)) <= 8
     assert time.monotonic() - start >= .6  # Two stable holds of .2 + .1 seconds.
     assert serial.registers[2][40] == serial.registers[2][46] == 0

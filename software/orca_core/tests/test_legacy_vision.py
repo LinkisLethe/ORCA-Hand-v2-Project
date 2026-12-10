@@ -164,7 +164,7 @@ def test_invalid_thumb_tip_straight_band_excludes_axis(hand, recorded_settings, 
                                           calibration=sig)
     settings['thumb_tip_open_deg'] = open_deg
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
-    assert 'thumb_dip' not in mappings and '容差' in skipped['thumb_dip']
+    assert 'thumb_dip' not in mappings and 'tolerance' in skipped['thumb_dip']
 
 
 def test_thumb_tip_completes_flexion_and_extension_with_encoder_feedback(hand, recorded_settings, monkeypatch):
@@ -211,8 +211,8 @@ def test_thumb_middle_demos_work_without_full_hand_open_reference(hand, recorded
     profile = context(hand, settings, recorded_settings)
     rows = []
     for name, angle, fraction in (
-        ('Naturally open' if has_open_reference else '拇指中段伸直', 0, .75),
-        ('拇指中段内弯', 30, .25),
+        ('Naturally open' if has_open_reference else 'Thumb middle straight', 0, .75),
+        ('Thumb middle flexed', 30, .25),
     ):
         pos = (sig['start'] + round(sig['span'] * fraction)) % 4096
         rows.append(make_record(name, {'angles': {joint: angle}}, {joint: pos}, {joint: sig}, profile))
@@ -273,18 +273,18 @@ def test_spread_pair_enables_one_axis_with_calibrated_direction_and_rejects_stal
         save_sample(recorded_settings, slot, record)
         _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
         if slot == 'spread_open':
-            assert joint not in mappings and '另一端' in skipped[joint]
+            assert joint not in mappings and 'other' in skipped[joint]
     assert not mappings[joint].high_is_positive
     assert mappings[joint].offset(20) == pytest.approx(round(span * .25))
     assert mappings[joint].offset(16.5) == pytest.approx(round(span * .75))
     record['visual']['angles'][joint] = 17.1
     save_sample(recorded_settings, 'spread_closed', record)
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
-    assert joint not in mappings and '2.9°，需至少 3°' in skipped[joint]
+    assert joint not in mappings and '2.9 degrees; at least 3' in skipped[joint]
     record['joints'][joint]['signature']['span'] += 1
     save_sample(recorded_settings, 'spread_closed', record)
     _, mappings, skipped = build_mappings(hand, settings, recorded_settings)
-    assert joint not in mappings and '重新采集' in skipped[joint]
+    assert joint not in mappings and 'Capture again' in skipped[joint]
     assert serial.writes == []
 
 
@@ -333,7 +333,7 @@ def test_collision_configuration_blocks_arming_before_any_motor_write(hand, reco
     bridge, settings, serial = make_bridge(hand, recorded_settings)
     recorded_settings.with_name('vision_collision.json').write_text(json.dumps({
         'enabled': True, 'hardware_match_verified': False}))
-    with pytest.raises(ValueError, match='防碰撞'):
+    with pytest.raises(ValueError, match='Collision'):
         bridge.arm(hand, frame(settings))
     assert not serial.writes
     assert bridge.hand is None
@@ -568,7 +568,7 @@ def test_delayed_initialization_cannot_send_nonzero_speed_after_visual_lease_exp
                 else:
                     bridge._frame = replace(bridge._frame, timestamp=monotonic() - 1)
         bridge.bus.write_byte = interrupted_write
-        with pytest.raises(ValueError, match='stopped|过期'):
+        with pytest.raises(ValueError, match='stopped|stale'):
             bridge.step(frame(settings, {'index_pip': 107}))
         assert not any(address == 46 and value for _, address, value in serial.writes)
     finally:

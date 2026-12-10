@@ -70,20 +70,20 @@ def thumb_tip_mapping(hand, limits, reference, open_deg=0.0):
     motor = hand.config.joint_to_motor_map[joint]
     current = signature(limits, motor)
     if not isinstance(reference, dict) or reference.get('calibration') != current:
-        raise ValueError('拇指末端限位已改变，需要重新确认伸直位置')
+        raise ValueError('Thumb tip limits changed. Confirm the straight position again')
     straight = reference.get('position_counts')
     start, span = current['start'], current['span']
     if type(straight) is not int or not 0 <= straight < 4096 or limits.clamp_position(straight, (start, span)) != straight:
-        raise ValueError('拇指末端伸直位置超出安全行程')
+        raise ValueError('Thumb tip straight position is outside safe travel')
     inward_is_positive = current['positive'] == 'Inward'
     inward = (start + (span - limits.MARGIN if inward_is_positive else limits.MARGIN)) % 4096
     _, high = hand.config.joint_roms_dict[joint]
     if (type(open_deg) not in (int, float) or not math.isfinite(open_deg)
             or not 0 <= open_deg <= min(30, high - 5)):
-        raise ValueError('拇指末端伸直角度容差必须在 0～30° 内，并小于弯曲端至少 5°')
+        raise ValueError('Thumb tip straight-angle tolerance must be within 0 to 30 degrees and at least 5 degrees below the flexed endpoint')
     mapping = DemonstrationMapping(current, [(float(open_deg), straight), (high, inward)])
     if mapping.high_is_positive != inward_is_positive:
-        raise ValueError('拇指末端伸直位置与屈伸方向不一致')
+        raise ValueError('Thumb tip straight position conflicts with the flexion direction')
     return mapping
 
 
@@ -155,7 +155,7 @@ def _build_unconstrained_mappings(hand, settings, settings_path):
                 mappings[joint] = DemonstrationMapping(current, pairs)
                 skipped.pop(joint, None)
             except ValueError as exc:
-                skipped[joint] = f'拇指单轴映射待确认 · {exc}'
+                skipped[joint] = f'Thumb axis mapping needs confirmation / {exc}'
         for joint in direct_flexion:
             motor = hand.config.joint_to_motor_map.get(joint)
             if (joint in settings['joint_mapping'] and limits.ready(motor)
@@ -312,7 +312,7 @@ class LegacyFollowBridge(FollowBridge):
             try:
                 self._finger_angles = finger_angles(frame.world_landmarks)
             except (ValueError, TypeError) as exc:
-                raise TrackingUnavailable(f'四指骨架暂不可用：{exc}；等待新画面') from exc
+                raise TrackingUnavailable(f'Four-finger skeleton temporarily unavailable: {exc}; waiting for a new frame') from exc
             self._finger_frame = frame
 
     def _check_command(self):
@@ -411,13 +411,13 @@ class LegacyFollowBridge(FollowBridge):
         if self.demonstration_enabled:
             from .collision import readiness
             if readiness(self.settings_path) is not None:
-                raise ValueError('示范映射与防碰撞实测角度映射不能同时启用')
+                raise ValueError('Demonstration mapping and measured collision-angle mapping cannot be enabled together')
         self.collision_guard = CollisionGuard.create(self.settings_path, hand, limits)
         if self.collision_guard is not None:
             if self.finger_path is not None:
-                raise ValueError('逐指姿态跟随不能与防碰撞实测角度映射同时启用')
+                raise ValueError('Per-finger pose following and measured collision-angle mapping cannot be enabled together')
             if set(mappings) - set(self.collision_guard.maps):
-                raise ValueError('防碰撞映射缺少已启用的关节，请补齐实测角度')
+                raise ValueError('Collision mapping is missing enabled joints. Add measured angles')
             mappings = {j: self.collision_guard.maps[j] for j in mappings}
             if self.root_path is not None:
                 # Measured angle coverage may be narrower than marked travel.
@@ -432,20 +432,20 @@ class LegacyFollowBridge(FollowBridge):
                             if abs(actual - expected) > 1e-6:
                                 raise ValueError('target would be clipped')
                         except ValueError as exc:
-                            raise ValueError(f'{joint}: 拇指根部路径超出防碰撞实测角度覆盖范围') from exc
+                            raise ValueError(f'{joint}: Thumb root path exceeds measured collision-angle coverage') from exc
         motion_limits = FollowPositionLimits(limits, self.settings, mappings)
         self.position_bounds = motion_limits.bounds
         if self.root_path is not None:
             for joint, (low, high) in self.position_bounds.items():
                 if joint in ROOT_JOINTS and any(not low <= endpoint[joint] <= high
                                               for endpoint in (self.root_path.open, self.root_path.closed)):
-                    raise ValueError(f'{joint}: 拇指联动姿态超出视觉跟随限位，请调整联动姿态')
+                    raise ValueError(f'{joint}: Linked thumb pose exceeds visual following limits. Adjust the linked pose')
         if self.collision_guard is not None:
             for joint, bounds in self.position_bounds.items():
                 mapping = mappings[joint]
                 for offset in bounds:
                     if abs(mapping.offset(mapping.angle((mapping.start + offset) % 4096)) - offset) > 1e-6:
-                        raise ValueError(f'{joint}: 视觉跟随限位超出防碰撞实测角度范围')
+                        raise ValueError(f'{joint}: Visual following limits exceed measured collision-angle coverage')
         bus = bus_for(hand, 'vision_follow')
         timeouts = (bus.serial.timeout, getattr(bus.serial, 'write_timeout', None))
         self.hand, self.mappings, self.skipped = hand, mappings, skipped
@@ -733,14 +733,14 @@ class LegacyFollowBridge(FollowBridge):
         limited = [str(self.mappings[j].motor) for j, sample in self.feedback.items() if sample['limit_direction']]
         reversing = [str(self.mappings[j].motor) for j, sample in self.feedback.items() if sample.get('reversal_wait')]
         return ('Following / Legacy controller / Motors ' + motors
-                + (' / 示范标定映射' if self.demonstration_enabled else '')
-                + (' / 四指独立骨架跟随' if self.finger_path is not None else '')
-                + f' / 动作速度 {self.motor_speed} counts/s'
-                + ((' / 拇指根部路径约束：' if self.roots_ready else ' / 等待拇指根部到位：') +
+                + (' / Demonstration calibration mapping' if self.demonstration_enabled else '')
+                + (' / Independent four-finger skeleton following' if self.finger_path is not None else '')
+                + f' / Motion speed {self.motor_speed} counts/s'
+                + ((' / Thumb root path constraint: ' if self.roots_ready else ' / Waiting for thumb root: ') +
                    ', '.join(f'{self.mappings[j].motor}={v}' for j, v in self.fixed_roots.items())
                    if self.fixed_roots else '')
                 + (f' / {len(self.skipped)} joints excluded' if self.skipped else '')
-                + (' / 等待换向停稳：' + ', '.join(reversing) if reversing else '')
+                + (' / Waiting for reversal to settle: ' + ', '.join(reversing) if reversing else '')
                 + (' / ' + self.collision_guard.message if self.collision_guard is not None else '')
                 + (' / Limit reached: ' + ', '.join(limited) if limited else ''))
 

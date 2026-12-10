@@ -15,7 +15,7 @@ class JointDiagram(ttk.Frame):
         self.points = {}
         self.hovered = None
         self.selected, self.active = set(), set()
-        ttk.Label(self, text='右手示意', font=(FONT, 10, 'bold')).pack(anchor='w')
+        ttk.Label(self, text='Right-hand diagram', font=(FONT, 10, 'bold')).pack(anchor='w')
         self.canvas = tk.Canvas(self, height=px(154), width=px(178), background=SURFACE,
                                 highlightbackground=LINE, highlightthickness=1)
         self.canvas.pack(fill='x', pady=(px(3), 0))

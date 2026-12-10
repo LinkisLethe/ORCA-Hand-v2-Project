@@ -19,7 +19,7 @@ class PoseRegressor:
         self.features = tuple(features)
         self.samples = np.asarray(samples, dtype=float)
         if not np.isfinite(self.samples).all():
-            raise ValueError('示范包含无效视觉角度')
+            raise ValueError('Demonstration contains invalid visual angles')
         # Do not amplify almost-constant angles or observed tracking noise.
         self.scale = np.maximum(np.ptp(self.samples, axis=0),
                                 np.maximum(15.0, 2 * np.median(spreads, axis=0)))
@@ -30,7 +30,7 @@ class PoseRegressor:
     def distances(self, angles):
         values = np.array([angles[j] for j in self.features], dtype=float)
         if not np.isfinite(values).all():
-            raise ValueError('视觉角度无效')
+            raise ValueError('Invalid visual angles')
         return np.mean(((self.samples - values) / self.scale) ** 2, axis=1)
 
     @staticmethod
@@ -82,7 +82,7 @@ class PoseRegressor:
                     features=list(self.features), feature_scale_deg=self.scale.tolist(),
                     training_mae_counts=float(np.mean(training)),
                     prototype_leave_one_out_mae_counts=float(np.mean(held_out)),
-                    note='训练误差仅衡量示范重现；prototype 留一误差衡量原插值方法，不代表修正后模型的泛化或实机精度。')
+                    note='Training error measures demonstration reconstruction only. Prototype leave-one-out error measures the original interpolation method, not generalization or physical accuracy of the corrected model.')
 
 
 class LearnedMapping:
@@ -108,25 +108,25 @@ def build_learned_mappings(hand, settings, settings_path, limits, data):
     from .demonstration import context, signature
     poses = data['poses']
     if len(poses) < 2:
-        return {}, {j: '至少需要两组示范才能学习；已有记录会保留'
+        return {}, {j: 'At least two demonstrations are needed for learning; existing records are retained'
                     for j in settings['joint_mapping']}
     if any(p.get('context') != context(hand, settings, settings_path) for p in poses):
-        raise ValueError('示范记录的手型、关节配置或视觉后端已改变，请重录示范')
+        raise ValueError('Hand shape, joint configuration, or vision backend changed. Record demonstrations again')
     features = sorted(set(settings['joint_mapping']).intersection(
         *(set(p['visual']['angles']) for p in poses)))
     if not features:
-        raise ValueError('示范没有共同的视觉角度')
+        raise ValueError('Demonstrations have no shared visual angles')
     samples = [[p['visual']['angles'][j] for j in features] for p in poses]
     spreads = [[p['visual'].get('spreads', {}).get(j, 0.0) for j in features] for p in poses]
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
            for row in samples + spreads for v in row) or np.min(spreads) < 0:
-        raise ValueError('示范包含无效视觉角度或波动数据')
+        raise ValueError('Demonstrations contain invalid visual angles or variation data')
     model = PoseRegressor(features, samples, spreads)
     skipped = {}
     for joint in settings['joint_mapping']:
         motor = hand.config.joint_to_motor_map.get(joint)
         if joint == 'wrist' or motor is None or not limits.ready(motor):
-            skipped[joint] = '请先标记两端限位及方向'
+            skipped[joint] = 'Mark both limit endpoints and directions first'
             continue
         sig = signature(limits, motor)
         try:
@@ -136,12 +136,12 @@ def build_learned_mappings(hand, settings, settings_path, limits, data):
                 if row is None:
                     continue
                 if row['signature'] != sig:
-                    raise ValueError('限位或方向已改变，需要重新标定')
+                    raise ValueError('Limits or directions changed. Calibrate again')
                 position = LegacyLimits.clamp_position(row['position'], (sig['start'], sig['span']))
                 indices.append(i)
                 offsets.append((position - sig['start']) % 4096)
             if len(indices) < 2:
-                raise ValueError('该关节至少需要两组位置配对')
+                raise ValueError('This joint requires at least two position pairings')
             model.mappings[joint] = LearnedMapping(sig, indices, offsets, model)
             if data.get('method') == METHOD and joint in features:
                 # Flexion has a confirmed anatomical direction. Keep this
@@ -167,7 +167,7 @@ def build_learned_mappings(hand, settings, settings_path, limits, data):
     if not isinstance(gains, dict) or set(gains) - {'thumb_mcp', 'thumb_dip'}:
         raise ValueError('thumb_follow_response only supports thumb_mcp and thumb_dip')
     anchors = [i for i, p in enumerate(poses) if p['name'].strip().casefold() in
-               ('naturally open', 'natural open', 'nature open', '自然张开')]
+               ('naturally open', 'natural open', 'nature open')]
     for joint, gain in gains.items():
         if isinstance(gain, bool) or not isinstance(gain, (int, float)) or not math.isfinite(gain) or not 1 <= gain <= 3:
             raise ValueError(f'{joint}: thumb follow response must be between 1 and 3')

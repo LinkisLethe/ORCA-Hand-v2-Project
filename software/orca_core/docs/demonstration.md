@@ -1,30 +1,48 @@
-# 示范标定跟随
+﻿# Demonstration-calibrated following
 
-在 **04 手势跟随 → 示范标定** 中，将人手视觉角度与机械手的实际位置配对。
-此模式仍使用原电机限位、内缩余量、视觉超时停止和控制页面心跳；采集与读取只读设备，不发送运动命令。
+In **Hand tracking > Demonstration calibration**, pair visual angles from your hand
+with measured robot positions. This mode retains motor limits, inward margins,
+vision-timeout stops, and the control-page heartbeat. Capturing and reading are
+read-only and do not send motion commands.
 
-1. 连接机械手，确认所需关节已有两个限位端点和运动方向。
-2. 进入示范标定，保持右手稳定，点击 **采集视觉角度（3 秒）**。
-   需要至少 15 个不同的有效视觉帧、覆盖至少 2 秒；各关节 95% 与 5% 分位角度差不能超过 6°。
-   采集成功后使用各关节角度的中位数。丢手、低置信度或过期帧会取消本次采集。
-3. 点击 **去 01 关节控制调整姿态**，将机械手调到对应姿态。返回 04 的示范标定页，视觉采样仍保留。
-   位置必须在已记录端点向内 20 个计数的区间内。
-4. 静止后点击 **读取当前舵机位置**。程序两次读取并检查机械手是否静止；填写姿态名称，核对表格后点击 **保存这组示范**。
-5. 至少保存两组不同姿态，再点击 **使用示范标定跟随**。
-6. 回到手势跟随子页，核对可用关节与排除原因，确认后点击 **开启跟随**。
+1. Connect the hand and confirm both limit endpoints and directions for the required joints.
+2. Hold your right hand steady and click **Capture visual angles (3 s)**.
+   At least 15 distinct valid frames spanning 2 seconds are required. Each joint's
+   95th-to-5th percentile angle spread must not exceed 6 degrees. Successful
+   captures use median angles. A lost hand, low confidence, or stale frames
+   cancel the capture.
+3. Click **Adjust robot hand**, then position the robot to match. Return to
+   Demonstration calibration; the visual sample is retained. Positions must be
+   at least 20 counts inside the recorded endpoints.
+4. Once stationary, click **Read current motor positions**. The program reads
+   twice to check that the hand is still. Enter a pose name, review the table,
+   and click **Save demonstration**.
+5. Save at least two different poses, then enable **Use demonstration mapping**.
+6. Return to Hand tracking, review available joints and exclusion reasons, then
+   enable following.
 
-每个关节独立使用分段线性插值，超出示范角度范围时夹到示范边界，不做外推。
-只有一个有效点、总角度变化不足 5°、电机位置变化不足或方向冲突的关节不会参与。
-相近角度（同组跨度小于 3°）允许合并，但同组电机位置相差超过 20 个计数则视为冲突。
-相邻有效点的电机变化需要大于 10 个计数，并且全程方向一致。
-示范模式将电机速度命令限制为 30（原控制器速度单位，不是关节度/秒）。
+Each joint uses independent piecewise linear interpolation. Targets outside the
+demonstrated angle range clamp to its endpoints; they are not extrapolated.
+Joints with only one valid point, less than 5 degrees of total angle change,
+insufficient motor travel, or conflicting directions are excluded. Similar
+angles spanning less than 3 degrees can be merged, but motor positions differing
+by more than 20 counts in the same group are conflicting. Adjacent valid points
+must differ by more than 10 motor counts, with a consistent direction throughout.
+Demonstration mode limits motor speed commands to 30 in the original controller
+units, not joint degrees per second.
 
-记录保存在与 `vision_teleop.json` 同目录的 `vision_demonstrations.json`。
-每组记录包含视觉中位数、波动、有效帧数、实测位置和端点/方向签名。
-改变端点、方向或视觉/关节配置后，需要重新标定受影响的记录。
-删除到不足两组时不会自动退回旧映射；要退出示范模式，请点击 **恢复原限位比例映射**。
-未保存的视觉采样仅保留在本次程序运行中，重新连接后需重新采集。
+Records are stored in `vision_demonstrations.json` beside `vision_teleop.json`.
+Each record includes visual medians, variation, valid frame count, measured
+positions, and endpoint/direction signatures. Changes to endpoints, directions,
+or visual/joint configuration require recalibrating affected records. Deleting
+records until fewer than two remain does not automatically restore the original
+mapping; disable demonstration mapping explicitly to use the original limit
+proportions. Unsaved visual samples last only for the current program session
+and must be captured again after reconnecting.
 
-示范角度是视觉目标坐标，不是实物测角数据；不能作为防碰撞的实测角度标定。
-本版禁止同时启用示范映射和防碰撞实测映射，避免误用坐标。不会自动修改防碰撞开关。
-独立电机限位不能保证手指之间不碰撞，应先小幅、低速验证已记录姿态之间的过渡。
+Demonstration angles are visual target coordinates, not measured physical joint
+angles, and cannot calibrate collision protection. Demonstration mappings and
+measured collision mappings cannot be enabled together; the collision setting
+is not changed automatically. Independent motor limits cannot prevent all
+finger-to-finger collisions. Verify transitions between recorded poses with
+small, slow movements first.

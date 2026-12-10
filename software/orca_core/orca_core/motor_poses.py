@@ -10,10 +10,10 @@ from .motion_speed import valid_motor_speed
 
 MIDPOINT = 'midpoint'
 POSE_LABELS = {
-    'paper': '张手', 'rock': '握拳', 'scissors': '剪刀', 'pinch': '捏合',
-    'power_grasp': '全手抓握', 'fan_out': '展指', 'fan_in': '并指', 'spread_grasp': '展指后抓握',
+    'paper': 'Open hand', 'rock': 'Closed fist', 'scissors': 'Scissors', 'pinch': 'Pinch',
+    'power_grasp': 'Full-hand grasp', 'fan_out': 'Spread fingers', 'fan_in': 'Close spread', 'spread_grasp': 'Spread then grasp',
 }
-POSE_ALIASES = {label.casefold(): key for key, label in POSE_LABELS.items()} | {'石头': 'rock', '布': 'paper'}
+POSE_ALIASES = {label.casefold(): key for key, label in POSE_LABELS.items()}
 
 
 def canonical_pose_name(name):
@@ -131,7 +131,7 @@ def save_pose(hand, settings_path, pose_id, name, motors):
         name = 'rock'
         if any(canonical_pose_name(entry['name']) == 'rock' and key != pose_id
                for key, entry in data['poses'].items()):
-            raise ValueError('「握拳」已存在，请编辑已有姿态。')
+            raise ValueError('Closed fist already exists. Edit the existing pose.')
     elif any(entry['name'] == name and key != pose_id for key, entry in data['poses'].items()):
         raise ValueError('That pose name already exists')
     if pose_id == MIDPOINT:

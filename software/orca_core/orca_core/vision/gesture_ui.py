@@ -54,20 +54,20 @@ class GesturePage(ttk.Frame):
         self._image_size = None
         self._image_sequence = None
         self.name = tk.StringVar(self, 'Rock')
-        self.status = tk.StringVar(self, '选个手势名字，摆好姿势保持 3 秒。你可以换不同角度多录几次。')
-        self.result = tk.StringVar(self, '手势：Unknown')
+        self.status = tk.StringVar(self, 'Choose a gesture name and hold it steady for 3 seconds. Record additional samples from different angles.')
+        self.result = tk.StringVar(self, 'Gesture: Unknown')
         p = owner.px
-        ttk.Label(self, text='摄像头手势学习', style='CardTitle.TLabel').pack(anchor='w', pady=p(6))
-        ttk.Label(self, text='系统自带石头、剪刀、布等常见手势，也可以自己起名。\n这里只采集人手骨骼，不用连接机械手，识别结果仅供显示。',
+        ttk.Label(self, text='Camera gesture learning', style='CardTitle.TLabel').pack(anchor='w', pady=p(6))
+        ttk.Label(self, text='Common gestures such as Rock, Paper, and Scissors are built in; custom names are also supported.\nOnly hand landmarks are captured. No robot connection is needed; recognition is for display only.',
                   wraplength=p(760)).pack(anchor='w')
         form = ttk.Frame(self)
         form.pack(fill='x', pady=p(8))
-        ttk.Label(form, text='手势名称').pack(side='left')
+        ttk.Label(form, text='Gesture name').pack(side='left')
         self.names = ttk.Combobox(form, textvariable=self.name, values=BUILTINS, width=20)
         self.names.pack(side='left', padx=p(6))
-        self.capture_button = ttk.Button(form, text='学习此手势（3 秒）', command=self.capture)
+        self.capture_button = ttk.Button(form, text='Learn gesture (3 s)', command=self.capture)
         self.capture_button.pack(side='left')
-        self.cancel_button = ttk.Button(form, text='取消', command=self.cancel)
+        self.cancel_button = ttk.Button(form, text='Cancel', command=self.cancel)
         self.cancel_button.pack(side='left', padx=p(6))
         ttk.Label(self, textvariable=self.result).pack(anchor='w')
         self.canvas = tk.Canvas(self, width=p(380), height=p(220), background='#14243b', highlightthickness=0)
@@ -76,16 +76,16 @@ class GesturePage(ttk.Frame):
         saved = ttk.Frame(self)
         saved.pack(fill='x', pady=p(8))
         self.records = ttk.Treeview(saved, columns=('name', 'side'), show='headings', height=3, selectmode='browse')
-        self.records.heading('name', text='已学习的样本（同名可保存多个）')
-        self.records.heading('side', text='手侧')
+        self.records.heading('name', text='Learned samples (multiple samples per name)')
+        self.records.heading('side', text='Hand side')
         self.records.column('side', width=p(80), stretch=False)
         self.records.pack(side='left', fill='x', expand=True)
         scroll = ttk.Scrollbar(saved, command=self.records.yview)
         self.records.configure(yscrollcommand=scroll.set)
         scroll.pack(side='left', fill='y')
-        self.delete_button = ttk.Button(saved, text='删除所选样本', command=self.delete)
+        self.delete_button = ttk.Button(saved, text='Delete selected sample', command=self.delete)
         self.delete_button.pack(side='left', padx=p(6))
-        ttk.Label(self, text='没看清或手势太像时会显示 Unknown，动作稳定后才出结果。\n程序会自动保存手势特征，不保存相机照片。',
+        ttk.Label(self, text='Unclear or ambiguous gestures appear as Unknown; results require a stable gesture.\nGesture features are saved automatically; camera photos are not stored.',
                   wraplength=p(760)).pack(anchor='w')
         self.reload_samples()
 
@@ -95,7 +95,7 @@ class GesturePage(ttk.Frame):
             self.load_error = None
         except Exception as exc:
             self.samples = []
-            self.load_error = f'手势样本读取失败：{exc}'
+            self.load_error = f'Failed to read gesture samples: {exc}'
             self.status.set(self.load_error)
         self.refresh_records()
         self.reset()
@@ -110,7 +110,7 @@ class GesturePage(ttk.Frame):
         self.stabilizer = GestureStabilizer()
         self.sequence = None
         self.match = None
-        self.result.set('手势：Unknown')
+        self.result.set('Gesture: Unknown')
         self.canvas.delete('gesture')
 
     def capture(self):
@@ -118,14 +118,14 @@ class GesturePage(ttk.Frame):
             if self.load_error:
                 raise ValueError(self.load_error)
             self.sampler = GestureSampler(self.owner.tracker.settings, monotonic(), self.name.get())
-            self.status.set('正在采集人手骨骼，请保持姿势稳定…')
+            self.status.set('Capturing hand landmarks; hold your gesture steady...')
         except Exception as exc:
             self.status.set(str(exc))
 
     def cancel(self):
         if self.sampler is not None:
             self.sampler = None
-            self.status.set('已取消手势学习')
+            self.status.set('Gesture learning cancelled')
 
     def pause(self):
         self.cancel()
@@ -145,7 +145,7 @@ class GesturePage(ttk.Frame):
             self.samples = updated
             self.refresh_records()
             self.reset()
-            self.status.set('已删除所选视觉样本')
+            self.status.set('Selected visual sample deleted')
         except Exception as exc:
             self.status.set(str(exc))
 
@@ -163,7 +163,7 @@ class GesturePage(ttk.Frame):
                 candidates = [s for s in self.samples if s['side'].lower() == frame.side.lower()]
                 raw = classify(frame.world_landmarks, frame.image_landmarks, candidates)
                 self.match = self.stabilizer.update(raw, frame.timestamp)
-                self.result.set('手势：' + (self.match.label if self.match else 'Unknown'))
+                self.result.set('Gesture: ' + (self.match.label if self.match else 'Unknown'))
             except (ValueError, TypeError):
                 self.reset()
         if self.sampler is not None:
@@ -176,12 +176,12 @@ class GesturePage(ttk.Frame):
                     self.sampler = None
                     self.refresh_records()
                     self.reset()
-                    self.status.set(f"""{sample['name']} 记住啦！你可以换个角度再录一个同样的加深印象。""")
+                    self.status.set(f"""{sample['name']} learned. Record another sample from a different angle if needed.""")
                 else:
-                    self.status.set(f'保持姿势稳定：剩余 {max(0, 3 - (now - self.sampler.started)):.1f} 秒')
+                    self.status.set(f'Hold your gesture steady: {max(0, 3 - (now - self.sampler.started)):.1f} seconds remaining')
             except Exception as exc:
                 self.sampler = None
-                self.status.set(f'学习未保存：{exc}')
+                self.status.set(f'Learning was not saved: {exc}')
         busy = self.sampler is not None
         self.capture_button.configure(state='disabled' if busy or self.load_error else 'normal')
         self.names.configure(state='disabled' if busy else 'normal')
@@ -200,7 +200,7 @@ class GesturePage(ttk.Frame):
                 self.canvas.create_image(self.canvas.winfo_width() / 2, self.canvas.winfo_height() / 2, image=self._image)
                 self._image_sequence = frame.sequence
             except Exception as exc:
-                self.status.set(f'预览失败：{exc}')
+                self.status.set(f'Preview failed: {exc}')
         if fresh and frame.sequence == self._image_sequence:
             draw_gesture(self.canvas, frame, self.match, self._image_size)
         else:

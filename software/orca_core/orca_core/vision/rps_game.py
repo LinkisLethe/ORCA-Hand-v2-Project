@@ -19,7 +19,7 @@ _BEATS = {'Rock': 'Scissors', 'Paper': 'Rock', 'Scissors': 'Paper'}
 def winner(player, robot):
     """Return ``player``, ``robot`` or ``draw`` for two canonical labels."""
     if player not in CHOICES or robot not in CHOICES:
-        raise ValueError('只支持 Rock、Paper 和 Scissors')
+        raise ValueError('Only Rock, Paper, and Scissors are supported')
     if player == robot:
         return 'draw'
     return 'player' if _BEATS[player] == robot else 'robot'
@@ -40,18 +40,18 @@ class RPSGame:
         self.robot = self.human = self.outcome = None
         self.started = self.reveal_at = self.deadline = None
         self._move_sent = self._move_done = False
-        self.message = '点击“开始一局”，倒计时结束后对着镜头亮出你的手势。'
+        self.message = 'Click Start round, then show your gesture to the camera after the countdown.'
         self.scores = {'player': 0, 'robot': 0, 'draw': 0}
 
     def start(self, now):
         if self.phase in _ACTIVE:
-            raise ValueError('请先完成或停止当前对局')
+            raise ValueError('Finish or stop the current round first')
         if not _valid_time(now):
-            raise ValueError('对局开始时间无效')
+            raise ValueError('Invalid round start time')
         # Commit before any human observation, including when motion starts early.
         robot = self._choose(CHOICES)
         if robot not in CHOICES:
-            raise ValueError('灵巧手出招无效')
+            raise ValueError('Invalid robot move')
         self.robot = robot
         self._move_sent = self._move_done = False
         self.human = self.outcome = None
@@ -59,7 +59,7 @@ class RPSGame:
         self.reveal_at = now + self.countdown_seconds
         self.deadline = self.reveal_at + self.capture_seconds
         self.phase = 'countdown'
-        self.message = '准备出拳…'
+        self.message = 'Get ready...'
 
     def take_robot_move(self, now):
         """Dispatch the committed random move once, independently of the camera."""
@@ -78,22 +78,22 @@ class RPSGame:
         if self.phase not in ('countdown', 'waiting'):
             return None
         if not _valid_time(now):
-            self.cancel('对局计时无效，请重新开始')
+            self.cancel('Invalid round timing. Start again')
             return None
         if now < self.reveal_at:
             return None
         if now >= self.deadline:
-            self.cancel('未在规定时间内识别到稳定的石头、剪刀或布，本局不计分。')
+            self.cancel('No stable Rock, Paper, or Scissors gesture was detected in time. This round is not scored.')
             return None
         self.phase = 'waiting'
-        self.message = '请亮出石头、剪刀或布，保持手别晃。'
+        self.message = 'Show Rock, Paper, or Scissors and keep your hand steady.'
         if (label not in CHOICES or not _valid_time(observed_at)
                 or observed_at < self.reveal_at
                 or not 0 <= now - observed_at <= MAX_OBSERVATION_AGE):
             return None
         self.human = label
         self.phase = 'moving'
-        self.message = '看清了！机械手正在出招…'
+        self.message = 'Gesture recognized! The robot is making its move...'
         if self._move_done:
             self.complete(True)
         return self.robot
@@ -105,7 +105,7 @@ class RPSGame:
         if self.phase != 'moving' and not self._move_sent:
             return None
         if success is not True:
-            self.cancel(message or '灵巧手未完成出招，本局不计分。')
+            self.cancel(message or 'The robot did not complete its move. This round is not scored.')
             return None
         self._move_done = True
         if self.human is None:
@@ -113,7 +113,7 @@ class RPSGame:
         self.outcome = winner(self.human, self.robot)
         self.scores[self.outcome] += 1
         self.phase = 'result'
-        self.message = message or {'player': '你赢了！', 'robot': '灵巧手赢了！', 'draw': '平局！'}[self.outcome]
+        self.message = message or {'player': 'You win!', 'robot': 'Robot wins!', 'draw': 'Draw!'}[self.outcome]
         return self.outcome
 
     def cancel(self, message=''):
@@ -123,7 +123,7 @@ class RPSGame:
             return
         self.phase = 'cancelled'
         self.outcome = None
-        self.message = message or '本局已停止，不计分。'
+        self.message = message or 'Round stopped; not scored.'
 
     def reset_scores(self):
         for key in self.scores:

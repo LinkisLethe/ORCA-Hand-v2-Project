@@ -16,7 +16,7 @@ def middle_samples(hand, path):
     straight = (sig['start'] + round(sig['span'] * .75)) % 4096
     bent = (sig['start'] + round(sig['span'] * .25)) % 4096
     rows = []
-    for name, angle, position, other in (('拇指中段伸直', -21, straight, 0), ('拇指中段内弯', 14, bent, 90)):
+    for name, angle, position, other in (('Thumb middle straight', -21, straight, 0), ('Thumb middle flexed', 14, bent, 90)):
         rows.append(make_record(name, {'angles': {'thumb_mcp': angle, 'index_pip': other}},
                                 {'thumb_mcp': position, 'index_pip': 2800 if other == 0 else 1900},
                                 sigs, context(hand, settings, path)))

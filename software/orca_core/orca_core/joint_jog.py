@@ -156,7 +156,7 @@ class JogWorker:
         message = 'Manual control stopped / Torque released'
         try:
             self.bridge.arm_joints(self._hand, self._joints, self._stop.is_set)
-            self._publish('已就绪：短按微调 1 度，长按连续转动，松手即停。')
+            self._publish('Ready: tap to adjust by 1 degree; hold to rotate continuously; release to stop.')
             continuous_press = None
             while not self._stop.wait(0.05):
                 now = monotonic()

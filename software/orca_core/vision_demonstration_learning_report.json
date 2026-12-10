@@ -4,7 +4,7 @@
     "Naturally open",
     "Half-Clasped",
     "scissor",
-    "\u624b\u6307\u5e76\u62e2"
+    "Fingers together"
   ],
   "pose_count": 4,
   "joint_count": 16,
@@ -46,7 +46,7 @@
   ],
   "training_mae_counts": 4.8739802194219806e-09,
   "prototype_leave_one_out_mae_counts": 211.0116687807309,
-  "note": "\u8bad\u7ec3\u8bef\u5dee\u4ec5\u8861\u91cf\u793a\u8303\u91cd\u73b0\uff1bprototype \u7559\u4e00\u8bef\u5dee\u8861\u91cf\u539f\u63d2\u503c\u65b9\u6cd5\uff0c\u4e0d\u4ee3\u8868\u4fee\u6b63\u540e\u6a21\u578b\u7684\u6cdb\u5316\u6216\u5b9e\u673a\u7cbe\u5ea6\u3002",
+  "note": "Training error measures demonstration reconstruction only. Prototype leave-one-out error measures the original interpolation method, not generalization or physical accuracy of the corrected model.",
   "skipped": {},
   "source_sha256": "b0c9257993fb09f924fc143d7b2d67439617499c9bd5836cf5ed4e65193c7c37"
 }

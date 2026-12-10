@@ -19,9 +19,9 @@ class GestureSampler:
     def __init__(self, settings, started, name, side='Right'):
         self.name = canonical_name(name)
         if side not in ('Right', 'Left'):
-            raise ValueError('请选择左手或右手')
+            raise ValueError('Select Left or Right hand')
         if not math.isfinite(started):
-            raise ValueError('采集开始时间无效')
+            raise ValueError('Invalid capture start time')
         self.side, self.started = side, started
         self.timeout = settings['frame_timeout_s']
         self.min_confidence = settings['min_confidence']
@@ -41,14 +41,14 @@ class GestureSampler:
                 or not math.isfinite(frame.confidence)
                 or frame.confidence < self.min_confidence
                 or frame.world_landmarks is None):
-            raise ValueError('采集已取消：手部丢失、置信度不足或画面过期，请重新采集')
+            raise ValueError('Capture cancelled: hand lost, low confidence, or stale frame. Capture again')
         if type(frame.sequence) is not int:
-            raise ValueError('采集已取消：画面序号无效')
+            raise ValueError('Capture cancelled: invalid frame sequence')
         if (frame.timestamp < self.started or frame.sequence in self.sequences
                 or (self._last_timestamp is not None and frame.timestamp <= self._last_timestamp)):
             return None
         if self._last_timestamp is not None and frame.timestamp - self._last_timestamp > self.timeout:
-            raise ValueError('采集已取消：画面中断，请保持手部可见并重新采集')
+            raise ValueError('Capture cancelled: frame stream interrupted. Keep your hand visible and capture again')
         features = extract_features(frame.world_landmarks)
         self.frames.append((frame.timestamp, features))
         self.sequences.add(frame.sequence)
@@ -56,12 +56,12 @@ class GestureSampler:
         if now - self.started < self.duration:
             return None
         if len(self.frames) < self.min_frames or self.frames[-1][0] - self.frames[0][0] < self.min_coverage:
-            raise ValueError('有效画面不够，请重新采集。需要至少 15 帧，且覆盖 2 秒。')
+            raise ValueError('Not enough valid frames. Capture again with at least 15 frames spanning 2 seconds.')
 
         values = np.asarray([row for _, row in self.frames])
         center = np.median(values, axis=0)
         deviations = np.sqrt(np.mean((values - center) ** 2, axis=1))
         spread = np.percentile(values, 95, axis=0) - np.percentile(values, 5, axis=0)
         if np.percentile(deviations, 95) > self.max_rms_deviation or np.max(spread) > self.max_feature_spread:
-            raise ValueError('手势变化过大，请保持同一个手势稳定 3 秒后重新采集')
+            raise ValueError('Gesture changed too much. Hold the same gesture steady for 3 seconds and capture again')
         return dict(name=self.name, side=self.side, features=center.tolist())

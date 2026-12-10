@@ -80,7 +80,7 @@ class CommissioningPage(ttk.Frame):
         self.slider.bind('<ButtonPress-1>', self.press_slider)
         self.slider.bind('<ButtonRelease-1>', self.release_slider)
         self.slider.bind('<Leave>', self.release_slider)
-        tk.Label(dock, text='按住滑块左右慢速拖动，松手即停。', bg=SURFACE, fg=MUTED, anchor='w').pack(fill='x')
+        tk.Label(dock, text='Hold and drag the slider slowly; release to stop.', bg=SURFACE, fg=MUTED, anchor='w').pack(fill='x')
         tk.Label(dock, textvariable=display_var(self.feedback), bg=SURFACE, fg=MUTED, anchor='w',
                  font=(FONT, 10)).pack(fill='x', pady=p(8))
         form = tk.Frame(dock, bg=SURFACE)
@@ -112,7 +112,7 @@ class CommissioningPage(ttk.Frame):
             editor.bind('<Return>', lambda event: self.schedule_control_focus())
         for editor in (self.joint_box, self.joint_entry, self.direction_entry):
             editor.bind('<FocusIn>', lambda event: self.release_arrow(), add='+')
-        ttk.Label(self, text='选舵机 → 小步移到要记录的端点 → 确认方向并保存两端。',
+        ttk.Label(self, text='Select a motor > Move to each endpoint in small steps > Confirm directions and save both ends.',
                   style='Muted.TLabel').pack(anchor='w', pady=(0, p(8)))
         records_frame = ttk.Frame(self)
         records_frame.pack(fill='both', expand=True)
@@ -343,7 +343,7 @@ class CommissioningPage(ttk.Frame):
         if self._slider_active:
             return
         if self._last_sign is None:
-            self.status.set('先用箭头或滑块选定要标记的方向。')
+            self.status.set('Use an arrow or the slider to select the direction to mark.')
             return
         if not self.mark_joint.get().strip() or not self.mark_direction.get().strip():
             self.status.set('Enter the joint name and its movement direction, then mark the limit.')
@@ -458,7 +458,7 @@ class CommissioningPage(ttk.Frame):
                 if message.startswith('Ready /'):
                     self.status.set('Ready. Use the arrows, then mark the endpoint.')
                 elif message.startswith('Holding /') and self._slider_active:
-                    self.status.set('正在滑动微调，松手就会停下。')
+                    self.status.set('Adjusting with the slider; release to stop.')
                 elif message.startswith('Step sent /'):
                     self.status.set('Moving one small step...')
                 elif message.startswith('Limit mark saved /'):

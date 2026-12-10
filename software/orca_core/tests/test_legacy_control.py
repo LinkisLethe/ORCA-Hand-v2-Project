@@ -43,7 +43,7 @@ def test_stop_reports_motor_with_unconfirmed_torque_and_checks_the_others():
     assert [call.args for call in bus.verify_byte.call_args_list] == [(2, TORQUE, 0), (3, TORQUE, 0)]
 
 
-@pytest.mark.parametrize('code, reasons', [(1, ['输入电压异常']), (21, ['输入电压异常', '过热', '未知报警位 0x10'])])
+@pytest.mark.parametrize('code, reasons', [(1, ['Input voltage error']), (21, ['Input voltage error', 'Overheating', 'Unknown alarm bits 0x10'])])
 def test_joint_alarm_shows_motor_and_records_last_valid_feedback(hand, recorded_settings, monkeypatch, code, reasons):
     monkeypatch.setenv('ORCA_LANGUAGE', 'zh')
     serial = attach_serial(hand)
@@ -66,7 +66,7 @@ def test_joint_alarm_shows_motor_and_records_last_valid_feedback(hand, recorded_
     try:
         wait(worker, lambda: not worker.engaged)
         message = worker.snapshot()[0]
-        assert '7 号舵机 · 无名指 · 根部屈伸' in message
+        assert 'Servo 7 · Ring · Base flexion' in message
         assert all(reason in message for reason in reasons)
         assert serial.registers[7][40] == 0 and serial.registers[7][46] == 0
         path = limit_store_path(hand).with_name('commissioning_errors.jsonl')

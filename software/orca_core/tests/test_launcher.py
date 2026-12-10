@@ -58,35 +58,6 @@ def test_live_3d_uses_current_hand_and_stops_on_disconnect(launcher, monkeypatch
     assert launcher.live_view is None
 
 
-def test_camera_3d_previews_tracking_without_a_hand(launcher, monkeypatch):
-    from orca_core import live_view
-    view = Mock(url='http://127.0.0.1:8098', error=None)
-    create = Mock(return_value=view)
-    browser = Mock(return_value=True)
-    monkeypatch.setattr(live_view, 'CameraHandView', create)
-    monkeypatch.setattr('orca_core.vision.ui.webbrowser.open', browser)
-    root = Path(__file__).resolve().parents[1]
-    for name in ('vision_teleop.json', 'upstream_teleop.json'):
-        (launcher.settings_path.parent / name).write_bytes((root / name).read_bytes())
-
-    launcher.show_vision()
-    page = launcher.vision_page
-    page.camera_view_button.invoke()
-    create.assert_called_once_with(page.settings_path)
-    frame = Mock(targets={'index_mcp': 45.0}, confidence=0.99)
-    page._refresh_camera_view(frame, True)
-    assert view.targets == frame.targets
-    assert view.url in page.camera_view_link.cget('text')
-    page.camera_view_link.invoke()
-    page._refresh_camera_view(frame, False)
-    assert view.targets is None
-    assert browser.call_count == 2
-    assert page.follower is None
-    launcher.controller.factory.assert_not_called()
-    launcher.show_home()
-    view.close.assert_called_once()
-
-
 def test_joint_sliders_open_without_connecting_a_device(launcher, monkeypatch):
     from orca_core import live_view
     view = Mock(url='http://127.0.0.1:8099', error=None)
@@ -437,7 +408,7 @@ def test_visual_page_uses_legacy_follower_and_lists_excluded_joints(launcher, ra
     _, mappings, skipped = ui.build_mappings(raw_hand, page.tracker.settings, page.settings_path)
     assert mappings['index_pip'].motor == 2
     assert 'direction_at_max' in skipped['index_abd']
-    assert page.mapping_status.get() == f'{len(mappings)} 个关节可用 · {len(skipped)} 个暂不参与'
+    assert page.mapping_status.get() == f'{len(mappings)} joints available / {len(skipped)} excluded'
     with monkeypatch.context() as broken:
         broken.setattr(ui, 'build_mappings', Mock(side_effect=ValueError('Missing reference')))
         page._mapping_next_refresh = 0
@@ -708,7 +679,7 @@ def test_joint_target_edit_and_multi_selection_only_submit_valid_targets(launche
     assert target.get() == '1234'
     page.commit_target(first)
     single.assert_not_called()
-    assert '超出' in page.status.get()
+    assert 'outside' in page.status.get()
     target.set('54')
     page.commit_target(first)
     single.assert_called_once_with(first, 54)

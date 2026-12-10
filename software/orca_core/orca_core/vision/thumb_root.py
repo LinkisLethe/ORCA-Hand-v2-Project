@@ -23,7 +23,7 @@ def load_root_path(hand, settings, limits):
             row = pose['motors'].get(str(motor))
             if row is None:
                 if joint in ROOT_JOINTS:
-                    raise ValueError(f'约束姿态缺少 {joint} 的电机位置')
+                    raise ValueError(f'The constraint pose is missing motor positions for {joint} ')
                 continue
             if joint not in ROOT_JOINTS and isinstance(row, dict) and pose_calibration_issue(hand, limits, motor, row):
                 continue
@@ -42,7 +42,7 @@ class ThumbRootPath:
         self.references = [j for j in self.open.keys() & self.closed.keys()
                            if j not in ROOT_JOINTS and abs(self.closed[j] - self.open[j]) >= 20]
         if not self.references:
-            raise ValueError('两组姿态缺少可区分张开/握拳的四指位置')
+            raise ValueError('The two poses lack distinct open/closed positions for the four fingers')
         self.extent_deg = max(abs(self.closed[j] - self.open[j]) * 360 / 4096 for j in ROOT_JOINTS)
 
     def targets(self, progress):
@@ -54,12 +54,12 @@ class ThumbRootPath:
         values = [(mappings[j].offset(angles[j]) - self.open[j]) / (self.closed[j] - self.open[j])
                   for j in self.references if j in mappings and j in angles]
         if not values:
-            raise ValueError('当前视觉映射没有四指屈伸目标，不能推算拇指避让路径')
+            raise ValueError('The current visual mapping has no four-finger flexion targets; cannot derive the thumb clearance path')
         return min(1., max(0., statistics.median(values)))
 
     def require_references(self, mappings):
         if not any(j in mappings for j in self.references):
-            raise ValueError('当前视觉映射没有四指屈伸目标，不能推算拇指避让路径')
+            raise ValueError('The current visual mapping has no four-finger flexion targets; cannot derive the thumb clearance path')
 
     def project(self, positions):
         delta = {j: self.closed[j] - self.open[j] for j in ROOT_JOINTS}

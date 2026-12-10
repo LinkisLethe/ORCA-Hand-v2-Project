@@ -162,6 +162,6 @@ def test_temporal_filter_drops_loss_change_replay_and_large_time_gaps():
 
 def test_name_canonicalization_preserves_custom_human_labels():
     assert canonical_name('rock') == 'Rock'
-    assert canonical_name(' 我的手势 ') == '我的手势'
+    assert canonical_name(' My gesture ') == 'My gesture'
     with pytest.raises(ValueError):
         canonical_name('bad\nlabel')

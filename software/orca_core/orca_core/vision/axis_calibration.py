@@ -15,14 +15,14 @@ SPREAD_JOINTS = tuple(f'{finger}_abd' for finger in FINGER_BASES)
 MIN_SPREAD_SPAN_DEG = 3.0
 THUMB_JOINTS = ('thumb_cmc', 'thumb_abd', 'thumb_mcp', 'thumb_dip')
 CAPTURE_LABELS = {
-    'flex_open': '手指完全伸展',
-    'flex_closed': '手指用力握紧',
-    'spread_open': '手指左右叉开',
-    'spread_closed': '手指紧密贴合',
+    'flex_open': 'Fully extend fingers',
+    'flex_closed': 'Close fingers firmly',
+    'spread_open': 'Spread fingers sideways',
+    'spread_closed': 'Fingers together',
 }
 THUMB_SPREAD_LABELS = {
-    'thumb_spread_near': '拇指侧摆 · 靠拢',
-    'thumb_spread_far': '拇指侧摆 · 外展',
+    'thumb_spread_near': 'Thumb spread / Inward',
+    'thumb_spread_far': 'Thumb spread / Outward',
 }
 VISUAL_CAPTURE_LABELS = CAPTURE_LABELS | THUMB_SPREAD_LABELS
 
@@ -37,7 +37,7 @@ def load_samples(settings_path):
         return {}
     data = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('poses'), dict):
-        raise ValueError('视觉分轴标定文件格式无效')
+        raise ValueError('Invalid visual axis calibration file')
     return data['poses']
 
 
@@ -54,11 +54,11 @@ def save_sample(settings_path, slot, record):
 def _sample_for_hand(hand, samples, slot):
     sample = samples.get(slot)
     if slot not in CAPTURE_LABELS or not sample:
-        raise ValueError('请先在「示范标定」保存这组采集。')
+        raise ValueError('Save this capture in Demonstration calibration first.')
     motors = hand.config.joint_to_motor_map
     hardware = sample['context']
     if hardware.get('side') != hand.config.type or hardware.get('motors') != motors:
-        raise ValueError('这组采集的机械手配置已更改，请重新采集。')
+        raise ValueError('The hand configuration for this capture changed. Capture it again.')
     return sample
 
 
@@ -89,7 +89,7 @@ def replay_target(hand, limits, settings_path, slot):
     sample = _sample_for_hand(hand, samples, slot)
     spread = slot.startswith('spread_')
     if spread and 'flex_open' not in samples:
-        raise ValueError('请先保存四指伸直的采集，再回放展指或并指。')
+        raise ValueError('Save a capture with four fingers straight before replaying spread or close-spread poses.')
     flexion = _sample_for_hand(hand, samples, 'flex_open') if spread else sample
     rows = {joint: flexion['joints'].get(joint) for joint in FLEXION_JOINTS}
     if spread:
@@ -104,7 +104,7 @@ def replay_target(hand, limits, settings_path, slot):
     for joint, row in rows.items():
         motor = motors.get(joint)
         if row is None or not limits.ready(motor) or row.get('signature') != signature(limits, motor):
-            raise ValueError('这组采集缺少可用关节，或关节限位已更改，请重新采集。')
+            raise ValueError('This capture lacks usable joints or joint limits changed. Capture it again.')
         targets[str(motor)] = dict(position_counts=row['position'], speed_counts_s=DEFAULT_ACTION_SPEED)
     return CAPTURE_LABELS[slot], validate_motors(hand, limits, targets)
 
@@ -124,10 +124,10 @@ def build_axis_mappings(hand, settings, settings_path, limits):
         for joint in joints:
             motor = hand.config.joint_to_motor_map.get(joint)
             if joint not in settings['joint_mapping'] or not limits.ready(motor):
-                issues[joint] = '视觉关节、行程或方向未就绪'
+                issues[joint] = 'Visual joint, travel, or direction is not ready'
                 continue
             if not all(pair):
-                issues[joint] = '还缺另一端视觉标定'
+                issues[joint] = 'The other visual calibration endpoint is missing'
                 continue
             sig = signature(limits, motor)
             try:
@@ -135,15 +135,15 @@ def build_axis_mappings(hand, settings, settings_path, limits):
                 for pose in pair:
                     row = pose['joints'][joint]
                     if pose['context'] != current or row['signature'] != sig:
-                        raise ValueError('视觉配置或关节限位有变化，需要重新采集')
+                        raise ValueError('Visual configuration or joint limits changed. Capture again')
                     points.append((pose['visual']['angles'][joint], row['position']))
                 if joint in SPREAD_JOINTS:
                     span = abs(points[0][0] - points[1][0])
                     if span < MIN_SPREAD_SPAN_DEG:
-                        raise ValueError(f'展指和并指的视觉角度相差 {span:.1f}°，需至少 {MIN_SPREAD_SPAN_DEG:g}°')
+                        raise ValueError(f'The spread and close-spread visual angles differ by {span:.1f} degrees; at least {MIN_SPREAD_SPAN_DEG:g}°')
                     mappings[joint] = DemonstrationMapping(sig, points, min_span_deg=MIN_SPREAD_SPAN_DEG)
                 else:
                     mappings[joint] = DemonstrationMapping(sig, points)
             except (ValueError, KeyError, TypeError) as exc:
-                issues[joint] = str(exc) if isinstance(exc, ValueError) else '这一轴缺少成对的角度或位置'
+                issues[joint] = str(exc) if isinstance(exc, ValueError) else 'This axis lacks paired angles or positions'
     return mappings, issues

@@ -3,7 +3,7 @@
   "startup": "f0eaa9077d3348ea89093e3e8ee5599e",
   "poses": {
     "f0eaa9077d3348ea89093e3e8ee5599e": {
-      "name": "\u521d\u59cb\u72b6\u6001",
+      "name": "Initial state",
       "motors": {
         "1": {
           "position_counts": 664,
@@ -847,7 +847,7 @@
       }
     },
     "12467e6ab5224867b30ab4b99af91e93": {
-      "name": "\u5de6\u624b\u5355\u6307",
+      "name": "Left-hand single finger",
       "motors": {
         "1": {
           "position_counts": 665,
@@ -1046,7 +1046,7 @@
       }
     },
     "6977acb6187249c5b7bdc937d8b9790c": {
-      "name": "\u634f\u5408",
+      "name": "Pinch",
       "motors": {
         "1": {
           "position_counts": 665,
@@ -1257,7 +1257,7 @@
       }
     },
     "e65df18a87d94f47affe1c23e0ed657f": {
-      "name": "\u5168\u624b\u6293\u63e1",
+      "name": "Full-hand grasp",
       "motors": {
         "1": {
           "position_counts": 665,
@@ -1468,7 +1468,7 @@
       }
     },
     "d6eccb01c17a41fabb567735321a35a4": {
-      "name": "\u5c55\u6307\u540e\u6293\u63e1",
+      "name": "Spread then grasp",
       "motors": {
         "1": {
           "position_counts": 665,

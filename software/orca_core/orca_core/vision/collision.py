@@ -221,7 +221,7 @@ def readiness(settings_path):
     if config.get('enabled') is not True:
         return None
     if config.get('hardware_match_verified') is not True:
-        raise ValueError('防碰撞还未验证：无法确认 3D 模型和实物是不是对齐了，暂不开启跟随。')
+        raise ValueError('Collision protection is unverified: V1000 model alignment with the physical hand is unknown. Following is disabled.')
     if not config.get('joint_samples'):
-        raise ValueError('防碰撞缺少实测角度：安全行程端点不能当作模型角度端点，跟随未启用。')
+        raise ValueError('Collision protection lacks measured angles: safe travel endpoints cannot serve as model angle endpoints. Following is disabled.')
     return config
