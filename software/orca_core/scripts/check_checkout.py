@@ -38,7 +38,10 @@ REQUIRED = (
     'scripts/setup_gesture_model.py', 'scripts/setup_collision_models.py',
     'scripts/check_collision_models.py', 'scripts/audit_v1000_joint_axes.py',
     'scripts/setup_live_view.py', 'docs/vision.md',
+    'docs/code-guide.md', 'docs/desktop-guide.md',
 )
+
+MACHINE_LOCAL = ('orca_environment.local.json', 'motion_speed.local.json')
 
 
 def check_files(root):
@@ -56,6 +59,11 @@ def check_git(root):
         return subprocess.check_output(['git', '-C', str(root), *args], encoding='utf-8')
 
     tracked = set(git('ls-files', '-z', '--', '.').split('\0'))
+    local_files = sorted(set(MACHINE_LOCAL) & tracked)
+    if local_files:
+        raise ValueError('Machine-specific files must not be tracked by Git; '
+                         'use git rm --cached to keep local copies:\n  '
+                         + '\n  '.join(local_files))
     candidates = set(REQUIRED)
     for directory in ('orca_core', 'scripts', 'tests', 'configs'):
         candidates.update(p.relative_to(root).as_posix() for p in (root / directory).rglob('*')

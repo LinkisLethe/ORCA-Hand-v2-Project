@@ -39,6 +39,18 @@ def test_nested_checkout_ignores_machine_specific_overrides(repository):
     checkout.check_git(repository)
 
 
+@pytest.mark.parametrize('name', checkout.MACHINE_LOCAL)
+def test_tracked_machine_override_fails_even_when_ignored(repository, name):
+    path = repository / name
+    path.write_text('{}', encoding='utf-8')
+    subprocess.run(['git', '-C', str(repository), 'add', '-f', '--', name],
+                   check=True, capture_output=True, encoding='utf-8')
+    with pytest.raises(ValueError, match='Machine-specific files must not be tracked') as error:
+        checkout.check_git(repository)
+    assert name in str(error.value)
+    assert path.exists()
+
+
 @pytest.mark.parametrize('name', ['new_settings.json', 'missing.json', 'orca_core/new_module.py'])
 def test_untracked_or_ignored_runtime_file_fails(repository, name):
     path = repository / name

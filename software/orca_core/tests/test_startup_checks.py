@@ -72,9 +72,12 @@ def test_readiness_page_is_embedded_and_read_only(launcher):
     assert not any(child.winfo_class() == 'Toplevel' for child in launcher.root.winfo_children())
 
 
-def test_disconnected_limits_status_only_claims_saved_records(launcher):
+def test_disconnected_limits_status_does_not_claim_live_readiness(launcher):
     assert launcher.debug_enabled.get()
-    assert launcher.debug_status.get() == 'LIMITS / Saved records only'
+    assert launcher.controller.snapshot()[0] == 'disconnected'
+    assert launcher.protection.get() == 'Disconnected'
+    assert launcher.summary.get() == 'Connect the hand to check its motor limits.'
+    launcher.controller.factory.assert_not_called()
 
 
 def test_live_connection_cannot_select_an_unapplied_config(launcher, monkeypatch):

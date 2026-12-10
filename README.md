@@ -2,10 +2,21 @@
 
 ## 机械手控制程序
 
-STS3215 桌面控制、限位标定、保存姿态及视觉跟随代码已整合到
-[`software/orca_core`](software/orca_core)，随本仓库一起下载，不再需要单独初始化这个目录的子模块。
-Windows 启动入口是 `software/orca_core/start_orca.bat`；环境安装见
-[控制程序说明](software/orca_core/README.md)和[软件接入](docs/software.md)。
+代码入口是 [`software/orca_core`](software/orca_core)。其中包含 STS3215 右手桌面控制、
+限位标定、姿态保存与回放、摄像头手势识别、视觉跟随和猜拳游戏。
+控制程序随本仓库一起下载，无需初始化该目录的子模块；Windows 启动入口为
+`software/orca_core/start_orca.bat`。
+
+| 要做什么 | 阅读入口 |
+|---|---|
+| 安装环境、启动程序 | [控制程序 README](software/orca_core/README.md) |
+| 了解目录、模块职责和控制调用关系 | [代码导览](software/orca_core/docs/code-guide.md) |
+| 操作桌面、标定、姿态与视觉功能 | [桌面操作手册](software/orca_core/docs/desktop-guide.md) |
+| 查看软件边界、验证命令和来源 | [软件接入](docs/software.md) |
+
+主程序位于 `software/orca_core/orca_core/`，当前右手配置位于
+`software/orca_core/configs/sts3215-right/`，测试位于 `software/orca_core/tests/`。
+`legacy/scs225/` 保存历史实验；`software/orca_core_official` 是独立的官方参考子模块。
 视觉防碰撞仍有待完成的实物标定，不能视为已验证的整手保护。
 
 方案：**V1000 右手＋N-B 安装件＋飞特 STS3215 新舵机**。整手需 17 个舵机，首批先买 1 个测试。当前已整理好前期交接文件，下一步是采购、打印和实物验证。

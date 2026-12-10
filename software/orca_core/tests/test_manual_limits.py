@@ -26,7 +26,9 @@ def test_confirmed_direction_selects_cross_zero_arc():
     assert arc.contains(3266)
     assert not arc.contains(1000)
     assert arc.allows(4090, 4101)
-    assert not arc.allows(10, 21)
+    assert arc.allows(10, 21)
+    assert arc.allows(10, 31)
+    assert not arc.allows(10, 32)
 
 
 def test_unknown_motor_9_can_probe_without_rewriting_endpoint_data(hand, recorded_settings):
