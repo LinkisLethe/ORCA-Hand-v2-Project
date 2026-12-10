@@ -27,10 +27,13 @@ def middle_samples(hand, path):
 
 
 @pytest.mark.parametrize('other_angle', [0, 90])
-def test_middle_returns_to_taught_straight_position_independent_of_other_fingers(hand, recorded_settings, other_angle):
+def test_middle_returns_to_taught_straight_position_independent_of_other_fingers(
+        hand, recorded_settings, other_angle, monkeypatch):
     bridge, settings, serial, straight, bent, _ = middle_samples(hand, recorded_settings)
+    clock = [monotonic()]
+    monkeypatch.setattr('orca_core.vision.legacy_follow.monotonic', lambda: clock[0])
     try:
-        bridge.arm(hand, frame(settings))
+        bridge.arm(hand, frame(settings, stamp=clock[0]))
         assert not hasattr(bridge.mappings['thumb_mcp'], 'model')
         assert hasattr(bridge.mappings['index_pip'], 'model')
         sequence = 0
@@ -41,8 +44,10 @@ def test_middle_returns_to_taught_straight_position_independent_of_other_fingers
                 bridge._accepted_angles['thumb_mcp'] = -18
             for _ in range(300):
                 sequence += 1
-                now = monotonic()
-                bridge.last_time = now - .06
+                # Advance the shared frame/bridge clock so reversal settling and
+                # target smoothing see the same interval on every platform.
+                clock[0] += .06
+                now = clock[0]
                 bridge.step(frame(settings, {'thumb_mcp': angle, 'index_pip': other_angle}, sequence, now), now)
                 row = bridge.feedback['thumb_mcp']
                 assert row['accepted_deg'] == angle

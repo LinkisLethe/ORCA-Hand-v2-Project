@@ -25,15 +25,21 @@ _real_sleep = time.sleep
 def _collect_destroyed_tk_interpreters():
     """Reclaim destroyed widget cycles before initializing another Tcl interpreter.
 
-    Conda Tk on Windows can fail to load existing library files if collection
+    Tk on Windows can fail to load existing library files if collection
     finalizes the previous interpreter during initialization of the next one.
     """
     import tkinter as tk
     original = tk.Tk.__init__
 
     def initialize(window, *args, **kwargs):
-        gc.collect()
-        original(window, *args, **kwargs)
+        collecting = gc.isenabled()
+        gc.disable()
+        try:
+            gc.collect()
+            original(window, *args, **kwargs)
+        finally:
+            if collecting:
+                gc.enable()
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(tk.Tk, "__init__", initialize)
