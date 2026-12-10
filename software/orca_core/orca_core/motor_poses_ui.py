@@ -193,7 +193,7 @@ class MotorPosesPage(ttk.Frame):
             button = ttk.Button(tile, text=label, command=lambda name=preset: self.play_sequence(preset=name),
                                 style='Launch.TButton', state='disabled')
             button.pack(fill='x')
-            note = ttk.Label(tile, style='Muted.TLabel', wraplength=p(230))
+            note = ttk.Label(tile, style='Muted.TLabel', font=(FONT, 9), wraplength=0)
             note.pack(anchor='w', pady=(p(3), 0))
             self.quick_sequences[preset] = (button, note)
 

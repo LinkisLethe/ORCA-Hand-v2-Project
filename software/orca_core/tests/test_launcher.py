@@ -38,46 +38,6 @@ def test_connection_is_read_only_and_owned_until_close():
     assert controller.snapshot()[0] == 'closed'
 
 
-def test_live_3d_uses_current_hand_and_stops_on_disconnect(launcher, monkeypatch):
-    from orca_core import live_view
-    hand = fake_hand()
-    launcher.controller.hand = hand
-    launcher.controller.state = 'connected'
-    view = Mock(url='http://127.0.0.1:8098', error=None)
-    create = Mock(return_value=view)
-    browser = Mock()
-    monkeypatch.setattr(live_view, 'LiveHandView', create)
-    monkeypatch.setattr('orca_core.launcher.webbrowser.open', browser)
-    launcher.toggle_live_view()
-    create.assert_called_once_with(hand, launcher.settings_path)
-    launcher._poll_live_view('connected')
-    launcher._poll_live_view('connected')
-    browser.assert_called_once_with(view.url)
-    launcher.disconnect()
-    view.close.assert_called_once()
-    assert launcher.live_view is None
-
-
-def test_joint_sliders_open_without_connecting_a_device(launcher, monkeypatch):
-    from orca_core import live_view
-    view = Mock(url='http://127.0.0.1:8099', error=None)
-    create = Mock(return_value=view)
-    browser = Mock()
-    monkeypatch.setattr(live_view, 'JointSliderView', create)
-    monkeypatch.setattr('orca_core.launcher.webbrowser.open', browser)
-
-    launcher.joint_slider_button.invoke()
-    create.assert_called_once_with(DEFAULT_HAND_CONFIG, launcher.settings_path)
-    launcher._poll_joint_sliders()
-    launcher._poll_joint_sliders()
-    browser.assert_called_once_with(view.url)
-    assert view.url in launcher.joint_slider_link.cget('text')
-    launcher.controller.factory.assert_not_called()
-
-    launcher.close()
-    view.close.assert_called_once()
-
-
 def test_connection_failure_closes_partial_client_and_exposes_error():
     hand = fake_hand()
     hand.connect.return_value = (False, 'test serial error')

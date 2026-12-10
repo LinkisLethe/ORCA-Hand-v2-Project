@@ -141,30 +141,6 @@ mappings for legacy visual following; `vision_collision.json` currently has
 `enabled: false`. Enabling the optional collision gate additionally requires the
 geometry and physical measurements described in that guide.
 
-### Live 3D
-
-Install display dependencies and download the official right-hand model in the control desk environment:
-
-```powershell
-python -m pip install -e ".[live-view]"
-python scripts/setup_live_view.py
-```
-
-Connect the STS3215 right hand, then click Open live 3D view on Device connection.
-The browser displays a pose derived from motor feedback using the existing serial
-connection. Angle samples matching the current calibration are interpolated.
-Joints with only flexion endpoints use estimates based on endpoints and model
-angle ranges, labeled accordingly. Joints with unconfirmed directions remain at
-model zero and are listed on the page. Closing the view or disconnecting ends
-feedback reading.
-
-### Joint sliders
-
-Click Open joint sliders on Device connection to adjust finger or wrist sliders
-in the browser. Local calibration sliders show simulated motor readings and
-converted angles; Official range sliders directly set model angles. The hand
-and camera can both remain disconnected.
-
 Run `start_orca.bat` for the console launcher or `start_orca.pyw` for the windowed
 launcher. Both use the registered Conda environment (`robot_project` by default).
 Close the window or use console Ctrl+C to stop and exit.

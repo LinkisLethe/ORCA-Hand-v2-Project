@@ -11,7 +11,6 @@ import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-import webbrowser
 
 from .limit_debug import LimitDebugSession
 from .limit_debug_ui import LimitDebugWindow
@@ -434,10 +433,6 @@ class LauncherWindow:
         self.controller = controller or ConnectionController(
             recovery_settings=self.settings_path.parent / 'vision_teleop.json', ui_timeout=.75)
         self.panel = None
-        self.live_view = None
-        self._live_browser_opened = False
-        self.joint_slider_view = None
-        self._joint_slider_opened = False
         self.vision_page = None
         self.game_page = None
         self._vision_tracker = None
@@ -473,13 +468,13 @@ class LauncherWindow:
         self.protection = tk.StringVar(root, value='Pending calibration')
         self.summary = tk.StringVar(root, value='Loading references...')
         root.title(tr('ORCA Core / Control Desk'))
-        width = min(p(1180), round(root.winfo_screenwidth() * 0.95))
+        width = min(p(1224), round(root.winfo_screenwidth() * 0.95))
         height = min(p(800), round(root.winfo_screenheight() * 0.9))
         root.geometry(f'{width}x{height}')
-        root.minsize(min(p(1060), width), min(p(700), height))
+        root.minsize(min(p(1104), width), min(p(700), height))
         root.configure(bg=self.BG)
         apply_theme(root, p)
-        sidebar = tk.Frame(root, bg=NAV, width=p(196))
+        sidebar = tk.Frame(root, bg=NAV, width=p(240))
         sidebar.pack(side='left', fill='y')
         sidebar.pack_propagate(False)
         tk.Label(sidebar, text='ORCA', fg=NAV_TEXT, bg=NAV,
@@ -497,7 +492,7 @@ class LauncherWindow:
                  font=(FONT, 9)).pack(anchor='w', pady=(0, p(6)))
         speed_row = tk.Frame(sidebar_footer, bg=NAV)
         speed_row.pack(fill='x', pady=(0, p(10)))
-        speed_row.columnconfigure(0, weight=1)
+        speed_row.columnconfigure(0, weight=1, minsize=p(80))
         self.speed_input = ttk.Spinbox(
             speed_row, from_=MIN_MOTOR_SPEED, to=MAX_MOTOR_SPEED, increment=10,
             textvariable=self.action_speed, width=5, style='Sidebar.TSpinbox',
@@ -508,7 +503,7 @@ class LauncherWindow:
                                       command=self.apply_action_speed, width=0)
         self.speed_apply.grid(row=0, column=1, sticky='nsew')
         self.speed_feedback = tk.Label(sidebar_footer, bg=NAV, font=(FONT, 9),
-                                       anchor='w', justify='left', wraplength=p(160))
+                                       anchor='w', justify='left', wraplength=p(208))
         self.action_speed.trace_add('write', lambda *_: self.speed_feedback.pack_forget())
         self.reload_button = ttk.Button(sidebar_footer, text=tr('Reload version'),
                                         style='Sidebar.TButton', command=self.reload_version)
@@ -568,21 +563,8 @@ class LauncherWindow:
         self.start_button.pack(side='left', padx=(0, p(8)))
         self.observation_button = ttk.Button(actions, text=tr('Limit observation'), style='Launch.TButton', command=self.open_observation)
         self.observation_button.pack(side='left')
-        self.live_view_button = ttk.Button(actions, text=tr('Open live 3D view'),
-                                           style='Launch.TButton', command=self.toggle_live_view)
-        self.live_view_button.pack(side='left', padx=p(8))
         self.disconnect_button = ttk.Button(actions, text=tr('Disconnect'), style='Launch.TButton', command=self.disconnect)
         self.disconnect_button.pack(side='right')
-        preview_actions = tk.Frame(content, bg='white')
-        preview_actions.pack(fill='x', pady=(p(8), 0))
-        self.joint_slider_button = ttk.Button(preview_actions, text=tr('Open joint sliders'),
-                                             style='Launch.TButton', command=self.toggle_joint_sliders)
-        self.joint_slider_button.pack(side='left')
-        self.joint_slider_link = ttk.Button(preview_actions, style='Launch.TButton',
-                                           command=self._open_joint_slider_browser)
-        self.preview_status = tk.StringVar(root)
-        ttk.Label(content, textvariable=self.preview_status, wraplength=p(650)).pack(anchor='w', pady=(p(6), 0))
-        self.live_view_link = ttk.Button(content, style='Launch.TButton', command=self._open_live_browser)
         self.recovery_stop_button = ttk.Button(content, text=tr('Stop recovery / Release torque'),
                                                style='Danger.TButton', command=self.controller.stop_recovery)
         self._recovery_escape = root.bind('<Escape>', lambda event: self.controller.stop_recovery(), add='+')
@@ -933,99 +915,9 @@ class LauncherWindow:
         self.speed_feedback.configure(text=tr('Applies to the next motion'), fg=NAV_MUTED)
         self.speed_feedback.pack(fill='x', before=self.reload_button, pady=(0, self.px(8)))
 
-    def toggle_live_view(self):
-        if self.live_view is not None:
-            self._close_live_view()
-            return
-        state, _, hand = self.controller.snapshot()
-        if state == 'connected':
-            from .live_view import LiveHandView
-            self.live_view = LiveHandView(hand, self.settings_path)
-            self.status.set('Loading live 3D view...')
-            self.preview_status.set(tr('Loading live 3D view...'))
-
-    def _open_live_browser(self):
-        if self.live_view is not None and self.live_view.url:
-            try:
-                if webbrowser.open(self.live_view.url):
-                    return
-            except OSError:
-                pass
-            self.preview_status.set('Browser did not open automatically. Copy this address: ' + self.live_view.url)
-
-    def _close_live_view(self):
-        if self.live_view is not None:
-            self.live_view.close()
-            self.live_view = None
-            self._live_browser_opened = False
-            self.live_view_link.pack_forget()
-
-    def _poll_live_view(self, state):
-        if state != 'connected':
-            self._close_live_view()
-        view = self.live_view
-        if view is not None and view.error is not None:
-            self._close_live_view()
-            self.status.set(view.error)
-            self.preview_status.set(view.error)
-        elif view is not None and view.url and not self._live_browser_opened:
-            self.preview_status.set('Live 3D is ready. Click the address below to reopen it.')
-            self.live_view_link.configure(text=tr('Open in browser') + '  ' + view.url)
-            self.live_view_link.pack(anchor='w')
-            self._open_live_browser()
-            self.status.set(tr('Live 3D view') + '  ' + view.url)
-            self._live_browser_opened = True
-        label = 'Close live 3D view' if self.live_view is not None else 'Open live 3D view'
-        self.live_view_button.configure(text=tr(label), state='normal' if state == 'connected' else 'disabled')
-
-    def toggle_joint_sliders(self):
-        if self.joint_slider_view is not None:
-            self._close_joint_sliders()
-            return
-        from .live_view import JointSliderView
-        config_path = self.config_path.get().strip() or DEFAULT_HAND_CONFIG
-        self.joint_slider_view = JointSliderView(config_path, self.settings_path)
-        self.joint_slider_button.configure(text=tr('Close joint sliders'))
-        self.status.set('Loading joint sliders...')
-        self.preview_status.set(tr('Loading joint sliders...'))
-
-    def _open_joint_slider_browser(self):
-        if self.joint_slider_view is not None and self.joint_slider_view.url:
-            try:
-                if webbrowser.open(self.joint_slider_view.url):
-                    return
-            except OSError:
-                pass
-            self.preview_status.set('Browser did not open automatically. Copy this address: ' + self.joint_slider_view.url)
-
-    def _close_joint_sliders(self):
-        if self.joint_slider_view is not None:
-            self.joint_slider_view.close()
-            self.joint_slider_view = None
-            self._joint_slider_opened = False
-            self.joint_slider_link.pack_forget()
-            self.joint_slider_button.configure(text=tr('Open joint sliders'))
-
-    def _poll_joint_sliders(self):
-        view = self.joint_slider_view
-        if view is None:
-            return
-        if view.error:
-            self._close_joint_sliders()
-            self.status.set(view.error)
-            self.preview_status.set(view.error)
-        elif view.url and not self._joint_slider_opened:
-            self._joint_slider_opened = True
-            self.joint_slider_link.configure(text=tr('Open in browser') + '  ' + view.url)
-            self.joint_slider_link.pack(side='left', padx=self.px(8))
-            self.preview_status.set('Joint sliders are ready. Click the address to reopen them.')
-            self._open_joint_slider_browser()
-            self.status.set(tr('Joint sliders open in browser') + '  ' + view.url)
-
     def disconnect(self, *, device_removed=False):
         self._hotplug_waiting = device_removed
         self._cancel_auto_connect()
-        self._close_live_view()
         if self.game_page:
             try:
                 self.game_page.release_hand()
@@ -1098,8 +990,6 @@ class LauncherWindow:
         self.start_button.configure(state='disabled' if busy or state == 'connected' or self.session is None else 'normal')
         self.start_button.configure(text=tr('Retry connection' if state == 'error' else 'Connect device  \u2192'))
         self.observation_button.configure(state='normal' if state == 'connected' else 'disabled')
-        self._poll_live_view(state)
-        self._poll_joint_sliders()
         self.disconnect_button.configure(state='normal' if state in ('connected', 'recovering') else 'disabled')
         if state == 'recovering':
             self.recovery_stop_button.pack(anchor='e', pady=(self.px(12), 0))
@@ -1174,7 +1064,7 @@ class LauncherWindow:
             self.root.after_cancel(self._vision_preload_after)
         if self._after:
             self.root.after_cancel(self._after)
-        cleanups = [self._close_live_view, self._close_joint_sliders]
+        cleanups = []
         cleanups.extend(component.close for component in
                         (self.game_page, self.pose_page, self.commissioning_page, self.joint_page, self.vision_page)
                         if component is not None)

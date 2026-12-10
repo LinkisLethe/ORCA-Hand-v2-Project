@@ -79,7 +79,7 @@ class JointJogPage(ttk.Frame):
                 padding = (px(6) if index == 0 else px(2), px(2))
                 panel.rowconfigure(row, weight=1)
                 label = tk.Label(panel, text=tr(JOINT_LABELS[joint]), bg=SURFACE, fg=INK,
-                                 font=(FONT, 10), wraplength=px(120), justify='left', anchor='w', cursor='hand2', takefocus=True)
+                                 font=(FONT, 9), wraplength=0, justify='left', anchor='w', cursor='hand2', takefocus=True)
                 label.grid(row=row, column=0, sticky='w', padx=(px(2), px(4)), pady=padding)
                 for event in ('<Button-1>', '<space>', '<Return>'):
                     label.bind(event, lambda event, j=joint: self.toggle_joint(j))
