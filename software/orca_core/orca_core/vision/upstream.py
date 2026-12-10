@@ -83,8 +83,13 @@ class PacketDecoder:
         processing_ms = packet.get('processing_ms')
         if type(processing_ms) not in (int, float) or not math.isfinite(processing_ms) or processing_ms < 0:
             processing_ms = None
+        timings = packet.get('timings_ms')
+        timings = ({key: float(value) for key, value in timings.items()
+                    if key in ('inference', 'retarget', 'result_wait', 'preview')
+                    and type(value) in (int, float) and math.isfinite(value) and value >= 0}
+                   if isinstance(timings, dict) else None)
         return Frame(seq, stamp, rgb, targets, self.side, confidence, message,
-                     world, image_points, gesture, gesture_score, processing_ms), message
+                     world, image_points, gesture, gesture_score, processing_ms, timings), message
 
 
 class UpstreamTracker:

@@ -167,6 +167,38 @@ def test_invalid_thumb_tip_straight_band_excludes_axis(hand, recorded_settings, 
     assert 'thumb_dip' not in mappings and '容差' in skipped['thumb_dip']
 
 
+def test_thumb_tip_completes_flexion_and_extension_with_encoder_feedback(hand, recorded_settings, monkeypatch):
+    bridge, settings, serial = make_bridge(hand, recorded_settings, ('thumb_dip',))
+    limits, _, _ = build_mappings(hand, settings, recorded_settings)
+    sig = signature(limits, 16)
+    straight = (sig['start'] + sig['span'] // 2) % 4096
+    settings['thumb_tip_straight'] = dict(position_counts=straight, calibration=sig)
+    settings['thumb_tip_open_deg'] = 10.0
+    hand.motor_client._pos[16] = straight * RAD_PER_COUNT
+    clock = [monotonic()]
+    monkeypatch.setattr('orca_core.vision.legacy_follow.monotonic', lambda: clock[0])
+    save_action_speed(recorded_settings, 350)
+    try:
+        bridge.arm(hand, frame(settings, stamp=clock[0]))
+        sequence = 1
+        for bend in (80, 5, 80, 5):
+            desired = round(bridge.mappings['thumb_dip'].start + bridge.mappings['thumb_dip'].offset(bend)) % 4096
+            for _ in range(300):
+                sequence += 1
+                clock[0] += .025
+                sample = replace(frame(settings, sequence=sequence, stamp=clock[0]),
+                                 world_landmarks=thumb_landmarks(bend))
+                bridge.step(sample, now=clock[0])
+                row = bridge.feedback['thumb_dip']
+                if abs(row['position_counts'] - desired) <= bridge.deadband_counts:
+                    break
+            else:
+                pytest.fail(f'Thumb did not reach {desired}: {row}')
+        assert abs(bridge.feedback['thumb_dip']['position_counts'] - straight) <= 11
+    finally:
+        bridge.stop()
+
+
 @pytest.mark.parametrize('has_open_reference', [False, True])
 def test_thumb_middle_demos_work_without_full_hand_open_reference(hand, recorded_settings, has_open_reference):
     from orca_core.vision.demonstration import save_store

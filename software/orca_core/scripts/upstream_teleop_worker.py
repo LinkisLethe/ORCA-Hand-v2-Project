@@ -16,6 +16,26 @@ import threading
 import time
 from types import SimpleNamespace
 
+CAMERA_STARTUP_TIMEOUT_S = 5.0
+CAMERA_FRAME_TIMEOUT_S = 1.0
+
+
+class CameraUnavailable(RuntimeError):
+    """Camera failure that does not require discarding loaded models."""
+
+
+def open_camera(cv2, index, stop, superseded=lambda: False):
+    deadline = time.perf_counter() + CAMERA_STARTUP_TIMEOUT_S
+    while not stop.is_set() and not superseded():
+        capture = cv2.VideoCapture(index)
+        if capture.isOpened():
+            return capture
+        capture.release()
+        if time.perf_counter() >= deadline:
+            return None
+        stop.wait(.2)
+    return None
+
 
 class LatestCapture:
     """Drain camera frames while inference runs; never queue old images."""
@@ -26,45 +46,105 @@ class LatestCapture:
         self._stop = threading.Event()
         self._latest = None
         self._error = None
+        self._has_frame = False
         self._thread = threading.Thread(target=self._run, daemon=True, name='latest-camera')
         self._thread.start()
 
     def _run(self):
+        deadline = time.perf_counter() + CAMERA_STARTUP_TIMEOUT_S
+        received = False
         try:
             while not self._stop.is_set():
                 # Keep the pre-read timestamp: driver wait must count as age.
                 captured = time.perf_counter()
                 ok, image = self.capture.read()
                 if not ok:
-                    raise RuntimeError('Camera read failed')
+                    if not received and time.perf_counter() < deadline:
+                        self._stop.wait(.05)
+                        continue
+                    raise CameraUnavailable('Camera read failed')
+                received = True
                 with self._condition:
                     self._latest = captured, image
                     self._condition.notify_all()
         except Exception as exc:
             with self._condition:
-                self._error = exc
+                self._error = CameraUnavailable(str(exc))
                 self._condition.notify_all()
         finally:
             self.capture.release()
 
-    def read_latest(self, timeout=1):
+    def read_latest(self, timeout=None):
         with self._condition:
+            if timeout is None:
+                timeout = CAMERA_FRAME_TIMEOUT_S if self._has_frame else CAMERA_STARTUP_TIMEOUT_S
             ready = self._condition.wait_for(
                 lambda: self._latest is not None or self._error is not None or self._stop.is_set(), timeout)
             if self._error is not None:
                 raise self._error
             if not ready or self._stop.is_set():
-                raise RuntimeError('Camera capture timed out or stopped')
+                raise CameraUnavailable('Camera capture timed out or stopped')
             result, self._latest = self._latest, None
+            self._has_frame = True
             return result
 
-    def release(self):
+    def cancel(self):
         self._stop.set()
         with self._condition:
             self._condition.notify_all()
-        self._thread.join(timeout=2)
+
+    def release(self):
+        self.cancel()
+        self._thread.join(timeout=CAMERA_STARTUP_TIMEOUT_S)
         if self._thread.is_alive():
             raise RuntimeError('Camera capture has not stopped')
+
+
+class LatestResultWorker:
+    """Overlap landmark inference with IK; discard superseded results."""
+    def __init__(self, produce):
+        self._produce = produce
+        self._results = queue.Queue(maxsize=1)
+        self._stop = threading.Event()
+        self._error = None
+        self._thread = threading.Thread(target=self._run, daemon=True, name='latest-landmarks')
+        self._thread.start()
+
+    def _run(self):
+        try:
+            while not self._stop.is_set():
+                try:
+                    result = self._produce()
+                except queue.Empty:
+                    continue
+                if self._stop.is_set():
+                    break
+                try:
+                    self._results.get_nowait()
+                except queue.Empty:
+                    pass
+                self._results.put_nowait(result)
+        except Exception as exc:
+            self._error = exc
+
+    def get(self, timeout=1):
+        if self._error is not None:
+            raise self._error
+        try:
+            result = self._results.get(timeout=timeout)
+        except queue.Empty:
+            if self._error is not None:
+                raise self._error
+            raise
+        if self._error is not None:
+            raise self._error
+        return result
+
+    def close(self):
+        self._stop.set()
+        self._thread.join(timeout=CAMERA_STARTUP_TIMEOUT_S + 1)
+        if self._thread.is_alive():
+            raise RuntimeError('Landmark inference has not stopped')
 
 
 def select_result(result, side, confidence, single_hand=False):
@@ -171,8 +251,23 @@ def run(args, emit):
 
     publisher = PipePublisher()
     cap = None
+    inference = None
     stop = threading.Event()
     try:
+        emit(kind='status', message='正在预热手势识别模型，首次加载可能需要数秒…')
+        warm_started = time.perf_counter()
+        warm_ms = int(warm_started * 1000)
+        warm_image = np.zeros((480, 640, 3), dtype=np.uint8)
+        publisher.submission = (warm_ms, warm_started, warm_image, 'model-warmup')
+        warm_submit = publisher._landmarker.recognize_async if publisher.gesture_enabled else publisher._landmarker.detect_async
+        warm_submit(mp.Image(image_format=mp.ImageFormat.SRGB, data=warm_image), warm_ms)
+        try:
+            publisher.results.get(timeout=CAMERA_STARTUP_TIMEOUT_S)
+        except queue.Empty:
+            # Warmup is opportunistic: a slow first inference must not turn a
+            # usable camera into a permanent startup failure.
+            pass
+        publisher.submission = None
         emit(kind='status', message='orca_teleop ready / 16-joint URDF / ' + config['backend'],
              versions=config['versions'], joints=sorted(joints), prefix=sys.prefix,
              gesture_model='MediaPipe Gesture Recognizer' if publisher.gesture_enabled else None)
@@ -206,7 +301,29 @@ def run(args, emit):
         if args.image and fixed_image is None:
             raise ValueError('Cannot read diagnostic image')
         camera_session = None
-        sequence, last_ms = 0, -1
+        sequence, last_ms = 0, warm_ms
+        camera_has_frame = False
+
+        def detect_frame():
+            nonlocal last_ms
+            captured = time.perf_counter()
+            if fixed_image is not None:
+                bgr = fixed_image.copy()
+            else:
+                captured, bgr = cap.read_latest()
+            started = time.perf_counter()
+            scale = min(640 / bgr.shape[1], 480 / bgr.shape[0], 1)
+            if scale != 1:
+                bgr = cv2.resize(bgr, (round(bgr.shape[1] * scale), round(bgr.shape[0] * scale)))
+            stamp_ms = max(last_ms + 1, int(captured * 1000))
+            last_ms = stamp_ms
+            publisher.submission = (stamp_ms, captured, bgr, camera_session)
+            submit = publisher._landmarker.recognize_async if publisher.gesture_enabled else publisher._landmarker.detect_async
+            submit(mp.Image(image_format=mp.ImageFormat.SRGB,
+                            data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)), stamp_ms)
+            result = publisher.results.get(timeout=1)
+            return result, (time.perf_counter() - started) * 1000, time.perf_counter()
+
         while not stop.is_set():
             try:
                 request = camera_commands.get(timeout=0.1) if camera_session is None else camera_commands.get_nowait()
@@ -217,6 +334,11 @@ def run(args, emit):
                 # Process the latest request, but always release the old capture.
                 while not camera_commands.empty():
                     request = camera_commands.get_nowait()
+                if isinstance(cap, LatestCapture):
+                    cap.cancel()
+                if inference is not None:
+                    inference.close()
+                    inference = None
                 if cap is not None:
                     cap.release()
                     cap = None
@@ -230,11 +352,12 @@ def run(args, emit):
                     emit(kind='status', message='Camera stopped / Models retained')
                     continue
                 camera_index, camera_session = request
+                camera_has_frame = False
+                emit(kind='status', camera_session=camera_session,
+                     message='正在打开摄像头，首次画面允许最多 5 秒准备时间…')
                 if fixed_image is None:
-                    cap = cv2.VideoCapture(camera_index)
-                    if not cap.isOpened():
-                        cap.release()
-                        cap = None
+                    cap = open_camera(cv2, camera_index, stop, lambda: not camera_commands.empty())
+                    if cap is None:
                         emit(kind='status', camera_session=camera_session, camera_closed=True,
                              message=f'Cannot open camera {camera_index}; select another index and retry')
                         camera_session = None
@@ -243,29 +366,37 @@ def run(args, emit):
                     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                     cap = LatestCapture(cap)
-            captured = time.perf_counter()
-            if fixed_image is not None:
-                bgr = fixed_image.copy()
-            else:
-                captured, bgr = cap.read_latest()
-            scale = min(640 / bgr.shape[1], 480 / bgr.shape[0], 1)
-            bgr = cv2.resize(bgr, (round(bgr.shape[1] * scale), round(bgr.shape[0] * scale)))
-            stamp_ms = max(last_ms + 1, int(captured * 1000))
-            last_ms = stamp_ms
-            publisher.submission = (stamp_ms, captured, bgr, camera_session)
-            submit = publisher._landmarker.recognize_async if publisher.gesture_enabled else publisher._landmarker.detect_async
-            submit(mp.Image(image_format=mp.ImageFormat.SRGB,
-                                                        data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)), stamp_ms)
+                    inference = LatestResultWorker(detect_frame)
             try:
+                result, inference_ms, detected_at = inference.get() if inference is not None else detect_frame()
                 (captured, bgr, points, confidence, landmarks, result_session,
-                 world_landmarks, image_landmarks, gesture, gesture_score, detected) = publisher.results.get(timeout=1)
+                 world_landmarks, image_landmarks, gesture, gesture_score, detected) = result
             except queue.Empty:
-                emit(kind='status', message='Upstream tracking timeout; target output paused')
+                emit(kind='status', camera_session=camera_session,
+                     message=('摄像头正在准备首帧，请稍候…' if not camera_has_frame else
+                              'Upstream tracking timeout; target output paused'))
+                continue
+            except CameraUnavailable as exc:
+                # Retain MediaPipe and IK state; retry only the camera session.
+                if isinstance(cap, LatestCapture):
+                    cap.cancel()
+                if inference is not None:
+                    inference.close()
+                    inference = None
+                if cap is not None:
+                    cap.release()
+                    cap = None
+                publisher.submission = None
+                emit(kind='status', camera_session=camera_session, camera_closed=True,
+                     message=f'摄像头暂不可用，模型已保留，可重试相机：{exc}')
+                camera_session = None
                 continue
             if result_session != camera_session:
                 continue
+            camera_has_frame = True
             targets = None
             message = '等待单手骨架（画面只放一只手）：' + detected
+            retarget_started = time.perf_counter()
             if points is not None:
                 result = retargeter.retarget(TargetPose(points, source='mediapipe'))
                 if result is None:
@@ -276,6 +407,9 @@ def run(args, emit):
                     if not all(np.isfinite(value) for value in targets.values()):
                         raise ValueError('Upstream retargeter produced non-finite angles')
                     message = '实时单手跟随 / 16 关节 / 检测：' + detected
+            retarget_ms = (time.perf_counter() - retarget_started) * 1000
+            preview_started = time.perf_counter()
+            if points is not None:
                 _draw_hand_landmarks(bgr, landmarks)
             ok, jpeg = cv2.imencode('.jpg', cv2.flip(bgr, 1), [cv2.IMWRITE_JPEG_QUALITY, 65])
             if not ok:
@@ -285,6 +419,9 @@ def run(args, emit):
             emit(kind='frame', sequence=sequence, captured_s=captured, camera_session=camera_session, side=args.side, unit='deg',
                  confidence=confidence, targets=targets, jpeg=base64.b64encode(jpeg).decode('ascii'), message=message,
                  processing_ms=latency_ms,
+                 timings_ms=dict(inference=inference_ms, retarget=retarget_ms,
+                                 result_wait=(retarget_started - detected_at) * 1000,
+                                 preview=(time.perf_counter() - preview_started) * 1000),
                  world_landmarks=world_landmarks, image_landmarks=image_landmarks,
                  gesture=gesture, gesture_score=gesture_score)
             sequence += 1
@@ -294,10 +431,16 @@ def run(args, emit):
                 stop.wait(max(0, 1 / 30 - (time.perf_counter() - captured)))
     finally:
         try:
-            if cap is not None:
-                cap.release()
+            if isinstance(cap, LatestCapture):
+                cap.cancel()
+            if inference is not None:
+                inference.close()
         finally:
-            publisher._landmarker.close()
+            try:
+                if cap is not None:
+                    cap.release()
+            finally:
+                publisher._landmarker.close()
 
 
 def main():

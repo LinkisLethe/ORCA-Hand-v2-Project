@@ -2,10 +2,9 @@
 from dataclasses import dataclass
 import json
 import math
-import time
 from pathlib import Path
 
-from ..commissioning import limit_store_path, write_json_atomic
+from ..commissioning import limit_store_path
 from ..motion_speed import DEFAULT_ACTION_SPEED, load_action_speed, target_brake_distance
 from ..legacy_control import LegacyLimits, bus_for
 from ..legacy_motion import ACCELERATION, LOCK, MODE, TORQUE, StepController
@@ -634,6 +633,12 @@ class LegacyFollowBridge(FollowBridge):
                 if local_tip:
                     raw, accepted = tip_angle, self._accepted_thumb_angles.get(joint)
                 self.feedback[joint] = dict(position_counts=position, target_counts=target_counts,
+                    remaining_counts=error,
+                    command_speed_counts_s=(min(30, controller.speed) if mapping.motor in controller.slowed
+                                             else controller.speed) * controller.direction if controller.active else 0,
+                    endpoint_slowed=mapping.motor in controller.slowed,
+                    straight_target_counts=(self.settings['thumb_tip_straight']['position_counts'] if local_tip else None),
+                    straight_band_deg=mapping.low_deg if local_tip else None,
                     visual_deg=raw, accepted_deg=accepted, filtered_deg=self.targets[joint],
                     retarget_deg=frame.targets[joint] if local_tip else None,
                     missing_tip=missing_tip,
@@ -688,37 +693,39 @@ class LegacyFollowWorker(FollowWorker):
     def __init__(self, tracker, settings, settings_path, *, ui_timeout_s=0.35):
         self._diagnostic_path = Path(settings_path).parent / '.cache' / 'vision_follow_live.json'
         self._diagnostic_next = 0
-        super().__init__(tracker, settings, ui_timeout_s=ui_timeout_s,
-                         bridge=LegacyFollowBridge(settings, settings_path))
+        self._diagnostic_phase = None
+        from .diagnostics import FollowDiagnostics
+        self._diagnostics = FollowDiagnostics(self._diagnostic_path)
+        try:
+            super().__init__(tracker, settings, ui_timeout_s=ui_timeout_s,
+                             bridge=LegacyFollowBridge(settings, settings_path))
+        except Exception:
+            self._diagnostics.close()
+            raise
 
     def _set_status(self, message):
         super()._set_status(message)
         now = monotonic()
-        if now < self._diagnostic_next and self.bridge.active:
-            return
-        self._diagnostic_next = now + .5
         phase, feedback = self.control_snapshot()
+        if now < self._diagnostic_next and phase == self._diagnostic_phase:
+            return
+        self._diagnostic_next = now + .1
+        self._diagnostic_phase = phase
         motor_faults = {joint: dict(controller.last_fault)
                         for joint, controller in self.bridge.controllers.items()
                         if controller.last_fault is not None}
-        try:
-            self._diagnostic_path.parent.mkdir(exist_ok=True)
-            frame, _ = self.tracker.snapshot()
-            record = dict(monotonic_s=now, phase=phase, message=message,
+        frame, _ = self.tracker.snapshot()
+        record = dict(monotonic_s=now, phase=phase, message=message,
                           feedback=feedback, motor_faults=motor_faults, loop_ms=self.loop_ms,
                           start_count=self.start_count, last_tracking_pause=self.last_tracking_pause,
                           frame_sequence=None if frame is None else frame.sequence,
                           frame_age_ms=None if frame is None else (now - frame.timestamp) * 1000,
-                          processing_ms=None if frame is None else frame.processing_ms)
-            # Windows readers can briefly prevent atomic replacement. Retry only
-            # after motion has stopped; never delay an active control loop.
-            for attempt in range(4 if not self.bridge.active else 1):
-                try:
-                    write_json_atomic(self._diagnostic_path, record)
-                    break
-                except PermissionError:
-                    if self.bridge.active or attempt == 3:
-                        raise
-                    time.sleep(.01)
-        except OSError:
-            pass  # Diagnostics must never become a motor-control dependency.
+                          processing_ms=None if frame is None else frame.processing_ms,
+                          timings_ms=None if frame is None else frame.timings_ms)
+        self._diagnostics.submit(record)
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self._diagnostics.close()

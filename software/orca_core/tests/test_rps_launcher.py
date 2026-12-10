@@ -65,7 +65,7 @@ def desk(gui_root, monkeypatch):
 
 def test_game_navigation_opens_camera_without_motion_and_late_preload_reuses_it(desk):
     window, tracker, factory = desk
-    assert window.nav_buttons['game']['text'] == '06   石头剪刀布'
+    assert window.nav_buttons['game']['text'] == '04   石头剪刀布'
     window.nav_buttons['game'].invoke()
     assert window.active_page == 'game'
     assert window.game_page.tracker is tracker
@@ -90,6 +90,24 @@ def test_game_and_tracking_switch_camera_ownership_in_both_directions(desk):
     assert tracker.events[-2:] == [('suspend',), ('start', 0, 'Right')]
     factory.assert_called_once()
     assert window.vision_page.follower is None
+
+
+def test_repeated_camera_page_switches_keep_models_but_toggle_capture(desk):
+    window, tracker, factory = desk
+    window._preload_vision()
+    assert tracker.events == [('preload',)]
+    for _ in range(3):
+        window.show_vision()
+        window.show_game()
+    assert tracker.events.count(('preload',)) == 1
+    assert tracker.events.count(('start', 0, 'Right')) == 6
+    assert tracker.events.count(('suspend',)) == 5
+    assert ('stop',) not in tracker.events
+    factory.assert_called_once()
+    window.show_home()
+    assert tracker.events[-1] == ('suspend',)
+    window.show_game()
+    assert tracker.events[-1] == ('start', 0, 'Right')
 
 
 def test_game_provider_uses_replacement_tracker_after_vision_reload(desk):

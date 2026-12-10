@@ -51,6 +51,8 @@ class ConnectionController(GamePoseTasks):
         self._disconnect_requested = False
         self._connect_thread = None
         self._connect_retryable = False
+        self.connection_port = None
+        self._transport_removed = False
         self._ui_timeout = ui_timeout
         self._heartbeat = time.monotonic()
         self._captured_pose = None
@@ -70,14 +72,25 @@ class ConnectionController(GamePoseTasks):
         with self._lock:
             if self.state not in ('disconnected', 'error'):
                 return False
+            if any(thread is not None and thread.is_alive()
+                   for thread in (self._connect_thread, self._disconnect_thread)):
+                return False
             self.state, self.message = 'connecting', 'Loading configuration and detecting motors...'
             self._recovery_cancel.clear()
             self._disconnect_requested = False
             self._connect_retryable = False
+            self._transport_removed = False
+            self.connection_port = None
             self._connect_thread = threading.Thread(
                 target=self._connect, args=(config_path,), daemon=True)
         self._connect_thread.start()
         return True
+
+    def note_device_removed(self):
+        with self._lock:
+            self._transport_removed = True
+            self._connect_retryable = True
+            self._recovery_cancel.set()
 
     def _connect(self, config_path):
         hand = None
@@ -92,6 +105,8 @@ class ConnectionController(GamePoseTasks):
             success, message = hand.connect(interactive=False)
             if not success:
                 raise RuntimeError(message)
+            with self._lock:
+                self.connection_port = getattr(hand.motor_client, 'port_name', None)
             retryable = False
             if hand.motor_client.motor_type != 'sts3215':
                 raise ValueError('Select an STS3215 hand configuration for this debug window.')
@@ -127,7 +142,7 @@ class ConnectionController(GamePoseTasks):
                     self.state, self.message = 'disconnected', 'Connection released'
                 elif failure is not None and self.state != 'closed':
                     self.state, self.message = 'error', failure
-                    self._connect_retryable = retryable
+                    self._connect_retryable = retryable or self._transport_removed
 
     def _report_recovery(self, message):
         with self._lock:
@@ -609,21 +624,33 @@ class LauncherWindow:
         for ports in self._port_monitor.drain():
             previous, self._serial_ports = self._serial_ports, ports
             arrivals = ports - (previous or frozenset())
-            state, _, hand = self.controller.snapshot()
-            if state in ('connected', 'recovering') and hand is not None:
-                port = getattr(hand.motor_client, 'port_name', None)
-                if isinstance(port, str) and port.upper() not in ports:
-                    self.disconnect(device_removed=True)
+            # Handle removal events even if re-insertion is already queued.
+            self._check_removed_port(ports)
             # A new physical insertion also resumes after an explicit Disconnect.
             if arrivals and previous is not None:
                 self._hotplug_waiting = True
                 self._auto_connect_attempts = 0
+        # The connection worker may finish after the last inventory event.
+        if self._serial_ports is not None:
+            self._check_removed_port(self._serial_ports)
         state, _, _ = self.controller.snapshot()
         if (self._hotplug_waiting and self._serial_ports and not self._pending_connection
                 and self._auto_connect_after is None
                 and (state == 'disconnected' or (state == 'error' and self.controller.can_retry_connection()))):
             self._auto_connect_active = True
             self._auto_connect_after = self.root.after(AUTO_CONNECT_INTERVAL_MS, self._auto_connect)
+
+    def _check_removed_port(self, ports):
+        state, _, hand = self.controller.snapshot()
+        port = self.controller.connection_port
+        if hand is not None:
+            port = getattr(hand.motor_client, 'port_name', port)
+        if (state in ('connected', 'recovering', 'error') and isinstance(port, str)
+                and port.upper() not in ports):
+            self.controller.note_device_removed()
+            self._hotplug_waiting = True
+            if state in ('connected', 'recovering'):
+                self.disconnect(device_removed=True)
 
     def _preload_vision(self):
         self._vision_preload_after = None

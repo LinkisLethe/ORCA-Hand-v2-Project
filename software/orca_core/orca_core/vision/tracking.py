@@ -102,6 +102,7 @@ class Frame:
     gesture: str | None = None
     gesture_score: float = 0.0
     processing_ms: float | None = None
+    timings_ms: dict | None = None
 
 
 def validated_landmarks(world, image):

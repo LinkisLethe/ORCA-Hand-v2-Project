@@ -25,7 +25,8 @@ Source: https://developers.google.com/edge/mediapipe/solutions/vision/gesture_re
 
 1. Open **Hand tracking** to start the camera automatically. The application
    preloads the official models in a separate process after startup, without
-   opening a camera. Page entry sends the selected camera index to that process.
+   opening a camera. A blank image warms up the first recognition call during
+   preload. Page entry sends the selected camera index to that process.
    If opening fails, select another index and click **Retry camera**.
 2. Allow a few seconds for loading. Keep the right hand visible while the retargeter
    collects 30 valid frames for hand-scale calibration. This emits no targets and
@@ -40,7 +41,13 @@ Source: https://developers.google.com/edge/mediapipe/solutions/vision/gesture_re
 
 Leaving the page stops following and closes the camera while retaining the loaded
 models in the same process. Returning opens only the camera; it does not reload
-the models. Frames from earlier camera sessions are discarded.
+the models. Hand tracking and Rock paper scissors share that resident backend;
+switching between them closes and reopens only the camera. Frames from earlier
+camera sessions are discarded. Camera opening is retried for up to 5 seconds,
+and the first image has a separate 5-second allowance, including temporarily
+empty reads. Subsequent image waits retain the 1-second timeout and existing
+stale-target protection. Camera failure releases capture but retains models for
+**Retry camera**.
 **Stop camera** stays stopped while the page remains open; **Retry camera** or
 re-entering the page starts it again. Reloading settings or closing the application
 fully shuts down the worker; reloading then starts fresh models and the camera.
@@ -210,15 +217,30 @@ frames still stop following. Coupled thumb roots retain their shared path, with
 the longest-travel axis defining its speed. This target rate does not override
 motor deadbands, approach/endpoint braking, or collision protection.
 Camera capture runs independently of inference and retains only its latest
-frame. Control polling waits only for the remainder of its interval, rather
+frame. Landmark inference also runs independently of IK, retaining one latest
+result so a slow solver cannot build a queue of old skeletons. Capture timestamps
+remain unchanged and the original stale-frame checks still apply.
+Control polling waits only for the remainder of its interval, rather
 than adding a fixed delay after serial work. A target that moves away again
 can restore the configured motor speed after approach braking; endpoint and
 collision caps still take priority. Startup validates a fresh camera frame
 after zero-speed preparation instead of expiring the original pre-read frame.
 The follow page shows frame processing time, frame age and control-loop time.
 `.cache/vision_follow_live.json` also records `loop_ms`, `start_count` and
-`last_tracking_pause` for diagnosing repeated recovery. Configured rates are
+`last_tracking_pause` for diagnosing repeated recovery. `timings_ms` separates
+landmark inference, IK, result waiting and preview encoding. A bounded background
+writer saves samples at up to 10 Hz to `.cache/vision_follow_history.jsonl`
+(5 MB plus one backup); it performs no disk writes on the motor-control thread.
+History retains pre-stop thumb targets, measured counts, signed commanded speed,
+remaining distance, endpoint slowdown and straight calibration/band. It contains
+no camera images. Configured rates are
 upper bounds: actual throughput depends on camera inference and serial latency.
+
+For a camera-free CPU IK benchmark, run the upstream interpreter with
+`-I scripts/benchmark_retarget_latency.py --output .cache/retarget_latency_benchmark.json`.
+It compares one and two PyTorch threads on the same synthetic pose trajectory
+and reports median/p95 latency and output differences; it does not measure
+camera recognition or physical response.
 Each selected motor uses an original `StepController` on the shared
 bus. At the start of tracking, all fingers read the shared action speed from the
 desktop sidebar setting stored in `motion_speed.local.json`, with the shared

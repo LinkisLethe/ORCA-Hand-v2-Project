@@ -14,9 +14,13 @@ The active desktop targets one right hand: finger motors 2-17 and wrist motor 1.
 All control pages share one serial connection. Connecting checks saved limits and
 moves confirmed joints to a saved pose only when one is selected for connection.
 
+程序运行期间每 0.5 秒在后台检查串口插拔。拔线后停止旧控制并关闭连接，重新插入后自动重新扫描机械手；默认 `port: auto` 支持 COM 口号变化。连接失败属于通信问题时每秒重试，不再限于启动时的 5 次。手动点击“断开”后保持断开，下一次拔插再自动连接；配置错误和运动故障不会被普通重试忽略。重连仍执行原有连接检查和已选择的连接姿态，手势跟随需重新开启。
+
 ## 摄像头手势识别与学习
 
 “04 手势跟随”的摄像头预览会在检测到的人手周围画框，并在框上方显示手势名称。
+
+程序启动后在后台加载并预热识别模型，不打开摄像头。手势跟随和石头剪刀布共用常驻模型；切换页面或停止相机只释放摄像头，再进入时直接复用模型。相机打开失败会在 5 秒内重试，首帧另留 5 秒准备时间；相机失败后也保留模型，点击重试即可。退出程序或重新加载设置时才关闭模型后端。
 内置 Rock（握拳）、Paper（张手）、Scissors（剪刀）、Point（食指指向）、
 Thumb Up（拇指朝上）和 OK。本地与上游视觉模式均支持；匹配模糊时显示 Unknown，
 连续稳定的结果才显示名称。跟随页的识别标签仅用于画面标注，不会自动执行已存的舵机姿态。

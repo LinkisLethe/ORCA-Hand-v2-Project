@@ -36,6 +36,13 @@ def test_valid_upstream_frame_preserves_degrees_and_capture_age():
     assert sample.world_landmarks is None and sample.image_landmarks is None
 
 
+def test_timing_breakdown_is_validated_without_changing_capture_age():
+    sample, _ = decoder().decode(dict(packet(), timings_ms=dict(inference=20, retarget=18,
+        preview=float('nan'), result_wait=-1, unrelated=100)), now=10.1)
+    assert sample.timings_ms == dict(inference=20.0, retarget=18.0)
+    assert sample.timestamp == 10.0
+
+
 def test_selected_hand_landmarks_round_trip_in_mirrored_preview_coordinates():
     worker = runpy.run_path(str(ROOT / 'scripts/upstream_teleop_worker.py'))
     left = [SimpleNamespace(category_name='Left', score=0.99)]
@@ -209,6 +216,41 @@ def test_preload_does_not_request_camera_and_start_reuses_preloaded_process():
     assert tracker.running
     tracker._launch.assert_called_once()
     process.stdin.write.assert_called_with(f'camera 2 {tracker._camera_session}\n'.encode('ascii'))
+
+
+def test_camera_failure_allows_retry_without_restarting_model_process():
+    tracker = UpstreamTracker(load_settings(ROOT / 'vision_teleop.json'), ROOT / 'upstream_teleop.json')
+    tracker._thread = Mock()
+    tracker._thread.is_alive.return_value = True
+    tracker._launch = Mock()
+    process = tracker._process = Mock()
+    process.poll.return_value = 0
+    tracker.start(0)
+    first_session = tracker._camera_session
+    tracker._frame = frame()
+    failed = dict(kind='status', camera_session=first_session, camera_closed=True)
+    reads = []
+
+    def read(_):
+        if not reads:
+            reads.append(True)
+            return json.dumps(failed).encode() + b'\n'
+        assert not tracker.running
+        assert tracker.snapshot()[0] is None
+        tracker.start(0)
+        assert tracker.running
+        assert tracker._camera_session != first_session
+        assert tracker._process is process
+        process.terminate.assert_not_called()
+        tracker._launch.assert_not_called()
+        return b''
+
+    process.stdout.readline.side_effect = read
+    parser = Mock()
+    parser.decode.return_value = (None, 'Camera unavailable / Models retained')
+    tracker._read(process, parser)
+    assert process.stdin.write.call_count == 2
+    assert 'bridge stopped' not in tracker.snapshot()[1].lower()
 
 
 def test_official_adapter_selects_right_and_rejects_ambiguous_rights():
